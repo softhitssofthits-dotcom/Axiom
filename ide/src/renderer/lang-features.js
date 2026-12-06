@@ -10,6 +10,15 @@ const LangFeatures = (() => {
   if (!window.AxiomSourceScan) throw new Error('source-scan.js должен быть подключён раньше lang-features.js');
   const { codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
 
+  // Stable UI identity, shared by local preview and host-backed outline.
+  function regionIdentity(parent, name, occurrences) {
+    const parentId = parent?.id || null;
+    const lower = name.toLowerCase(), key = JSON.stringify([parentId, lower]);
+    const ordinal = (occurrences.get(key) || 0) + 1; occurrences.set(key, ordinal);
+    const path = [...(parent?.path || []), [lower, ordinal]];
+    return {id:JSON.stringify(path), path, parentId};
+  }
+
   function scanDoc(model) {
     const res = { subs: [], functions: [], types: [], vars: [] };
     const lines = model.getValue().split(/\r\n|\r|\n/);
@@ -88,11 +97,7 @@ const LangFeatures = (() => {
       if (open) {
         const name = (open[1] || '').trim();
         if (!name) { res.regionWarnings.push({kind:'unnamed',lineNo}); continue; }
-        const parentId = stack.at(-1)?.id || null;
-        const key = JSON.stringify([parentId, name.toLowerCase()]);
-        const ordinal = (occurrences.get(key) || 0) + 1; occurrences.set(key, ordinal);
-        const path = [...(stack.at(-1)?.path || []), [name.toLowerCase(),ordinal]];
-        const region = {id:JSON.stringify(path), path, parentId, name, lineNo, endLineNo:lines.length, closed:false};
+        const region = {...regionIdentity(stack.at(-1), name, occurrences), name, lineNo, endLineNo:lines.length, closed:false};
         res.regions.push(region); stack.push(region);
       } else if (/^\s*'\s*#endregion\s*$/i.test(lines[row])) {
         const region = stack.pop();
@@ -179,7 +184,7 @@ const LangFeatures = (() => {
 
   function register(monaco, ide) {
     const getMeta = () => ide.langMeta;
-    const fallbackNames = (key) => (ide.FALLBACK_DICTS && ide.FALLBACK_DICTS[key]) || [];
+    const fallbackNames = (key) => (ide.FALLBACK_DICTS || window.AxiomFallbackDictionary)?.[key] || [];
     const K = monaco.languages.CompletionItemKind;
     const KIND = { Function: K.Function, Method: K.Method, Field: K.Field, Variable: K.Variable, Keyword: K.Keyword, Constant: K.Constant, Struct: K.Struct, Type: K.Class, Snippet: K.Snippet };
     const Snippet = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
@@ -653,7 +658,7 @@ const LangFeatures = (() => {
     LangFeatures._hoverProvider = hoverProvider; // exposed for diagnostics
   }
 
-  return { register, scanDoc, builtinSignature };
+  return { register, scanDoc, builtinSignature, regionIdentity };
 })();
 
 window.LangFeatures = LangFeatures;

@@ -1,0 +1,29 @@
+' Ручная проверка клавиатуры нативного SCREEN.
+' Удерживайте модификаторы по одному и одновременно слева/справа.
+' С включённым Num Lock сравните цифровой блок с основным рядом.
+' Последний символ не должен изменяться от одного модификатора.
+' Переключитесь в другое окно, отпустите клавиши и вернитесь.
+' Для завершения удержите ESC.
+SCREEN 8
+DIM lastKey AS STRING = ""
+DIM eventKey AS STRING = ""
+DO WHILE NOT KEYDOWN("ESC")
+    eventKey = INKEY()
+    IF eventKey <> "" THEN
+        lastKey = eventKey
+    END IF
+    LOCATE 1, 1
+    PRINT "Клавиатура SCREEN. ESC - выход."
+    LOCATE 3, 1
+    PRINT "SHIFT: "; KEYDOWN("SHIFT"); " CTRL: "; KEYDOWN("CTRL"); " ALT: "; KEYDOWN("ALT"); "    "
+    LOCATE 5, 1
+    PRINT "CTRL+LEFT: "; KEYDOWN("CTRL+LEFT"); " SHIFT+A: "; KEYDOWN("SHIFT+A"); "    "
+    LOCATE 7, 1
+    PRINT "0: "; KEYDOWN("0"); " 1: "; KEYDOWN("1"); " 2: "; KEYDOWN("2"); " 3: "; KEYDOWN("3"); " 4: "; KEYDOWN("4"); "   "
+    LOCATE 9, 1
+    PRINT "5: "; KEYDOWN("5"); " 6: "; KEYDOWN("6"); " 7: "; KEYDOWN("7"); " 8: "; KEYDOWN("8"); " 9: "; KEYDOWN("9"); "   "
+    LOCATE 11, 1
+    PRINT "Последнее событие INKEY: "; lastKey; "                   "
+    SLEEP 20
+LOOP
+SCREEN 0

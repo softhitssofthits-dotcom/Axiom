@@ -1,11 +1,8 @@
 // Внутренний модуль Electron IDE; состояние принадлежит экземпляру AxiomIDE.
 (function (window) {
   'use strict';
-  const FALLBACK_DICTS = {
-    keywords: ['AND','APPEND','AS','BEGINFRAME','BYREF','BYVAL','CAMERA','CANVAS','CASE','CATCH','CIRCLE','CLOSE','CLS','COLOR','CONST','CONTINUE','DIM','DO','DRAW','DRAWCIRCLE','DRAWIMAGE','DRAWLINE','DRAWRECT','DRAWSPRITE','DRAWTILE','DRAWTILELAYER','DRAWTILEMAP','DRAWTEXT','EACH','ELSE','ELSEIF','END','ERROR','EQV','ERASE','EXIT','FALSE','TRUE','FILLCIRCLE','FILLRECT','FINALLY','FOR','FUNCTION','GET','IF','IMP','IMPORT','IN','INPUT','IS','KEY','LINE','LOCATE','LOOP','MOD','MOUSE','NEXT','NOT','OFF','ON','OPEN','OR','OUTPUT','PAINT','PALETTE','PCOPY','PRESERVE','PRESENT','PRESET','PRINT','PRIVATE','PUBLIC','PSET','PUT','REDIM','RESETCAMERA','RETURN','SCREEN','SELECT','SELF','SETMAPTILE','SMOOTH','SLEEP','STEP','STOP','SUB','THEN','TO','TRANSPARENT','TRY','TYPE','UNTIL','USING','VIEW','VIEWPORT','WHILE','WINDOW','XOR'],
-    typeNames: ['BOOLEAN','DATE','DATETIME','DECIMAL','DICTIONARY','DOUBLE','FILE','HASHSET','IMAGE','INTEGER','LONG','SPRITE','STRING','TILEMAP','TILESET','TIME','UTCDATETIME'],
-    builtins: ['ABS','ASC','CHR','DATE','DATEADD','DATEDIFF','DAY','EOF','EXP','FILEEXISTS','FLOOR','INSTR','INT','JOIN','LCASE','LEFT','LEN','LOG','LTRIM','MID','MIN','MAX','MONTH','NOW','POW','READFILE','REPLACE','RGB','RIGHT','RND','ROUND','SGN','SIN','SQR','STR','SUBSTRCOUNT','TAN','TIME','TIMER','TRIM','TYPE','UCASE','VAL','WEEKDAY','WRITEFILE','YEAR'],
-  };
+  const FALLBACK_DICTS = window.AxiomFallbackDictionary;
+  const lexical = window.AxiomLexicalRules;
 
   function dictList(value, fallback) {
     return Array.isArray(value) && value.length > 0 && value.every((x) => typeof x === 'string') ? value.slice() : fallback;
@@ -24,21 +21,16 @@
     );
 
     const codeTokens = [
-      [/&H[0-9a-fA-F]+(?![a-zA-Z0-9_])/, 'number.hex'],
-      [/&B[01]+(?![a-zA-Z0-9_])/, 'number.binary'],
-      [/&[HB][a-zA-Z0-9_]*/, 'invalid'],
-      [/\d+\.\d+/, 'number'],
-      [/\d+/, 'number'],
-      [/<>|<=|>=|<<|>>|=|<|>/, 'operator'],
-      [/\+|-|\*|\/|\\|\^|&/, 'operator'],
+      ...lexical.numeric,
+      ...lexical.operators,
       [/[()[\]]/, '@brackets'],
       // После точки стоит имя члена: совпадение с именем самостоятельной
       // встроенной функции не меняет его категорию (например, Contains).
       [/(\.)(\s*)([a-zA-Z_][a-zA-Z0-9_]*)/, ['delimiter', 'white', 'identifier']],
       [/[,;:.]/, 'delimiter'],
-      [/[#%$]/, 'invalid'],
+      [lexical.invalid, 'invalid'],
       [/[^\x00-\x7F\s]+/, 'invalid'],
-      [/[a-zA-Z_][a-zA-Z0-9_]*/, {
+      [lexical.identifier, {
         cases: {
           '@keywords': 'keyword',
           '@typeKeywords': 'type',
@@ -56,52 +48,8 @@
       keywords,
       typeKeywords,
       builtins,
-      tokenizer: {
-        root: [
-          [/(rem\b).*/, 'comment'],
-          [/'.*$/, 'comment'],
-          [/(\$)(")/, ['delimiter.interpolation', { token: 'string.quote', bracket: '@open', next: '@interpolatedString' }]],
-          // Литерал без закрывающей кавычки на этой же строке: подсветка не переносит
-          // его на следующую строку, как и компилятор (MB0002).
-          [/"(?:""|[^"])*$/, 'string'],
-          [/"/, { token: 'string.quote', bracket: '@open', next: '@string' }],
-          ...codeTokens,
-        ],
-        string: [
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          // Monaco разбирает каждую строку отдельно: остаток строки без закрывающей
-          // кавычки завершает состояние, как это делает компилятор на конце строки.
-          [/[^"]+$/, { token: 'string', next: '@pop' }],
-          [/[^"]+/, 'string'],
-        ],
-        // $"...{expression}...": the hole is highlighted as code, the markers as delimiters.
-        // Удвоенные скобки и кавычки — текст, как и в компиляторе.
-        interpolatedString: [
-          [/\{\{/, 'string.escape'],
-          [/\}\}/, 'string.escape'],
-          [/\{/, { token: 'delimiter.interpolation', bracket: '@open', next: '@interpolation' }],
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          [/[^"{}]+$/, { token: 'string', next: '@pop' }],
-          [/[^"{}]+/, 'string'],
-          [/\}/, 'string'],
-        ],
-        interpolation: [
-          [/(\$)(")/, ['delimiter.interpolation', { token: 'string.quote', bracket: '@open', next: '@interpolatedString' }]],
-          [/"/, { token: 'string.quote', bracket: '@open', next: '@nestedString' }],
-          [/\{/, { token: '@brackets', bracket: '@open', next: '@push' }],
-          [/\}/, { token: 'delimiter.interpolation', bracket: '@close', next: '@pop' }],
-          ...codeTokens,
-          [/\s+/, 'white'],
-        ],
-        nestedString: [
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          [/[^"]+$/, { token: 'string', next: '@pop' }],
-          [/[^"]+/, 'string'],
-        ],
-      },
+      includeLF: true,
+      tokenizer: lexical.monarchStringStates(codeTokens),
     };
     // Один разбор языка, два контекста оформления: редактор и справочные фрагменты.
     monaco.languages.register({ id: 'axiom-reference' });

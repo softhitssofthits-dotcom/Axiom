@@ -4,11 +4,14 @@
 // раскраска). Подключается раньше обоих; сборка руководства встраивает этот файл
 // в начало своей копии semantic-colors.js.
 (function (root, factory) {
-  const api = factory();
+  const lexical = root.AxiomLexicalRules || (typeof module === 'object' && module.exports ? require('./lexical-rules.js') : undefined);
+  const api = factory(lexical);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.AxiomSourceScan = api;
-})(typeof window === 'undefined' ? globalThis : window, function () {
+})(typeof window === 'undefined' ? globalThis : window, function (lexical) {
   'use strict';
+  if (!lexical) throw new Error('lexical-rules.js must be loaded before source-scan.js');
+
 
   // Strips trailing comments ('... and REM ...) and line continuations are not a thing in
   // Axiom, so a purely line-based scan is enough for the outline and completion locals.
@@ -19,39 +22,21 @@
 
   // Preserve offsets while hiding literal text, comments and interpolation formats.
   function lexicalCode(line) {
+    // No quotes or comment introducers: the code is already its own mask.
+    if (!/["']|REM(?=\s|$)/i.test(line)) return {mask:line,commentStart:line.length};
     const mask = line.split('');
-    const stack = [{ kind: 'code' }];
+    const nextSpecial = /["'$\r\n}:]|REM(?=\s|$)/ig;
     let commentStart = line.length;
-    for (let i = 0; i < line.length; i++) {
-      const state = stack[stack.length - 1], ch = line[i], next = line[i + 1];
-      if (state.kind === 'string') {
-        mask[i] = ' ';
-        if (ch === '"' && next === '"') { mask[++i] = ' '; continue; }
-        if (ch === '"') stack.pop();
-        else if (state.interpolated && (ch === '{' || ch === '}') && next === ch) { mask[++i] = ' '; }
-        else if (ch === '{' && state.interpolated) { mask[i] = '{'; stack.push({kind: 'expression', depth: 0, bracketDepth: 0}); }
-        continue;
-      }
-      if (state.kind === 'format') {
-        mask[i] = ' ';
-        if (ch === '}') { mask[i] = '}'; stack.pop(); }
-        continue;
-      }
-      if (state.kind === 'expression' && ch === '}' && state.depth === 0 && state.bracketDepth === 0) {
-        mask[i] = '}'; stack.pop(); continue;
-      }
-      if (ch === '"') { mask[i] = ' '; stack.push({kind: 'string', interpolated: line[i - 1] === '$'}); continue; }
-      if (ch === "'" || (/^REM\b/i.test(line.slice(i)) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1])))) {
-        commentStart = i; mask.fill(' ', i); break;
-      }
-      if (state.kind === 'expression') {
-        if (ch === '(') state.depth++;
-        if (ch === ')') state.depth = Math.max(0, state.depth - 1);
-        if (ch === '[') state.bracketDepth++;
-        if (ch === ']') state.bracketDepth = Math.max(0, state.bracketDepth - 1);
-        if (ch === ':' && next !== '=' && state.depth === 0 && state.bracketDepth === 0) { mask[i] = ' '; state.kind = 'format'; }
-      }
-    }
+    lexical.walkStrings(line, (start,end,type)=>{
+      if (type === 'comment') commentStart = Math.min(commentStart,start);
+      if (type === 'comment' || type === 'formatColon' || type.startsWith('string'))
+        mask.fill(' ',start,end);
+    }, (source,position) => {
+      // Only a state-changing character can alter the mask; skip code runs.
+      nextSpecial.lastIndex = position+1;
+      const next = nextSpecial.exec(source);
+      return (next ? next.index : source.length)-position;
+    });
     return { mask: mask.join(''), commentStart };
   }
 

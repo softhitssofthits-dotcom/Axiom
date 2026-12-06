@@ -1,85 +1,172 @@
+// Common lexical boundaries for Monaco and the HTML manual. The C# Lexer
+// remains the authority for language semantics and diagnostics.
+(function(root) {
+  'use strict';
+  const numeric = [
+    [/&H[0-9a-fA-F]+(?![a-zA-Z0-9_])/, 'number.hex'],
+    [/&B[01]+(?![a-zA-Z0-9_])/, 'number.binary'],
+    [/&[HB][a-zA-Z0-9_]*/, 'invalid'],
+    [/\d+\.\d+/, 'number'],
+    [/\d+/, 'number'],
+  ];
+  const operators = [
+    [/<>|<=|>=|<<|>>|:=|=|<|>/, 'operator'],
+    [/\+|-|\*|\/|\\|\^|&/, 'operator'],
+  ];
+  const identifier = /[a-zA-Z_][a-zA-Z0-9_]*/;
+  const rem = /REM(?=\s|$)[^\r\n]*/;
+  const invalid = /[#%$]/;
+  const prefix = pattern => new RegExp('^(?:' + pattern.source + ')', 'i');
+  const matchers = rules => rules.map(([pattern, type]) => [prefix(pattern), type]);
+  const numbers = matchers(numeric), ops = matchers(operators);
+  function matchFirst(rules, text) {
+    for (const [pattern, type] of rules) {
+      const match = pattern.exec(text);
+      if (match) return {text:match[0], type};
+    }
+    return null;
+  }
+
+  // Both adapters use the same ordered transitions. At an incomplete line the
+  // editor recovers to root; this is a display policy, not a parser diagnostic.
+  const newline = [/\r\n|\r|\n/, 'white', 'reset'];
+  const commentRules = [[/'[^\r\n]*/, 'comment'], [rem, 'comment']];
+  const stringStart = [
+    [/(\$)(")/, 'interpolatedOpen', 'push:interpolatedString'],
+    [/"/, 'string.quote', 'push:string'],
+  ];
+  const stringRules = [
+    newline,
+    [/""/, 'string.escape'],
+    [/"/, 'string.quote', 'pop'],
+    [/[^"\r\n]+/, 'string'],
+  ];
+  const states = {
+    root: [newline, ...commentRules, ...stringStart],
+    string: stringRules,
+    interpolatedString: [
+      newline,
+      [/\{\{|\}\}/, 'string.escape'],
+      [/""/, 'string.escape'],
+      [/\{/, 'delimiter.interpolation', 'push:interpolation'],
+      [/"/, 'string.quote', 'pop'],
+      [/[^"{}\r\n]+/, 'string'],
+      [/\}/, 'string'],
+    ],
+    interpolation: [
+      newline, ...commentRules, ...stringStart,
+      [/\}/, 'delimiter.interpolation', 'pop'],
+      [/:(?!=)/, 'formatColon', 'switch:interpolationFormat'],
+    ],
+    interpolationFormat: [
+      newline,
+      [/\}/, 'delimiter.interpolation', 'pop'],
+      [/"/, 'string.quote', 'rematchPop'],
+      [/[^}"\r\n]+/, 'string'],
+    ],
+  };
+  const compiledStates = Object.fromEntries(Object.entries(states).map(([name, rules]) =>
+    [name, rules.map(([pattern, type, transition])=>[new RegExp(pattern.source, 'iy'), type, transition, pattern === rem])]));
+  function walkStrings(source, emit, readCode) {
+    const stack = ['root'];
+    let position = 0;
+    while (position < source.length) {
+      const state = stack[stack.length - 1];
+      let matched = false;
+      for (const [pattern, type, transition, isRem] of compiledStates[state]) {
+        // REM must start an identifier token, even in the character-wise mask.
+        if (isRem && position > 0 && /[A-Za-z0-9_]/.test(source[position-1])) continue;
+        pattern.lastIndex = position;
+        const match = pattern.exec(source);
+        if (!match) continue;
+        matched = true;
+        if (transition === 'rematchPop') { stack.pop(); break; }
+        const end = position + match[0].length;
+        if (type === 'interpolatedOpen') {
+          emit(position, position+1, 'delimiter.interpolation');
+          emit(position+1, end, 'string.quote');
+        } else emit(position, end, type);
+        position = end;
+        if (transition === 'reset') stack.length = 1;
+        else if (transition === 'pop') stack.pop();
+        else if (transition?.startsWith('push:')) stack.push(transition.slice(5));
+        else if (transition?.startsWith('switch:')) stack[stack.length-1] = transition.slice(7);
+        break;
+      }
+      if (!matched) {
+        const length = readCode(source, position, state);
+        if (!Number.isInteger(length) || length < 1 || position+length > source.length)
+          throw new Error('Invalid code token length');
+        position += length;
+      }
+    }
+  }
+
+  function monarchStringStates(codeTokens) {
+    const result = {};
+    for (const [name,rules] of Object.entries(states)) {
+      result[name] = rules.map(([pattern,kind,transition])=>{
+        if (kind === 'interpolatedOpen') return [pattern, ['delimiter.interpolation',
+          {token:'string.quote', bracket:'@open', next:'@interpolatedString'}]];
+        if (transition === 'rematchPop') return [pattern,{token:'@rematch',next:'@pop'}];
+        const token = kind === 'formatColon' ? 'delimiter' : kind;
+        if (!transition) return [pattern,token];
+        const action = {token};
+        if (transition === 'reset') action.next = '@popall';
+        else if (transition === 'pop') action.next = '@pop';
+        else if (transition.startsWith('push:')) action.next = '@'+transition.slice(5);
+        else if (transition.startsWith('switch:')) action.switchTo = '@'+transition.slice(7);
+        if (kind === 'string.quote' || kind === 'delimiter.interpolation')
+          action.bracket = transition === 'pop' ? '@close' : '@open';
+        return [pattern,action];
+      });
+      if (name === 'root' || name === 'interpolation') result[name].push(...codeTokens, [/[ \t]+/,'white']);
+    }
+    return result;
+  }
+
+  const api = {
+    numeric, operators, identifier, rem, invalid, prefix, walkStrings, monarchStringStates,
+    matchNumber:text=>matchFirst(numbers,text),
+    matchOperator:text=>matchFirst(ops,text),
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.AxiomLexicalRules = api;
+})(typeof window === 'undefined' ? globalThis : window);
 (function () {
+  const lexical = window.AxiomLexicalRules;
+  const identifier = lexical.prefix(lexical.identifier), invalid = lexical.prefix(lexical.invalid);
   const dictionary = window.AxiomCodeDictionary || { keywords: [], types: [], builtins: [] };
   const keywords = new Set(dictionary.keywords.map(word => word.toUpperCase()));
   const types = new Set(dictionary.types.map(word => word.toUpperCase()));
   const builtins = new Set(dictionary.builtins.map(word => word.toUpperCase()));
   function tokenize(source) {
     const tokens = [];
-    let position = 0;
-    function emit(end, type) {
-      if (end > position) tokens.push({ start: position, end, type, text: source.slice(position, end) });
-      position = end;
+    function emit(start,end,type) {
+      if (end > start) tokens.push({start,end,type: type === 'string.quote' ? 'string' : type === 'formatColon' ? 'delimiter' : type, text:source.slice(start,end)});
     }
-    function string(interpolated) {
-      if (interpolated) emit(position + 1, 'delimiter.interpolation');
-      emit(position + 1, 'string');
-      while (position < source.length) {
-        if (source.startsWith('""', position)) { emit(position + 2, 'string.escape'); continue; }
-        if (source[position] === '"') { emit(position + 1, 'string'); return; }
-        if (interpolated && (source.startsWith('{{', position) || source.startsWith('}}', position))) { emit(position + 2, 'string.escape'); continue; }
-        if (interpolated && source[position] === '{') {
-          emit(position + 1, 'delimiter.interpolation');
-          code(true);
-          continue;
-        }
-        if (source[position] === '\n') return;
-        let end = position + 1;
-        while (end < source.length && !['"','\n'].includes(source[end]) && !(interpolated && ['{','}'].includes(source[end]))) end++;
-        emit(end, 'string');
+    lexical.walkStrings(source,emit,(source,position)=>{
+      const rest = source.slice(position), char = source[position];
+      const placeholder = rest.match(/^<[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_, ()-]*>/);
+      if (placeholder) { emit(position,position+placeholder[0].length,'placeholder'); return placeholder[0].length; }
+      const number = lexical.matchNumber(rest);
+      if (number) { emit(position,position+number.text.length,number.type); return number.text.length; }
+      const word = identifier.exec(rest);
+      if (word) {
+        const name = word[0].toUpperCase();
+        const call = /^\s*\(/.test(rest.slice(word[0].length));
+        const type = builtins.has(name) && call ? 'support.function' : types.has(name) ? 'type' : keywords.has(name) ? 'keyword' : builtins.has(name) ? 'support.function' : ['PI','ROW','COLUMN'].includes(name) ? 'variable.readonly' : 'identifier';
+        emit(position,position+word[0].length,type); return word[0].length;
       }
-    }
-    function code(hole) {
-      let parentheses = 0;
-      let brackets = 0;
-      let braces = 0;
-      while (position < source.length) {
-        const rest = source.slice(position);
-        const char = source[position];
-        if (hole && char === '}' && braces === 0) { emit(position + 1, 'delimiter.interpolation'); return; }
-        if (hole && char === ':' && source[position + 1] !== '=' && parentheses === 0 && brackets === 0 && braces === 0) {
-          emit(position + 1, 'delimiter');
-          const close = source.indexOf('}', position);
-          emit(close < 0 ? source.length : close, 'string');
-          if (close >= 0) emit(position + 1, 'delimiter.interpolation');
-          return;
-        }
-        if (char === "'" || /^REM\b/i.test(rest)) {
-          const newline = source.indexOf('\n', position);
-          emit(newline < 0 ? source.length : newline, 'comment'); continue;
-        }
-        if (source.startsWith('$"', position)) { string(true); continue; }
-        if (char === '"') { string(false); continue; }
-        const placeholder = rest.match(/^<[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_, ()-]*>/);
-        if (placeholder) { emit(position + placeholder[0].length, 'placeholder'); continue; }
-        const hexadecimal = rest.match(/^&H[0-9a-f]+/i);
-        if (hexadecimal) { emit(position + hexadecimal[0].length, 'number.hex'); continue; }
-        const binary = rest.match(/^&B[01]+/i);
-        if (binary) { emit(position + binary[0].length, 'number.binary'); continue; }
-        const number = rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/);
-        if (number) { emit(position + number[0].length, 'number'); continue; }
-        const word = rest.match(/^[A-Za-z_][A-Za-z_0-9]*/);
-        if (word) {
-          const name = word[0].toUpperCase();
-          const call = /^\s*\(/.test(rest.slice(word[0].length));
-          const type = builtins.has(name) && call ? 'support.function' : types.has(name) ? 'type' : keywords.has(name) ? 'keyword' : builtins.has(name) ? 'support.function' : ['PI','ROW','COLUMN'].includes(name) ? 'variable.readonly' : 'identifier';
-          emit(position + word[0].length, type); continue;
-        }
-        const operator = rest.match(/^(?:<>|<=|>=|<<|>>|:=|[=<>+\-*\/\\^&])/);
-        if (operator) { emit(position + operator[0].length, 'operator'); continue; }
-        if (char === '(') parentheses++;
-        if (char === ')') parentheses--;
-        if (char === '[') brackets++;
-        if (char === ']') brackets--;
-        if (hole && char === '{') braces++;
-        if (hole && char === '}') braces--;
-        if ('⟦⟧'.includes(char)) { emit(position + 1, 'placeholder'); continue; }
-        if ('(),;:{}[]'.includes(char)) { emit(position + 1, 'delimiter'); continue; }
-        const whitespace = rest.match(/^\s+/);
-        if (whitespace) { emit(position + whitespace[0].length, 'white'); continue; }
-        emit(position + 1, 'plain');
-      }
-    }
-    code(false);
+      const operator = lexical.matchOperator(rest);
+      if (operator) { emit(position,position+operator.text.length,operator.type); return operator.text.length; }
+      if (invalid.test(rest)) { emit(position,position+1,'invalid'); return 1; }
+      if ('⟦⟧'.includes(char)) { emit(position,position+1,'placeholder'); return 1; }
+      if ('(),;:.{}[]'.includes(char)) { emit(position,position+1,'delimiter'); return 1; }
+      const whitespace = rest.match(/^[^\S\r\n]+/);
+      if (whitespace) { emit(position,position+whitespace[0].length,'white'); return whitespace[0].length; }
+      emit(position,position+1,'plain'); return 1;
+    });
     return tokens;
   }
   function semanticCategories(source, tokens) {

@@ -1,6 +1,6 @@
 {
   "name": "axiom-ide",
-  "version": "0.15.24",
+  "version": "0.15.29",
   "description": "Desktop IDE for the Axiom language (Electron + Monaco Editor)",
   "main": "src/main/main.js",
   "scripts": {

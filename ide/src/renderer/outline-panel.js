@@ -3,6 +3,7 @@ class OutlinePanel {
   constructor(ide) {
     this.ide = ide;
     this.states = new Map();
+    this.hostStructures = new WeakMap();
     this.items = [];
     this.root = document.getElementById('outline-list');
     this.controls = document.createElement('div');
@@ -91,7 +92,11 @@ class OutlinePanel {
     this.state = this.states.get(this.key);
     this.search.value = this.state.query;
     this.localize();
-    const doc = model ? window.LangFeatures.scanDoc(model) : { subs: [], functions: [], types: [] };
+    const version = model?.getVersionId();
+    const entry = model && this.hostStructures.get(model);
+    const cached = entry && entry.version === version && entry.path === this.key ? entry : null;
+    const doc = cached?.structure || (model ? window.LangFeatures.scanDoc(model) : { subs: [], functions: [], types: [] });
+    this.structureSource = cached?.structure ? 'host' : model ? 'local' : 'empty';
     this.regions = doc.regions || [];
     this.regionWarnings = doc.regionWarnings || [];
     this.items = [['sub', doc.subs], ['function', doc.functions], ['type', doc.types]]
@@ -100,6 +105,42 @@ class OutlinePanel {
         id: kind + ':' + item.name.toUpperCase() + (item.scope?.length?':'+item.scope.join('.').toUpperCase()+':'+(item.signature||'').toUpperCase().replace(/\s+/g,' ').replace(/\s*([(),])\s*/g,'$1'):'') })))
       .sort((a, b) => a.lineNo - b.lineNo);
     this.render();
+    if (model && this.ide.activeFile && model.getLanguageId() === 'axiom' && !cached)
+      this.requestHostStructure(model, this.key, version);
+  }
+
+  async requestHostStructure(model, path, version) {
+    const entry = {path, version, structure:null};
+    this.hostStructures.set(model, entry);
+    const stillCurrent = () => this.hostStructures.get(model) === entry &&
+      !model.isDisposed?.() && model.getVersionId() === version;
+    const isActive = () => this.ide.editor.getModel() === model && this.ide.activeFile === path;
+    try {
+      const result = await this.ide.documentServices.request(path, 'document.structure');
+      if (!stillCurrent()) return;
+      if (!result) { this.hostStructures.delete(model); return; }
+      entry.structure = result.structure ? this.normalizeHostStructure(result.structure) : null;
+      if (entry.structure && isActive()) this.rebuild();
+    } catch (error) {
+      if (!stillCurrent()) return;
+      this.hostStructures.delete(model);
+      if (isActive()) this.ide.log('outline.host.failed', {message:error?.message || String(error)}, 'error');
+    }
+  }
+
+  // Host IDs are transport references. Preserve existing profile IDs exactly,
+  // including JavaScript's Unicode case conversion and JSON escaping.
+  normalizeHostStructure(structure) {
+    const mapped = new Map(), occurrences = new Map();
+    const regions = structure.regions.map(region => {
+      const parent = region.parentId === null ? null : mapped.get(region.parentId);
+      if (region.parentId !== null && !parent) throw new Error('Invalid outline region parent');
+      const normalized = {...region, ...window.LangFeatures.regionIdentity(parent, region.name, occurrences)};
+      mapped.set(region.id, normalized);
+      return normalized;
+    });
+    const remap = items => items.map(item => ({...item, regionId:item.regionId == null ? null : mapped.get(item.regionId)?.id ?? null}));
+    return {...structure, regions, subs:remap(structure.subs), functions:remap(structure.functions), types:remap(structure.types)};
   }
 
   pins() {

@@ -8,6 +8,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == ForegroundPermission.Command) return ForegroundPermission.Run(args);
         Console.InputEncoding = new UTF8Encoding(false);
         Console.OutputEncoding = new UTF8Encoding(false);
         string? framePipe = args.Length == 2 && args[0] == "--frame-pipe" ? args[1] : null;

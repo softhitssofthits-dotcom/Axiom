@@ -1,14 +1,152 @@
+// Common lexical boundaries for Monaco and the HTML manual. The C# Lexer
+// remains the authority for language semantics and diagnostics.
+(function(root) {
+  'use strict';
+  const numeric = [
+    [/&H[0-9a-fA-F]+(?![a-zA-Z0-9_])/, 'number.hex'],
+    [/&B[01]+(?![a-zA-Z0-9_])/, 'number.binary'],
+    [/&[HB][a-zA-Z0-9_]*/, 'invalid'],
+    [/\d+\.\d+/, 'number'],
+    [/\d+/, 'number'],
+  ];
+  const operators = [
+    [/<>|<=|>=|<<|>>|:=|=|<|>/, 'operator'],
+    [/\+|-|\*|\/|\\|\^|&/, 'operator'],
+  ];
+  const identifier = /[a-zA-Z_][a-zA-Z0-9_]*/;
+  const rem = /REM(?=\s|$)[^\r\n]*/;
+  const invalid = /[#%$]/;
+  const prefix = pattern => new RegExp('^(?:' + pattern.source + ')', 'i');
+  const matchers = rules => rules.map(([pattern, type]) => [prefix(pattern), type]);
+  const numbers = matchers(numeric), ops = matchers(operators);
+  function matchFirst(rules, text) {
+    for (const [pattern, type] of rules) {
+      const match = pattern.exec(text);
+      if (match) return {text:match[0], type};
+    }
+    return null;
+  }
+
+  // Both adapters use the same ordered transitions. At an incomplete line the
+  // editor recovers to root; this is a display policy, not a parser diagnostic.
+  const newline = [/\r\n|\r|\n/, 'white', 'reset'];
+  const commentRules = [[/'[^\r\n]*/, 'comment'], [rem, 'comment']];
+  const stringStart = [
+    [/(\$)(")/, 'interpolatedOpen', 'push:interpolatedString'],
+    [/"/, 'string.quote', 'push:string'],
+  ];
+  const stringRules = [
+    newline,
+    [/""/, 'string.escape'],
+    [/"/, 'string.quote', 'pop'],
+    [/[^"\r\n]+/, 'string'],
+  ];
+  const states = {
+    root: [newline, ...commentRules, ...stringStart],
+    string: stringRules,
+    interpolatedString: [
+      newline,
+      [/\{\{|\}\}/, 'string.escape'],
+      [/""/, 'string.escape'],
+      [/\{/, 'delimiter.interpolation', 'push:interpolation'],
+      [/"/, 'string.quote', 'pop'],
+      [/[^"{}\r\n]+/, 'string'],
+      [/\}/, 'string'],
+    ],
+    interpolation: [
+      newline, ...commentRules, ...stringStart,
+      [/\}/, 'delimiter.interpolation', 'pop'],
+      [/:(?!=)/, 'formatColon', 'switch:interpolationFormat'],
+    ],
+    interpolationFormat: [
+      newline,
+      [/\}/, 'delimiter.interpolation', 'pop'],
+      [/"/, 'string.quote', 'rematchPop'],
+      [/[^}"\r\n]+/, 'string'],
+    ],
+  };
+  const compiledStates = Object.fromEntries(Object.entries(states).map(([name, rules]) =>
+    [name, rules.map(([pattern, type, transition])=>[new RegExp(pattern.source, 'iy'), type, transition, pattern === rem])]));
+  function walkStrings(source, emit, readCode) {
+    const stack = ['root'];
+    let position = 0;
+    while (position < source.length) {
+      const state = stack[stack.length - 1];
+      let matched = false;
+      for (const [pattern, type, transition, isRem] of compiledStates[state]) {
+        // REM must start an identifier token, even in the character-wise mask.
+        if (isRem && position > 0 && /[A-Za-z0-9_]/.test(source[position-1])) continue;
+        pattern.lastIndex = position;
+        const match = pattern.exec(source);
+        if (!match) continue;
+        matched = true;
+        if (transition === 'rematchPop') { stack.pop(); break; }
+        const end = position + match[0].length;
+        if (type === 'interpolatedOpen') {
+          emit(position, position+1, 'delimiter.interpolation');
+          emit(position+1, end, 'string.quote');
+        } else emit(position, end, type);
+        position = end;
+        if (transition === 'reset') stack.length = 1;
+        else if (transition === 'pop') stack.pop();
+        else if (transition?.startsWith('push:')) stack.push(transition.slice(5));
+        else if (transition?.startsWith('switch:')) stack[stack.length-1] = transition.slice(7);
+        break;
+      }
+      if (!matched) {
+        const length = readCode(source, position, state);
+        if (!Number.isInteger(length) || length < 1 || position+length > source.length)
+          throw new Error('Invalid code token length');
+        position += length;
+      }
+    }
+  }
+
+  function monarchStringStates(codeTokens) {
+    const result = {};
+    for (const [name,rules] of Object.entries(states)) {
+      result[name] = rules.map(([pattern,kind,transition])=>{
+        if (kind === 'interpolatedOpen') return [pattern, ['delimiter.interpolation',
+          {token:'string.quote', bracket:'@open', next:'@interpolatedString'}]];
+        if (transition === 'rematchPop') return [pattern,{token:'@rematch',next:'@pop'}];
+        const token = kind === 'formatColon' ? 'delimiter' : kind;
+        if (!transition) return [pattern,token];
+        const action = {token};
+        if (transition === 'reset') action.next = '@popall';
+        else if (transition === 'pop') action.next = '@pop';
+        else if (transition.startsWith('push:')) action.next = '@'+transition.slice(5);
+        else if (transition.startsWith('switch:')) action.switchTo = '@'+transition.slice(7);
+        if (kind === 'string.quote' || kind === 'delimiter.interpolation')
+          action.bracket = transition === 'pop' ? '@close' : '@open';
+        return [pattern,action];
+      });
+      if (name === 'root' || name === 'interpolation') result[name].push(...codeTokens, [/[ \t]+/,'white']);
+    }
+    return result;
+  }
+
+  const api = {
+    numeric, operators, identifier, rem, invalid, prefix, walkStrings, monarchStringStates,
+    matchNumber:text=>matchFirst(numbers,text),
+    matchOperator:text=>matchFirst(ops,text),
+  };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.AxiomLexicalRules = api;
+})(typeof window === 'undefined' ? globalThis : window);
 // Axiom IDE — лёгкий разбор строк Axiom: маска кода и форма объявлений.
 // Единственная реализация грамматики объявлений для lang-features.js (структура
 // документа, дополнение, подписи, наведение) и semantic-colors.js (предварительная
 // раскраска). Подключается раньше обоих; сборка руководства встраивает этот файл
 // в начало своей копии semantic-colors.js.
 (function (root, factory) {
-  const api = factory();
+  const lexical = root.AxiomLexicalRules || (typeof module === 'object' && module.exports ? require('./lexical-rules.js') : undefined);
+  const api = factory(lexical);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.AxiomSourceScan = api;
-})(typeof window === 'undefined' ? globalThis : window, function () {
+})(typeof window === 'undefined' ? globalThis : window, function (lexical) {
   'use strict';
+  if (!lexical) throw new Error('lexical-rules.js must be loaded before source-scan.js');
+
 
   // Strips trailing comments ('... and REM ...) and line continuations are not a thing in
   // Axiom, so a purely line-based scan is enough for the outline and completion locals.
@@ -19,39 +157,21 @@
 
   // Preserve offsets while hiding literal text, comments and interpolation formats.
   function lexicalCode(line) {
+    // No quotes or comment introducers: the code is already its own mask.
+    if (!/["']|REM(?=\s|$)/i.test(line)) return {mask:line,commentStart:line.length};
     const mask = line.split('');
-    const stack = [{ kind: 'code' }];
+    const nextSpecial = /["'$\r\n}:]|REM(?=\s|$)/ig;
     let commentStart = line.length;
-    for (let i = 0; i < line.length; i++) {
-      const state = stack[stack.length - 1], ch = line[i], next = line[i + 1];
-      if (state.kind === 'string') {
-        mask[i] = ' ';
-        if (ch === '"' && next === '"') { mask[++i] = ' '; continue; }
-        if (ch === '"') stack.pop();
-        else if (state.interpolated && (ch === '{' || ch === '}') && next === ch) { mask[++i] = ' '; }
-        else if (ch === '{' && state.interpolated) { mask[i] = '{'; stack.push({kind: 'expression', depth: 0, bracketDepth: 0}); }
-        continue;
-      }
-      if (state.kind === 'format') {
-        mask[i] = ' ';
-        if (ch === '}') { mask[i] = '}'; stack.pop(); }
-        continue;
-      }
-      if (state.kind === 'expression' && ch === '}' && state.depth === 0 && state.bracketDepth === 0) {
-        mask[i] = '}'; stack.pop(); continue;
-      }
-      if (ch === '"') { mask[i] = ' '; stack.push({kind: 'string', interpolated: line[i - 1] === '$'}); continue; }
-      if (ch === "'" || (/^REM\b/i.test(line.slice(i)) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1])))) {
-        commentStart = i; mask.fill(' ', i); break;
-      }
-      if (state.kind === 'expression') {
-        if (ch === '(') state.depth++;
-        if (ch === ')') state.depth = Math.max(0, state.depth - 1);
-        if (ch === '[') state.bracketDepth++;
-        if (ch === ']') state.bracketDepth = Math.max(0, state.bracketDepth - 1);
-        if (ch === ':' && next !== '=' && state.depth === 0 && state.bracketDepth === 0) { mask[i] = ' '; state.kind = 'format'; }
-      }
-    }
+    lexical.walkStrings(line, (start,end,type)=>{
+      if (type === 'comment') commentStart = Math.min(commentStart,start);
+      if (type === 'comment' || type === 'formatColon' || type.startsWith('string'))
+        mask.fill(' ',start,end);
+    }, (source,position) => {
+      // Only a state-changing character can alter the mask; skip code runs.
+      nextSpecial.lastIndex = position+1;
+      const next = nextSpecial.exec(source);
+      return (next ? next.index : source.length)-position;
+    });
     return { mask: mask.join(''), commentStart };
   }
 

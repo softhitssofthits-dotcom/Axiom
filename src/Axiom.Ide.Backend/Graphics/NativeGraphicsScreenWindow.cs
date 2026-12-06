@@ -23,6 +23,8 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
     private const int WmChar = 0x0102;
+    private const int WmSysKeyDown = 0x0104;
+    private const int WmSysKeyUp = 0x0105;
     private const int WmKillFocus = 0x0008;
     private const int WmCaptureChanged = 0x0215;
     private const int WmActivate = 0x0006;
@@ -68,7 +70,7 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     private int _clientWidth;
     private int _clientHeight;
     private int _capturedMouseButtons;
-    private readonly HashSet<string> _heldKeys = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, string> _heldKeys = new();
     private bool _closed;
     private bool _disposed;
     private GCHandle _windowGcHandle;
@@ -251,12 +253,20 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
                 return new IntPtr(MaActivate);
 
             case WmKeyDown:
-                HandleKeyDown((int)wParam);
+                HandleKeyDown((int)wParam, lParam);
                 return IntPtr.Zero;
 
             case WmKeyUp:
-                HandleKeyUp((int)wParam);
+                HandleKeyUp((int)wParam, lParam);
                 return IntPtr.Zero;
+
+            case WmSysKeyDown:
+                HandleKeyDown((int)wParam, lParam);
+                return DefWindowProc(hwnd, message, wParam, lParam);
+
+            case WmSysKeyUp:
+                HandleKeyUp((int)wParam, lParam);
+                return DefWindowProc(hwnd, message, wParam, lParam);
 
             case WmChar:
                 HandleChar((char)(int)wParam);
@@ -329,11 +339,23 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
         }
     }
 
-    private void HandleKeyDown(int virtualKey)
+    // Scan code and the extended-key bit identify the physical key even when
+    // left/right modifiers or main/numpad digits share a logical Axiom name.
+    // Messages without a scan code use their virtual key as a fallback.
+    private static int PhysicalKeyId(int virtualKey, IntPtr lParam)
+    {
+        var scan = (int)(((long)lParam >> 16) & 0x1FF);
+        return (scan & 0xFF) == 0 ? virtualKey : 0x10000 | scan;
+    }
+
+    private void HandleKeyDown(int virtualKey, IntPtr lParam)
     {
         if (TryMapVirtualKey(virtualKey, out var keyName))
         {
-            _heldKeys.Add(keyName);
+            var physicalKey = PhysicalKeyId(virtualKey, lParam);
+            if (_heldKeys.TryGetValue(physicalKey, out var previous) && previous != keyName)
+                ReleasePhysicalKey(physicalKey);
+            _heldKeys[physicalKey] = keyName;
             _inputSink.SetKeyDown(keyName);
             if (!_inputSink.IsWaitingForInput && ShouldEnqueueKeyDown(virtualKey))
             {
@@ -342,13 +364,13 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
         }
     }
 
-    private void HandleKeyUp(int virtualKey)
+    private void HandleKeyUp(int virtualKey, IntPtr lParam) =>
+        ReleasePhysicalKey(PhysicalKeyId(virtualKey, lParam));
+
+    private void ReleasePhysicalKey(int physicalKey)
     {
-        if (TryMapVirtualKey(virtualKey, out var keyName))
-        {
-            _heldKeys.Remove(keyName);
+        if (_heldKeys.Remove(physicalKey, out var keyName) && !_heldKeys.ContainsValue(keyName))
             _inputSink.SetKeyUp(keyName);
-        }
     }
 
     private void HandleChar(char character)
@@ -385,7 +407,7 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
 
     private void ResetHeldInput()
     {
-        foreach (var key in _heldKeys) _inputSink.SetKeyUp(key);
+        foreach (var key in _heldKeys.Values.Distinct()) _inputSink.SetKeyUp(key);
         _heldKeys.Clear();
         var buttons = _capturedMouseButtons;
         _capturedMouseButtons = 0;
@@ -758,8 +780,12 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
             0x23 => "END",
             0x21 => "PAGEUP",
             0x22 => "PAGEDOWN",
+            0x10 or 0xA0 or 0xA1 => "SHIFT",
+            0x11 or 0xA2 or 0xA3 => "CTRL",
+            0x12 or 0xA4 or 0xA5 => "ALT",
             >= 0x30 and <= 0x39 => ((char)virtualKey).ToString(),
             >= 0x41 and <= 0x5A => ((char)virtualKey).ToString(),
+            >= 0x60 and <= 0x69 => ((char)('0' + virtualKey - 0x60)).ToString(),
             >= 0x70 and <= 0x7B => $"F{virtualKey - 0x70 + 1}",
             _ => string.Empty
         };
@@ -768,7 +794,9 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     }
 
     internal static bool ShouldEnqueueKeyDown(int virtualKey) =>
-        virtualKey is not (>= 0x30 and <= 0x39) and not (>= 0x41 and <= 0x5A);
+        virtualKey is not (>= 0x30 and <= 0x39) and not (>= 0x41 and <= 0x5A)
+            and not (>= 0x60 and <= 0x69) and not (0x10 or 0x11 or 0x12)
+            and not (>= 0xA0 and <= 0xA5);
 
     internal static bool ShouldEnqueueChar(char character) =>
         !char.IsControl(character) && character != ' ';

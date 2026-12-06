@@ -21,6 +21,8 @@ internal static class DocumentCommands
         if (string.IsNullOrWhiteSpace(snapshot.DocumentId) || snapshot.DocumentId.Length > 128 ||
             snapshot.DocumentRevision < 0 || snapshot.SourceText is null)
             throw new ArgumentException("Некорректный снимок документа.");
+        if (method == "document.structure")
+            return new { snapshot.DocumentId, snapshot.DocumentRevision, structure = EditorDocumentStructure.Analyse(snapshot.SourceText, snapshot.SourceFilePath) };
         var projectDocuments = ProjectSnapshot.Validate(snapshot.SourceFilePath,snapshot.ProjectDocuments,snapshot.DocumentId);
         var project=snapshot.ProjectFilePath is null?null:AxiomProject.Load(snapshot.ProjectFilePath);
         IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open) : SourceProject.LoadDependencies(text,file,open);

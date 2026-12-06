@@ -9,7 +9,7 @@ const { resolveHostPath } = require('./host-ensure');
 const { CanvasWindow } = require('./canvas-window');
 const { sameSourceText } = require('./file-service');
 const { portableRuntime } = require('./portable-runtime');
-const { graphicsOwnerEnvironment } = require('./graphics-owner');
+const { graphicsOwnerEnvironment, grantGraphicsForeground } = require('./graphics-owner');
 const { validateProjectDocuments } = require('./project-snapshots');
 
 let client;
@@ -64,7 +64,7 @@ function setupBackendIpc() {
   });
   handle('backend-language-metadata', () => getClient().request('language.metadata'));
   handle('backend-document', (method, snapshot) => {
-    if (!['document.compile', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
+    if (!['document.structure', 'document.compile', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
         !snapshot || typeof snapshot.sourceText !== 'string' || typeof snapshot.documentId !== 'string' ||
         !Number.isInteger(snapshot.documentRevision) || snapshot.documentRevision < 0 || snapshot.documentRevision > 2147483647 ||
         !validateProjectDocuments(snapshot.sourceFilePath,snapshot.projectDocuments,snapshot.documentId))
@@ -88,7 +88,13 @@ function setupBackendIpc() {
     sessionId = randomUUID();
     graphicsSessionId = sessionId;
     const current = sessionId;
-    try { await getClient().request('execution.start', { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current); }
+    try {
+      const backend = getClient();
+      await grantGraphicsForeground(BrowserWindow.fromWebContents(owner), backend.process);
+      if (client !== backend || sessionId !== current || backend.closed || backend.failure)
+        throw Object.assign(new Error('Служебный процесс или сессия изменились до запуска.'), { code: 'HOST_DISCONNECTED' });
+      await backend.request('execution.start', { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current);
+    }
     catch (error) { if (sessionId === current) sessionId = null; throw error; }
     return { sessionId: current };
   });

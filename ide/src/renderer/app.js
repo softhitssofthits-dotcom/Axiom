@@ -206,7 +206,7 @@ class AxiomIDE {
   // ================= language (highlighting) =================
 
   // Monarch dictionaries come from `axiom metadata` (the language registry of the CLI).
-  // Embedded lists below are only a fallback when axiom.exe is missing or broken.
+  // The generated dictionary is a fallback for missing metadata fields.
   static FALLBACK_DICTS = window.AxiomMonarchGrammar.FALLBACK_DICTS;
 
   async loadLanguageMetadata() {
@@ -1256,7 +1256,7 @@ class AxiomIDE {
   }
 
   // Outline panel — the current file's top-level declarations (SUB / FUNCTION / TYPE)
-  // using the same document scan the completion provider uses. Clicking an item jumps to
+  // using DesktopHost syntax structure, with an immediate local preview. Clicking an item jumps to
   // its line. The panel is rebuilt on content change (debounced) and when switching tabs.
   rebuildOutline() {
     if (this._formatBusy && this.editor.getModel()) { this.log('outline.skipped-format', { busy: this._formatBusy }); return; }
