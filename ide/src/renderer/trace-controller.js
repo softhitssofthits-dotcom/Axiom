@@ -1,6 +1,7 @@
 // Меню, панель и клавиатура используют одни условия доступности и команды.
 class TraceController {
   constructor(ide) {
+    this.restartEpoch = new window.RequestEpoch();
     this.ide = ide; this.points = new Map(); this.marker = null;
     ide.editor.updateOptions({ glyphMargin: true });
     ide.editor.onMouseDown(e => {
@@ -111,9 +112,9 @@ class TraceController {
     if(command==='restart') {
       const file=this.ide._runFile, entry=this.ide.openFiles.get(file);
       if(!entry) return;
-      const snapshot=this.ide.execution.sourceSnapshot, request={};
-      this.restartRequest=request;this.restarting=true;this.update();
-      const current=()=>this.restartRequest===request && this.ide.execution.sourceSnapshot===snapshot && this.ide.openFiles.get(file)===entry;
+      const snapshot=this.ide.execution.sourceSnapshot, request=this.restartEpoch.next();
+      this.restarting=true;this.update();
+      const current=()=>this.restartEpoch.isCurrent(request) && this.ide.execution.sourceSnapshot===snapshot && this.ide.openFiles.get(file)===entry;
       try {
         if(await this.ide.execution.stop()===false) return;
         if(!current()) return;
@@ -121,7 +122,7 @@ class TraceController {
         if(!current() || this.ide.running) return;
         this.ide.switchToFile(file);await this.ide.run('debug',false);
       } finally {
-        if(this.restartRequest===request){this.restartRequest=null;this.restarting=false;this.update();}
+        if(this.restartEpoch.isCurrent(request)){this.restartEpoch.next();this.restarting=false;this.update();}
       }
       return;
     }
@@ -132,7 +133,7 @@ class TraceController {
   }
   cancelRestart() {
     if(!this.restarting) return;
-    this.restartRequest=null;this.restarting=false;
+    this.restartEpoch.next();this.restarting=false;
     this.restartResolve?.();this.restartResolve=null;this.update();
   }
   finished() { this.clearMarker();this.restartResolve?.();this.restartResolve=null;this.update(); }

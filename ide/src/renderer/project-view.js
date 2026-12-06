@@ -109,7 +109,7 @@
     const project=ide.projectSession.descriptor;
     if(!project){if(ide.projectDir)return create(ide);ide.setStatus(t('project.noProject'));return;}
     if(ide.running)return;
-    ++ide.projectSession.descriptorRequest;
+    ide.projectSession.invalidateDescriptorRequests();
     const existing=document.getElementById('project-properties-dialog');if(existing){existing.focus();return;}
     const dialog=document.createElement('dialog');dialog.id='project-properties-dialog';dialog.className='project-properties';
     const form=document.createElement('form');form.method='dialog';dialog.append(form);

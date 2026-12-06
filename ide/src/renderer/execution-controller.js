@@ -1,5 +1,8 @@
 class ExecutionController {
   constructor(ide, api) {
+    this.startEpoch = new window.RequestEpoch();
+    this.stopEpoch = new window.RequestEpoch();
+    this.debugEpoch = new window.RequestEpoch();
     this.inputSubmission = null; this.outputLineCount = 0; this.clearedOutputLineCount = 0;
     this.ide = ide; this.api = api; this.sessionId = null; this.stopId = null;
     this.inputRequestId = null; this.inputTarget = null; this.inputRevision = 0; this.inputText = ''; this.inputPrompt = ''; this.outputText = ''; this.streamedOutputText = ''; this.pendingEvents = [];
@@ -9,12 +12,12 @@ class ExecutionController {
   async start(file, launchKind = 'run', breakpoints = [], stopFirst = true, projectFilePath = this.ide.projectSession?.descriptor?.projectFilePath || null) {
     this.inputSubmission = null;
     const ide = this.ide;
-    const request = this.startRequest = {};
+    const request = this.startEpoch.next();
     ide.running = true; this.starting = true; this.pendingStop = false; this.pendingEvents = []; this.clearedEmptyHistory = false; this.outputLineCount = 0; this.clearedOutputLineCount = 0; this.outputText = ''; this.streamedOutputText = ''; this.clearedOutputPrefix = ''; this.inputPrompt = ''; this.inputText = ''; this.inputRequestId = null; this.inputTarget = null; this.stopId = null; this.currentForEachItem = null; ide.setDebugCurrentElement?.(null);
-    this.canStepBack=false;this.callDepth=0;this.line=null;this.sourceFilePath=null;this.debugBusy=false;this.debugRequest=null;this.stopRequest=null;this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
+    this.canStepBack=false;this.callDepth=0;this.line=null;this.sourceFilePath=null;this.debugBusy=false;this.debugEpoch.next();this.stopEpoch.next();this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
     ide._stopRequested = false; ide.clearDiagnostics(); ide.showPanel(); ide.switchPanel('console');
     ide.setStatus(I18N.t('trace.preparing'));
-    if (!ide.ensureConsole()) { ide.running = false; this.starting = false; this.startRequest = null; ide.trace?.finished(); return; }
+    if (!ide.ensureConsole()) { ide.running = false; this.starting = false; this.startEpoch.next(); ide.trace?.finished(); return; }
     // Фокус консоли устанавливается до запуска: поздний focus может скрыть уже открытое окно программы.
     ide.term.reset(); ide.term.focus(); this.startedAt = performance.now();
     const document = ide.openFiles.get(file);
@@ -32,11 +35,11 @@ class ExecutionController {
           path.startsWith('untitled') ? [] : (ide.trace?.lines?.(entry.model) || []).map(line=>({sourceFilePath:path,line}))) : [],
         stopBeforeFirstInstruction: launchKind === 'debug' && stopFirst });
     } catch (error) {
-      if (this.startRequest === request) this.fault(error?.message || 'Не удалось начать выполнение.');
+      if (this.startEpoch.isCurrent(request)) this.fault(error?.message || 'Не удалось начать выполнение.');
       return;
     }
-    if (this.startRequest !== request) return;
-    this.startRequest = null;
+    if (!this.startEpoch.isCurrent(request)) return;
+    this.startEpoch.next();
     this.starting = false;
     if (!response.ok) { this.fault(response.error?.message || 'Не удалось начать выполнение.'); return; }
     this.sessionId = response.payload.sessionId;
@@ -84,7 +87,7 @@ class ExecutionController {
         break;
       }
       case 'debug.paused':
-        this.debugRequest=null;this.debugBusy=false;this.debugError=null;
+        this.debugEpoch.next();this.debugBusy=false;this.debugError=null;
         // Защита открытия закрытой зависимости сравнивает именно новую остановку.
         // Публикуем её до mark: иначе корректное чтение отменяется как устаревшее.
         this.stopId = payload.stopId; this.canStepBack = payload.canStepBack;
@@ -101,7 +104,7 @@ class ExecutionController {
       case 'graphics.error': this.fault(payload.message); break;
       case 'execution.finished':
         this.inputSubmission = null;
-        this.debugRequest=null;this.debugBusy=false;this.debugError=null;
+        this.debugEpoch.next();this.debugBusy=false;this.debugError=null;
         this.inputRequestId = null; this.inputTarget = null; this.inputPrompt = ''; this.inputText = '';
         this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
@@ -207,13 +210,13 @@ class ExecutionController {
   async stop() {
     if (this.starting) { this.pendingStop = true; return true; }
     if (!this.sessionId) return !this.ide.running;
-    const sessionId = this.sessionId, snapshot = this.sourceSnapshot, request = {};
-    this.stopRequest=request;this.debugError=null;
+    const sessionId = this.sessionId, snapshot = this.sourceSnapshot, request = this.stopEpoch.next();
+    this.debugError=null;
     let result;
     try { result = await this.api.stopExecution(sessionId); }
     catch (error) { result = { ok: false, error: { message: error?.message || 'Не удалось остановить выполнение.' } }; }
-    if (this.stopRequest !== request) return false;
-    this.stopRequest=null;
+    if (!this.stopEpoch.isCurrent(request)) return false;
+    this.stopEpoch.next();
     if (this.sessionId !== sessionId) return !this.ide.running && this.sourceSnapshot===snapshot;
     if (!result.ok) {
       this.ide._stopRequested=false;
@@ -227,8 +230,8 @@ class ExecutionController {
     if (!this.stopId || !this.sessionId) return;
     const stopId = this.stopId, line = this.line;
     const currentForEachItem = this.currentForEachItem;
-    const sessionId = this.sessionId, request = {};
-    this.debugRequest = request;this.debugError=null;
+    const sessionId = this.sessionId, request = this.debugEpoch.next();
+    this.debugError=null;
     this.stopId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
     this.debugBusy=true;this.ide.trace?.clearMarker();this.ide.trace?.update();
@@ -236,8 +239,8 @@ class ExecutionController {
     let result;
     try { result = await this.api.debugCommand(sessionId, command, stopId); }
     catch (error) { result = { ok: false, error: { message: error?.message || 'Не удалось выполнить команду отладки.' } }; }
-    if (this.sessionId !== sessionId || this.debugRequest !== request) return;
-    this.debugRequest=null;
+    if (this.sessionId !== sessionId || !this.debugEpoch.isCurrent(request)) return;
+    this.debugEpoch.next();
     if (!result.ok) {
       this.stopId = stopId;this.debugError=result.error.message;
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
@@ -248,8 +251,8 @@ class ExecutionController {
   }
   fault(message) {
     this.inputSubmission = null;
-    this.debugRequest=null;this.stopRequest=null;this.debugBusy=false;this.debugError=null;
-    this.startRequest = null; this.starting = false; this.pendingStop = false; this.pendingEvents = [];
+    this.debugEpoch.next();this.stopEpoch.next();this.debugBusy=false;this.debugError=null;
+    this.startEpoch.next(); this.starting = false; this.pendingStop = false; this.pendingEvents = [];
     this.ide.running = false; this.sessionId = null; this.stopId = null; this.inputRequestId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
     this.ide.showIdeProblem('status.runFailed', message); this.ide.setStatus(I18N.t('trace.failed'));

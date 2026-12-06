@@ -1,10 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
+using Axiom.Ide.Services.Threading;
 using Axiom.Ide.Graphics;
 using Axiom.Ide.Services.Diagnostics;
 using Axiom.Ide.Services.EventLog;
@@ -28,10 +25,11 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
     private readonly IIdeTraceService _traceService;
     private readonly IIdeEventLogService _eventLogService;
     private readonly IScreenModeSizeProvider _screenModeSizeProvider;
+    private readonly IGraphicsImageDecoder _imageDecoder;
     private readonly InputStateService _inputState;
     private readonly InputPromptService _inputPrompt;
     private readonly SessionManager _sessionManager;
-    private readonly Action<Action, DispatcherPriority> _invokeOnDispatcher;
+    private readonly IHostDispatcher _dispatcher;
     private readonly Func<string?> _getResourceBaseDirectory;
     private readonly Func<IGraphicsWindowInputSink> _getInputSink;
 
@@ -87,7 +85,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
     private ScreenFramebufferSnapshot? _graphicsFrame;
     private bool _graphicsSmoothingEnabled;
     private bool _graphicsVisualRefreshPending;
-    private DispatcherTimer? _graphicsVisualRefreshTimer;
+    private IHostTimer? _graphicsVisualRefreshTimer;
     private NativeGraphicsScreenWindow? _graphicsWindow;
     private bool _canvasFrameInProgress;
     private int _graphicsBatchDepth;
@@ -122,22 +120,24 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         InputStateService inputState,
         InputPromptService inputPrompt,
         SessionManager sessionManager,
-        Action<Action, DispatcherPriority> invokeOnDispatcher,
+        IHostDispatcher dispatcher,
         Func<string?> getResourceBaseDirectory,
         Func<IGraphicsWindowInputSink> getInputSink,
         IIdeTraceService? traceService = null,
         IIdeEventLogService? eventLogService = null,
-        IScreenModeSizeProvider? screenModeSizeProvider = null)
+        IScreenModeSizeProvider? screenModeSizeProvider = null,
+        IGraphicsImageDecoder? imageDecoder = null)
     {
         _inputState = inputState;
         _inputPrompt = inputPrompt;
         _sessionManager = sessionManager;
-        _invokeOnDispatcher = invokeOnDispatcher;
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
         _getResourceBaseDirectory = getResourceBaseDirectory;
         _getInputSink = getInputSink;
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
         _screenModeSizeProvider = screenModeSizeProvider ?? ScreenModeSizeProvider.Instance;
+        _imageDecoder = imageDecoder ?? WpfGraphicsImageDecoder.Instance;
     }
 
     #region Свойства IGraphicsHost
@@ -338,9 +338,8 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             catch (Exception error) { DeactivateScreen(); throw new GraphicsSurfaceException("CANVAS surface could not be created.", error); }
             if (_gpuRenderer is not null)
             {
-                var ownerDispatcher = Dispatcher.CurrentDispatcher;
                 var renderer = _gpuRenderer;
-                renderer.Faulted += error => ownerDispatcher.BeginInvoke(() =>
+                renderer.Faulted += error => _dispatcher.Post(() =>
                 {
                     if (!ReferenceEquals(_gpuRenderer, renderer)) return;
                     _sessionManager.IsCancellationRequested = true;
@@ -794,7 +793,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
     public int GetPixel(long x, long y)
     {
         var color = 0;
-        InvokeOnDispatcher(() => color = GetLogicalPixelCore(x, y), DispatcherPriority.Background);
+        InvokeOnDispatcher(() => color = GetLogicalPixelCore(x, y), HostDispatchPriority.Background);
         return color;
     }
 
@@ -857,7 +856,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
     public int GetAbsolutePixel(long x, long y)
     {
         var color = 0;
-        InvokeOnDispatcher(() => color = GetPixelCore(x, y), DispatcherPriority.Background);
+        InvokeOnDispatcher(() => color = GetPixelCore(x, y), HostDispatchPriority.Background);
         return color;
     }
 
@@ -1467,49 +1466,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             viewport.Bottom);
     }
 
-    private RuntimeImageValue? LoadImageFromResolvedPath(string resolvedPath)
-    {
-        try
-        {
-            if (!File.Exists(resolvedPath))
-            {
-                return null;
-            }
-
-            using var stream = File.OpenRead(resolvedPath);
-            if (stream.Length > GraphicsResourceLimits.MaximumResourceFileBytes) return null;
-            var decoder = BitmapDecoder.Create(
-                stream,
-                BitmapCreateOptions.PreservePixelFormat,
-                BitmapCacheOption.OnDemand);
-            if (decoder.Frames.Count == 0)
-            {
-                return null;
-            }
-
-            BitmapSource source = decoder.Frames[0];
-            var width = source.PixelWidth;
-            var height = source.PixelHeight;
-            if (!GraphicsResourceLimits.IsSupported(width, height))
-            {
-                return null;
-            }
-
-            if (source.Format != PixelFormats.Bgra32)
-            {
-                source = new FormatConvertedBitmap(source, PixelFormats.Bgra32, null, 0d);
-            }
-
-            var pixels = new uint[checked(width * height)];
-            source.CopyPixels(pixels, width * sizeof(uint), offset: 0);
-            return new RuntimeImageValue(width, height, pixels);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or NotSupportedException or InvalidOperationException or OverflowException or ArgumentException or OutOfMemoryException)
-        {
-            return null;
-        }
-    }
-
+    private RuntimeImageValue? LoadImageFromResolvedPath(string resolvedPath) => _imageDecoder.Load(resolvedPath);
     private string ResolveResourcePath(string path)
     {
         if (path.IndexOf('\0') >= 0)
@@ -2386,7 +2343,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             return;
         }
 
-        if (Application.Current is null)
+        if (!_dispatcher.SupportsDeferredRefresh)
         {
             RefreshGraphicsVisuals();
             return;
@@ -2398,19 +2355,14 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         }
 
         _graphicsVisualRefreshPending = true;
-        var dispatcher = Application.Current.Dispatcher;
         _graphicsVisualRefreshTimer?.Stop();
-        _graphicsVisualRefreshTimer = new DispatcherTimer(DispatcherPriority.Background, dispatcher)
-        {
-            Interval = GraphicsFrameCoalescingInterval
-        };
-        _graphicsVisualRefreshTimer.Tick += (_, _) =>
+        _graphicsVisualRefreshTimer = _dispatcher.CreateTimer(GraphicsFrameCoalescingInterval, HostDispatchPriority.Background, () =>
         {
             _graphicsVisualRefreshTimer?.Stop();
             _graphicsVisualRefreshTimer = null;
             _graphicsVisualRefreshPending = false;
             RefreshGraphicsVisuals();
-        };
+        });
         _graphicsVisualRefreshTimer.Start();
     }
 
@@ -2682,10 +2634,10 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
 
     #region Private: Dispatcher
 
-    private void InvokeOnDispatcher(Action action, DispatcherPriority priority = DispatcherPriority.Send)
+    private void InvokeOnDispatcher(Action action, HostDispatchPriority priority = HostDispatchPriority.Send)
     {
         _gpuRenderer?.WaitForQueueSpace();
-        _invokeOnDispatcher(action, priority);
+        _dispatcher.Invoke(action, priority);
     }
 
     #endregion

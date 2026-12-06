@@ -11,6 +11,13 @@ public sealed partial class BytecodeModuleValidator
         BytecodeInstruction instruction,
         IReadOnlyDictionary<int, BytecodeRoutine> routinesById)
     {
+        var isByRefCall = instruction.Opcode == Opcode.CallByRef;
+        if (isByRefCall && instruction.OperandCount < 4)
+        {
+            Report("BC4119", $"Инструкция CallByRef в процедуре '{routine.Name}' ожидает минимум 4 операнда, но получила {instruction.OperandCount}.", module, routine.Id, instructionIndex);
+            return;
+        }
+
         if (instruction.OperandCount < 2)
         {
             return;
@@ -18,9 +25,8 @@ public sealed partial class BytecodeModuleValidator
 
         var targetRoutineId = instruction.GetOperand(0);
         var argumentCount = instruction.GetOperand(1);
-        var isByRefCall = instruction.Opcode == Opcode.CallByRef;
-        var byValArgumentCount = isByRefCall && instruction.OperandCount >= 4 ? instruction.GetOperand(2) : argumentCount;
-        var byRefCount = isByRefCall && instruction.OperandCount >= 4 ? instruction.GetOperand(3) : 0;
+        var byValArgumentCount = isByRefCall ? instruction.GetOperand(2) : argumentCount;
+        var byRefCount = isByRefCall ? instruction.GetOperand(3) : 0;
 
         if (targetRoutineId < 0)
         {

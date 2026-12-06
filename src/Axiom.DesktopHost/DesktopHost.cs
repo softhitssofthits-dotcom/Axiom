@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Reflection;
 using System.Windows;
-using System.Windows.Threading;
+using Axiom.Ide.Services.Threading;
 using Axiom.Execution;
 using Axiom.Runtime;
 using Axiom.Ide.Contracts;
@@ -40,7 +40,8 @@ internal sealed class DesktopHost : IDisposable
     private bool _working;
     private volatile bool _shutdown;
     private Task? _worker;
-    private readonly DispatcherTimer _outputTimer;
+    private readonly IHostDispatcher _dispatcher;
+    private readonly IHostTimer _outputTimer;
     private string _publishedOutput = "";
     private long _outputVersion;
     private string? _pendingOutputVersion;
@@ -48,6 +49,7 @@ internal sealed class DesktopHost : IDisposable
     public DesktopHost(Application application, string? framePipe = null)
     {
         _application = application;
+        _dispatcher = new WpfHostDispatcher(application.Dispatcher, true);
         _console = new ProgramConsoleService(dispatcher: application.Dispatcher);
         _console.GraphicsHost.UseNativeCanvasWindow = true;
         _console.GraphicsHost.UseGpuCanvas = true;
@@ -59,11 +61,11 @@ internal sealed class DesktopHost : IDisposable
             Cancel();
         };
         _runner = new ProgramRunService(new AxiomExecutionPipeline(), _console);
-        _outputTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(50), DispatcherPriority.Background,
-            (_, _) => PublishOutput(), application.Dispatcher);
+        _outputTimer = _dispatcher.CreateTimer(TimeSpan.FromMilliseconds(50), HostDispatchPriority.Background, PublishOutput);
+        _outputTimer.Start();
         if (framePipe is not null) _frames = new FramePipe(framePipe, error => {
             Console.Error.WriteLine(error);
-            _ = application.Dispatcher.BeginInvoke(() => {
+            _dispatcher.Post(() => {
                 Event("graphics.error", new { code = "HOST_DISCONNECTED", message = "Потеряна связь с графической панелью." });
                 Cancel();
             });
@@ -142,7 +144,7 @@ internal sealed class DesktopHost : IDisposable
                                 if (registration is not null && String(request, "method") == "execution.stop" &&
                                     String(request, "sessionId") == registration.SessionId)
                                     registration.Provider.Cancel();
-                                _ = _application.Dispatcher.BeginInvoke(() => Handle(request));
+                                _dispatcher.Post(() => Handle(request));
                             }
                             catch (JsonException e) { Console.Error.WriteLine("Некорректный JSON: " + e.Message); }
                         }
@@ -160,7 +162,7 @@ internal sealed class DesktopHost : IDisposable
         finally
         {
             Volatile.Read(ref _cancellationRegistration)?.Provider.Cancel();
-            _ = _application.Dispatcher.BeginInvoke(Shutdown);
+            _dispatcher.Post(Shutdown);
         }
     }
 
@@ -256,7 +258,7 @@ internal sealed class DesktopHost : IDisposable
                     _ = Task.Run(() => {
                         try { Respond(requestId, DocumentCommands.Execute(method, payload)); }
                         catch (Exception e) { Error(requestId, "INVALID_DOCUMENT", e.Message); }
-                        finally { _ = _application.Dispatcher.BeginInvoke(() => _documentRequests--); }
+                        finally { _dispatcher.Post(() => _documentRequests--); }
                     });
                     break;
                 default: throw new HostError("UNKNOWN_METHOD", "Неизвестная команда: " + method);
@@ -309,12 +311,12 @@ internal sealed class DesktopHost : IDisposable
             try
             {
                 var result = action();
-                _application.Dispatcher.BeginInvoke(() => Complete(result));
+                _dispatcher.Post(() => Complete(result));
             }
             catch (Exception e)
             {
                 Console.Error.WriteLine(e);
-                _application.Dispatcher.BeginInvoke(() => {
+                _dispatcher.Post(() => {
                     Event("execution.finished", new { status = "InfrastructureFailed", outputText = _console.OutputText, outputLineCount = _console.OutputCheckpoint, actualEngine = (string?)null });
                     Finish();
                 });

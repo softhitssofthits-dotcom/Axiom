@@ -1,7 +1,7 @@
 (function(root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else Object.assign(root, factory());
-})(typeof window !== 'undefined' ? window : globalThis, function() {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./request-epoch').RequestEpoch);
+  else Object.assign(root, factory(root.RequestEpoch));
+})(typeof window !== 'undefined' ? window : globalThis, function(RequestEpoch) {
   class DocumentServices {
     constructor(store, api, entryPath = () => null, projectPath = () => null, projectContext = () => null) { this.store = store; this.api = api; this.entryPath = entryPath; this.projectPath=projectPath; this.projectContext=projectContext; this.requests = new WeakMap(); }
     async request(path, method, options = {}) {
@@ -9,7 +9,9 @@
       if (!document || document.model.isDisposed?.()) return null;
       let methods = this.requests.get(document);
       if (!methods) { methods = new Map(); this.requests.set(document, methods); }
-      const token = {}; methods.set(method, token);
+      let epoch = methods.get(method);
+      if (!epoch) { epoch = new RequestEpoch(); methods.set(method, epoch); }
+      const token = epoch.next();
       const revision = document.revision;
       const canonicalPath = document.path;
       const projectOperation=['document.compile','document.analyse','document.hover','document.navigation'].includes(method);
@@ -26,7 +28,7 @@
         sourceText: document.model.getValue(), sourceFilePath: document.path.startsWith('untitled') ? null : document.path,
         ...(project ? {projectDocuments:project.documents} : {}),
         ...(sameFolder ? {navigationEntryPath:entryPath} : {}) };
-      const current = () => methods.get(method) === token && this.store.get(canonicalPath) === document && document.path === canonicalPath &&
+      const current = () => epoch.isCurrent(token) && this.store.get(canonicalPath) === document && document.path === canonicalPath &&
           document.documentId === snapshot.documentId && document.revision === revision && !document.model.isDisposed?.() &&
           (!project || project.isCurrent()) && (!projectOperation||(this.projectPath(canonicalPath)===projectFilePath&&this.projectContext()===context)) && (!usesEntry||this.store.navigationEntryId===entryId) &&
           (!usesEntry||method==='document.navigation'||this.entryPath()===selected);

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Axiom.Execution\Axiom.Execution.csproj" />
+    <ProjectReference Include="..\Axiom.Ide.Services\Axiom.Ide.Services.csproj" />
     <ProjectReference Include="..\Axiom.Formatting\Axiom.Formatting.csproj" />
     <ProjectReference Include="..\Axiom.Ide.Contracts\Axiom.Ide.Contracts.csproj" />
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />

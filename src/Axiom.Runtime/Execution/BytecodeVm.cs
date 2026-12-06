@@ -1269,7 +1269,9 @@ public sealed partial class BytecodeVm
         if (lineChanged)
         {
             _previousReversibleStateSnapshot = stateBeforeInstruction;
-            _lastReversibleSnapshotLine = (snapshot.RoutineId, snapshot.CallDepth, snapshot.SourceLocation.Document, snapshot.SourceLocation.Line);
+            _lastReversibleSnapshotLine = snapshot is null
+                ? null
+                : (snapshot.RoutineId, snapshot.CallDepth, snapshot.SourceLocation.Document, snapshot.SourceLocation.Line);
         }
 
         frame.InstructionPointer++;

@@ -33,10 +33,10 @@ class AxiomIDE {
     this._autoFormatting = false; // Защищает от повторного форматирования и регистрации автоматических правок как пользовательских.
     // One coordination state for all background editor services. Requests are cheap to
     // abandon, but their results must never win after a newer edit or a focus transition.
-    this._serviceSeq = 0;
+    this._formatEpoch = new window.RequestEpoch();
     this._formatBusy = 0;
-    this._liveCheckSeq = 0;
-    this._outlineSeq = 0;
+    this._liveCheckEpoch = new window.RequestEpoch();
+    this._outlineEpoch = new window.RequestEpoch();
     this._lastEditorFocus = 0;
     this.execution = new window.ExecutionController(this, API);
     this.projectFiles = new window.ProjectFileController(this, API);
@@ -207,11 +207,7 @@ class AxiomIDE {
 
   // Monarch dictionaries come from `axiom metadata` (the language registry of the CLI).
   // Embedded lists below are only a fallback when axiom.exe is missing or broken.
-  static FALLBACK_DICTS = {
-    keywords: ['AND','APPEND','AS','BEGINFRAME','BYREF','BYVAL','CAMERA','CANVAS','CASE','CATCH','CIRCLE','CLOSE','CLS','COLOR','CONST','CONTINUE','DIM','DO','DRAW','DRAWCIRCLE','DRAWIMAGE','DRAWLINE','DRAWRECT','DRAWSPRITE','DRAWTILE','DRAWTILELAYER','DRAWTILEMAP','DRAWTEXT','EACH','ELSE','ELSEIF','END','ERROR','EQV','ERASE','EXIT','FALSE','TRUE','FILLCIRCLE','FILLRECT','FINALLY','FOR','FUNCTION','GET','IF','IMP','IMPORT','IN','INPUT','IS','KEY','LINE','LOCATE','LOOP','MOD','MOUSE','NEXT','NOT','OFF','ON','OPEN','OR','OUTPUT','PAINT','PALETTE','PCOPY','PRESERVE','PRESENT','PRESET','PRINT','PRIVATE','PUBLIC','PSET','PUT','REDIM','RESETCAMERA','RETURN','SCREEN','SELECT','SELF','SETMAPTILE','SMOOTH','SLEEP','STEP','STOP','SUB','THEN','TO','TRANSPARENT','TRY','TYPE','UNTIL','USING','VIEW','VIEWPORT','WHILE','WINDOW','XOR'],
-    typeNames: ['BOOLEAN','DATE','DATETIME','DECIMAL','DICTIONARY','DOUBLE','FILE','HASHSET','IMAGE','INTEGER','LONG','SPRITE','STRING','TILEMAP','TILESET','TIME','UTCDATETIME'],
-    builtins: ['ABS','ASC','CHR','DATE','DATEADD','DATEDIFF','DAY','EOF','EXP','FILEEXISTS','FLOOR','INSTR','INT','JOIN','LCASE','LEFT','LEN','LOG','LTRIM','MID','MIN','MAX','MONTH','NOW','POW','READFILE','REPLACE','RGB','RIGHT','RND','ROUND','SGN','SIN','SQR','STR','SUBSTRCOUNT','TAN','TIME','TIMER','TRIM','TYPE','UCASE','VAL','WEEKDAY','WRITEFILE','YEAR'],
-  };
+  static FALLBACK_DICTS = window.AxiomMonarchGrammar.FALLBACK_DICTS;
 
   async loadLanguageMetadata() {
     const result=await API.getLanguageMetadata();
@@ -219,150 +215,7 @@ class AxiomIDE {
     this.langMeta=result.metadata;
   }
 
-  static dictList(value, fallback) {
-    return Array.isArray(value) && value.length > 0 && value.every((x) => typeof x === 'string') ? value.slice() : fallback;
-  }
-
-  setupLanguage() {
-    const monaco = this.monaco;
-    monaco.languages.register({ id: 'axiom' });
-
-    const meta = this.langMeta;
-    const keywords = AxiomIDE.dictList(meta && meta.keywords, AxiomIDE.FALLBACK_DICTS.keywords);
-    const typeKeywords = AxiomIDE.dictList(meta && meta.typeNames, AxiomIDE.FALLBACK_DICTS.typeNames);
-    const builtins = AxiomIDE.dictList(
-      meta && Array.isArray(meta.builtins) ? meta.builtins.map((b) => (b && typeof b.name === 'string' ? b.name : null)).filter(Boolean) : null,
-      AxiomIDE.FALLBACK_DICTS.builtins
-    );
-
-    const codeTokens = [
-      [/&H[0-9a-fA-F]+(?![a-zA-Z0-9_])/, 'number.hex'],
-      [/&B[01]+(?![a-zA-Z0-9_])/, 'number.binary'],
-      [/&[HB][a-zA-Z0-9_]*/, 'invalid'],
-      [/\d+\.\d+/, 'number'],
-      [/\d+/, 'number'],
-      [/<>|<=|>=|<<|>>|=|<|>/, 'operator'],
-      [/\+|-|\*|\/|\\|\^|&/, 'operator'],
-      [/[()[\]]/, '@brackets'],
-      // После точки стоит имя члена: совпадение с именем самостоятельной
-      // встроенной функции не меняет его категорию (например, Contains).
-      [/(\.)(\s*)([a-zA-Z_][a-zA-Z0-9_]*)/, ['delimiter', 'white', 'identifier']],
-      [/[,;:.]/, 'delimiter'],
-      [/[#%$]/, 'invalid'],
-      [/[^\x00-\x7F\s]+/, 'invalid'],
-      [/[a-zA-Z_][a-zA-Z0-9_]*/, {
-        cases: {
-          '@keywords': 'keyword',
-          '@typeKeywords': 'type',
-          '@builtins': 'support.function',
-          '@default': 'identifier',
-        },
-      }],
-    ];
-
-    // BASIC: case-insensitive; ' and REM comments; "..." with "" escapes; $"..." with
-    // {expression} holes; &H and &B integer literals; decimal numbers.
-    const languageDefinition = {
-      ignoreCase: true,
-      defaultToken: '',
-      keywords,
-      typeKeywords,
-      builtins,
-      tokenizer: {
-        root: [
-          [/(rem\b).*/, 'comment'],
-          [/'.*$/, 'comment'],
-          [/(\$)(")/, ['delimiter.interpolation', { token: 'string.quote', bracket: '@open', next: '@interpolatedString' }]],
-          // Литерал без закрывающей кавычки на этой же строке: подсветка не переносит
-          // его на следующую строку, как и компилятор (MB0002).
-          [/"(?:""|[^"])*$/, 'string'],
-          [/"/, { token: 'string.quote', bracket: '@open', next: '@string' }],
-          ...codeTokens,
-        ],
-        string: [
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          // Monaco разбирает каждую строку отдельно: остаток строки без закрывающей
-          // кавычки завершает состояние, как это делает компилятор на конце строки.
-          [/[^"]+$/, { token: 'string', next: '@pop' }],
-          [/[^"]+/, 'string'],
-        ],
-        // $"...{expression}...": the hole is highlighted as code, the markers as delimiters.
-        // Удвоенные скобки и кавычки — текст, как и в компиляторе.
-        interpolatedString: [
-          [/\{\{/, 'string.escape'],
-          [/\}\}/, 'string.escape'],
-          [/\{/, { token: 'delimiter.interpolation', bracket: '@open', next: '@interpolation' }],
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          [/[^"{}]+$/, { token: 'string', next: '@pop' }],
-          [/[^"{}]+/, 'string'],
-          [/\}/, 'string'],
-        ],
-        interpolation: [
-          [/(\$)(")/, ['delimiter.interpolation', { token: 'string.quote', bracket: '@open', next: '@interpolatedString' }]],
-          [/"/, { token: 'string.quote', bracket: '@open', next: '@nestedString' }],
-          [/\{/, { token: '@brackets', bracket: '@open', next: '@push' }],
-          [/\}/, { token: 'delimiter.interpolation', bracket: '@close', next: '@pop' }],
-          ...codeTokens,
-          [/\s+/, 'white'],
-        ],
-        nestedString: [
-          [/""/, 'string.escape'],
-          [/"/, { token: 'string.quote', bracket: '@close', next: '@pop' }],
-          [/[^"]+$/, { token: 'string', next: '@pop' }],
-          [/[^"]+/, 'string'],
-        ],
-      },
-    };
-    // Один разбор языка, два контекста оформления: редактор и справочные фрагменты.
-    monaco.languages.register({ id: 'axiom-reference' });
-    monaco.languages.setMonarchTokensProvider('axiom-reference', { ...languageDefinition, tokenPostfix: '.axiom-reference' });
-    monaco.languages.setMonarchTokensProvider('axiom', languageDefinition);
-
-    monaco.languages.registerDocumentSemanticTokensProvider('axiom', {
-      getLegend: () => window.AxiomSemanticColors.legend,
-      provideDocumentSemanticTokens: async (model, lastResultId, cancellation) => {
-        const version = model.getVersionId(), source = model.getValue();
-        const symbols = await window.LangFeatures?.getSemanticHovers?.(model);
-        if (model.isDisposed() || model.getVersionId() !== version || cancellation?.isCancellationRequested) return null;
-        return window.AxiomSemanticColors.classify(source, monaco.editor.tokenize(source, 'axiom'), symbols || []);
-      },
-      releaseDocumentSemanticTokens() {},
-    });
-
-    // Вызовы/группировка и массивы имеют собственные пары для сопоставления и раскраски.
-    monaco.languages.setLanguageConfiguration('axiom', {
-      comments: { lineComment: "'" },
-      brackets: [['(', ')'], ['[', ']']],
-      colorizedBracketPairs: [['(', ')'], ['[', ']']],
-      folding: { markers: { start: /^\s*'\s*#region\s+\S.*$/i, end: /^\s*'\s*#endregion\s*$/i } },
-      indentationRules: {
-        increaseIndentPattern: /^\s*(?:(?:If|ElseIf)\b.*\bThen|Else|For\b.*|While\b.*|Do(?:\s+(?:While|Until)\b.*)?|(?:Sub|Function|Type)\b.*|Select\s+Case\b.*|Case\b.*|Try|Catch\b.*|Finally)\s*(?:'.*)?$/i,
-        decreaseIndentPattern: /^\s*(?:End\s+(?:If|While|Sub|Function|Type|Select|Try)\b|Next\b|Loop\b|Else(?:If)?\b|Case\b|Catch\b|Finally\b)/i,
-      },
-      autoClosingPairs: [
-        { open: '(', close: ')' },
-        { open: '[', close: ']' },
-        { open: '"', close: '"' },
-      ],
-      surroundingPairs: [
-        { open: '(', close: ')' },
-        { open: '[', close: ']' },
-        { open: '"', close: '"' },
-      ],
-    });
-
-    // Themes are generated from the shared registry (themes.js): one description
-    // per theme instead of separate copies in Monaco, xterm and the CSS preview.
-    for (const def of window.AxiomThemes.list) {
-      monaco.editor.defineTheme('axiom-' + def.id, window.AxiomThemes.monacoTheme(def.id));
-    }
-
-    // Completion + signature help + hover — builtins from the language registry
-    // (ide.langMeta, loaded from `axiom metadata`), document locals from a light model scan.
-    if (window.LangFeatures) LangFeatures.register(monaco, this);
-  }
+  setupLanguage() { return window.AxiomMonarchGrammar.setupLanguage.call(this); }
 
   createEditor() {
     this.editor = this.monaco.editor.create(document.getElementById('editor'), {
@@ -510,7 +363,7 @@ class AxiomIDE {
       this.editor?.focus();
       if (id === 'trace-breakpoint') { if (this.trace.allowed('breakpoint')) this.trace.toggle(contextLine); }
       else if (id === 'trace-clear') this.trace.command('clear');
-      else if (id === 'change-all') this.editor?.trigger('ax-context', 'editor.action.changeAllOccurrences');
+      else if (id === 'change-all') this.editor?.trigger('ax-context', 'editor.action.changeAll');
       else if (id === 'command-palette') this.editor?.trigger('ax-context', 'editor.action.quickCommand');
       else if (id.startsWith('assistant-')) {
         if(this.editor.getModel().getVersionId()!==contextVersion)return;
@@ -663,119 +516,11 @@ class AxiomIDE {
     requestAnimationFrame(() => { this.editor?.layout(); this.fitAddon?.fit(); });
   }
 
-  static shortcutKey(event) {
-    return /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
-  }
-
-  static shellShortcut(event, key) {
-    if (!event.ctrlKey && !event.metaKey) return null;
-    if (event.code === 'Comma') return 'editor-settings';
-    if (event.shiftKey && event.altKey && key === 'f') return 'format';
-    if (event.shiftKey) {
-      switch (key) {
-        case 's': return 'save-as';
-        case 'c': return 'check';
-        case 'e': return 'toggle-project-explorer';
-        case 'o': return 'toggle-output';
-      }
-    }
-    if (!event.shiftKey && key === 'b') return 'toggle-sidebar';
-    switch (key) {
-      case 's': return 'save';
-      case 'n': return 'new';
-      case 'o': return 'open';
-      case 'w': return 'close-tab';
-      default: return null;
-    }
-  }
-
-  static traceShortcut(event) {
-    if (event.altKey) return null;
-    const mod = event.ctrlKey || event.metaKey;
-    switch (event.key) {
-      case 'F5':
-        if (mod && !event.shiftKey) return 'run';
-        return event.shiftKey ? (mod ? 'restart' : 'stop') : 'start';
-      case 'F9': return mod && event.shiftKey ? 'clear' : 'breakpoint';
-      case 'F10': return mod ? 'stepBack' : 'stepOver';
-      case 'F11': return event.shiftKey ? 'stepOut' : 'stepInto';
-      default: return null;
-    }
-  }
-
-  setupKeyboardShortcuts() {
-    // Capture phase: the integrated terminal's keydown handling stops the event before
-    // bubble-phase listeners once xterm has focus, so F5 / Ctrl chords would never reach
-    // the IDE while the console is focused.
-    window.addEventListener('keydown', (e) => {
-      if (document.querySelector('.editor-settings-overlay, #project-create-dialog')) return;
-      // `event.code` keeps physical shortcuts independent of the keyboard layout.
-      const shortcutKey = AxiomIDE.shortcutKey(e);
-      const action = AxiomIDE.shellShortcut(e, shortcutKey);
-      const consume = () => { e.preventDefault(); e.stopPropagation(); };
-      if (action === 'editor-settings') { consume(); this.handleAction(action); return; }
-      const mod = e.ctrlKey || e.metaKey;
-      this.log('keyboard.down', { key: e.key, code: e.code, target: e.target?.id || e.target?.className || e.target?.tagName, mod, shift: e.shiftKey, alt: e.altKey, state: this.focusState() });
-
-      // IDE shortcuts are consumed in the capture phase: preventDefault alone still lets
-      // xterm see the key and echo its escape sequence into the running program's stdin.
-      if (action) { consume(); this.handleAction(action); return; }
-      // Terminal clipboard: Ctrl+C copies selected text only; without a selection it is
-      // consumed as a no-op. Ctrl+V pastes sanitized text. Both act only while the
-      // terminal has focus — the editor keeps its own Monaco copy/paste.
-      if (mod && !e.shiftKey && shortcutKey === 'c' && this.term && document.activeElement === this.term.textarea) {
-        if (this.term.hasSelection()) {
-          consume();
-          const selected = this.term.getSelection();
-          this.log('terminal.copy.request', { length: selected.length });
-          const write = API.writeClipboardText ? API.writeClipboardText(selected) : Promise.resolve(false);
-          write.then((ok) => {
-            if (!ok) this.log('terminal.copy.failed', {}, 'error');
-          }).catch((error) => this.log('terminal.copy.exception', { message: error?.message || String(error) }, 'error'));
-        } else {
-          consume();
-          this.log('terminal.copy.skipped', { reason: 'no-selection' });
-        }
-        return; // Ctrl+C is always consumed in the integrated console
-      }
-      if (mod && !e.shiftKey && shortcutKey === 'v' && this.term && document.activeElement === this.term.textarea) {
-        consume();
-        // enqueued: the clipboard read is async, and keystrokes pressed right after
-        // Ctrl+V (Enter!) must not overtake the pasted text.
-        this.queueConsoleWrite(() =>
-          API.readClipboardText()
-            .then((t) => this.writeConsolePaste(t))
-            .catch(() => {}));
-        return;
-      }
-      const traceAction = AxiomIDE.traceShortcut(e);
-      if (traceAction) {
-        consume();
-        if (traceAction === 'run') this.run('run');
-        else this.trace.command(traceAction);
-        return;
-      }
-    }, true);
-
-    window.addEventListener('beforeunload', () => this.saveOpenTabs(true));
-    API.onWindowCloseRequested(() => this.prepareWindowClose().catch(error => { this.setStatus(I18N.t("status.saveFailed")); alert(error.message); }));
-
-    // When the window regains focus, put it back on the editor unless focus is
-    // already on a real input.
-    window.addEventListener('focus', () => {
-      const state = this.focusState();
-      this.log('window.focus.renderer', state);
-      const a = document.activeElement;
-      if (!this.isTransientUiFocus() && (!a || a === document.body || a.tagName === 'BODY')) this.focusEditor();
-    });
-  }
-
-  isTransientUiFocus() {
-    const active = document.activeElement;
-    if (!active) return false;
-    if (this.term && active === this.term.textarea) return true;
-    return !!active.closest?.('.monaco-menu, .context-view, .monaco-hover, .suggest-widget, .parameter-hints-widget, .peekview-widget, .modal-overlay');
-  }
+  static shortcutKey(event) { return window.AxiomShortcuts.shortcutKey(event); }
+  static shellShortcut(event, key) { return window.AxiomShortcuts.shellShortcut(event, key); }
+  static traceShortcut(event) { return window.AxiomShortcuts.traceShortcut(event); }
+  setupKeyboardShortcuts() { return window.AxiomShortcuts.setupKeyboardShortcuts.call(this); }
+  isTransientUiFocus() { return window.AxiomShortcuts.isTransientUiFocus.call(this); }
 
   handleAction(action) {
     if (action.startsWith('trace-')) return this.trace.command(action.slice(6));
@@ -1146,120 +891,10 @@ class AxiomIDE {
     }
   }
 
-  createTab(p) {
-    const name = p.split(/[/\\]/).pop();
-    const tab = document.createElement('div');
-    tab.className = 'editor-tab';
-    tab.dataset.path = p;
-    tab.innerHTML = '<span class="tab-name"></span><span class="dirty-indicator" style="display:none">*</span><button class="tab-close" aria-label="Закрыть вкладку"><span class="codicon codicon-close"></span></button>';
-    tab.querySelector('.tab-name').textContent = name;
-    tab.addEventListener('click', (e) => {
-      if (!e.target.classList.contains('tab-close')) this.switchToFile(tab.dataset.path);
-    });
-    tab.querySelector('.tab-close').addEventListener('click', (e) => {
-      e.stopPropagation();
-      this.closeFile(tab.dataset.path);
-    });
-    document.getElementById('editor-tabs').appendChild(tab);
-  }
-
-  setupDocumentTabs() {
-    const tabs = document.getElementById('editor-tabs');
-    const left = document.getElementById('tabs-scroll-left');
-    const right = document.getElementById('tabs-scroll-right');
-    const update = () => {
-      UIControls.setEnabled(left, tabs.scrollLeft > 1);
-      UIControls.setEnabled(right, tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 1);
-    };
-    const scrollBy = (left) => {
-      tabs.scrollBy({ left });
-      update();
-    };
-    this.updateDocumentTabControls = update;
-    left.addEventListener('click', () => scrollBy(-Math.max(100, tabs.clientWidth * 0.7)));
-    right.addEventListener('click', () => scrollBy(Math.max(100, tabs.clientWidth * 0.7)));
-    tabs.addEventListener('scroll', update);
-    this.tabResizeObserver = new ResizeObserver(update);
-    this.tabResizeObserver.observe(tabs);
-    this.tabMutationObserver = new MutationObserver(update);
-    this.tabMutationObserver.observe(tabs, { childList: true, subtree: true, characterData: true });
-    update();
-  }
-
-  switchToFile(p) {
-    const f = this.openFiles.get(p);
-    if (!f) return;
-    if (this.activeFile) {
-      const cur = this.openFiles.get(this.activeFile);
-      if (cur) cur.viewState = this.editor.saveViewState();
-    }
-    this.editor.setModel(f.model);
-    this.applyModelPreferences(f.model);
-    if (f.viewState) this.editor.restoreViewState(f.viewState);
-    this.activeFile = p;
-    this.trace?.update();
-    document.getElementById('status-file-path').textContent = p;
-    document.querySelectorAll('.editor-tab').forEach((t) => t.classList.toggle('active', t.dataset.path === p));
-    const tabs = document.getElementById('editor-tabs');
-    const activeTab = tabs.querySelector('.editor-tab.active');
-    if (activeTab) {
-      const bounds = tabs.getBoundingClientRect();
-      const tabBounds = activeTab.getBoundingClientRect();
-      if (activeTab === tabs.firstElementChild) tabs.scrollLeft = 0;
-      else if (tabBounds.left < bounds.left) tabs.scrollLeft += tabBounds.left - bounds.left;
-      else if (tabBounds.right > bounds.right) tabs.scrollLeft += tabBounds.right - bounds.right;
-    }
-    this.updateDocumentTabControls?.();
-    document.querySelectorAll('.project-file').forEach((t) => t.classList.toggle('active', t.dataset.path === p || t.title === p));
-    this.updateSaveButton();
-    this.editor.focus();
-    this.rebuildOutline();
-    this.persistRecovery();
-    this.projectSession?.render();
-    this.studio?.updateDocument();
-  }
-
-  async closeFile(p, approved = false) {
-    if (this.running && p === this._runFile) return false;
-    const f = this.openFiles.get(p);
-    if (!f || f.closing) return false;
-    f.closing = true;
-    try {
-    if (!approved && !await this.prepareClose(p)) return false;
-    p = f.path;
-    if (this.openFiles.get(p) !== f) return false;
-    if (!this.persistRecovery(new Set([f]))) return false;
-    this.monaco.editor.setModelMarkers(f.model, 'axiom', []);
-    this._lastDiagnostics = (this._lastDiagnostics || []).filter(d => d.file !== p);
-    f.model.dispose();
-    this.openFiles.delete(p);
-    this.dirty.delete(p);
-    API.unwatchFile(p).catch(() => {});
-    const closedProjectFile = this.isProjectFile(p);
-    // Drop the closed file's rows from the Problems list so a stale click can't
-    // reference a dead editor.
-    document.querySelectorAll('#diagnostics-content .diagnostic-item').forEach((it) => {
-      if (it.dataset.file === p) it.remove();
-    });
-    this.updateDiagnosticFilters();
-    document.querySelectorAll('.editor-tab').forEach((t) => { if (t.dataset.path === p) t.remove(); });
-    if (this.activeFile === p) {
-      const rest = [...this.openFiles.keys()];
-      if (rest.length) this.switchToFile(rest[rest.length - 1]);
-      else {
-        this.activeFile = null;
-        this.editor.setModel(null);
-        document.getElementById('status-file-path').textContent = '';
-        // Последняя вкладка не проходит через switchToFile: очищаем её структуру явно.
-        this.rebuildOutline();
-      }
-    }
-    if (this.projectDir) this.refreshProjectFiles();
-    this.projectSession?.render();
-    this.studio?.updateDocument();
-    return true;
-    } finally { f.closing = false; }
-  }
+  createTab(p) { return window.AxiomTabs.createTab.call(this, p); }
+  setupDocumentTabs() { return window.AxiomTabs.setupDocumentTabs.call(this); }
+  switchToFile(p) { return window.AxiomTabs.switchToFile.call(this, p); }
+  async closeFile(p, approved = false) { return window.AxiomTabs.closeFile.call(this, p, approved); }
 
   async refreshProjectFiles() {
     if (!this.projectDir) return;
@@ -1457,7 +1092,8 @@ class AxiomIDE {
       text === saveSnapshot.savedText;
     const formattingStyle = this.settings.formattingStyle || 'Classic';
     const smartIdentifierEnabled = !!this.settings.smartIdentifierEnabled;
-    const request = ++this._serviceSeq;
+    const epoch = this._formatEpoch.next();
+    const request = epoch.id;
     clearTimeout(this._liveCheckTimer);
     this._liveCheckTimer = null;
     this._formatBusy++;
@@ -1466,7 +1102,7 @@ class AxiomIDE {
       let r;
       try { r = await this.documentServices.request(path, method, { formattingStyle, smartIdentifierEnabled }); }
       catch (error) {
-        if (request !== this._serviceSeq || this.openFiles.get(path) !== document || model.isDisposed?.() || model.getValue() !== text ||
+        if (!this._formatEpoch.isCurrent(epoch) || this.openFiles.get(path) !== document || model.isDisposed?.() || model.getValue() !== text ||
             formattingStyle !== (this.settings.formattingStyle || 'Classic') ||
             smartIdentifierEnabled !== !!this.settings.smartIdentifierEnabled ||
             (this.running && this.openFiles.get(this._runFile)?.model === model)) return;
@@ -1477,7 +1113,7 @@ class AxiomIDE {
       if (this.running && path === this._runFile) return;
       if (formattingStyle !== (this.settings.formattingStyle || 'Classic')) return;
       if (smartIdentifierEnabled !== !!this.settings.smartIdentifierEnabled) return;
-      if (request !== this._serviceSeq || !m || m !== model) { this.log('format.document.stale', { owner, request }); return; }
+      if (!this._formatEpoch.isCurrent(epoch) || !m || m !== model) { this.log('format.document.stale', { owner, request }); return; }
       if (m.getValue() !== text) { this.log('format.document.stale-edit', { owner, request }); return; } // the buffer changed while the request was in flight — stale, skip
       const edits = this.lineDiffEdits(m, r.sourceText);
       if (!edits.length) { this.log('format.document.noop', { owner, request }); return true; }
@@ -1567,18 +1203,19 @@ class AxiomIDE {
   // Its file path accompanies the buffer so the main process can run the CLI from the
   // active file's directory.
   scheduleLiveCheck() {
-    this._liveCheckSeq++;
+    const epoch = this._liveCheckEpoch.next();
     if (this._restoringSession) return;
     clearTimeout(this._liveCheckTimer);
-    const seq = this._liveCheckSeq;
-    this._liveCheckTimer = setTimeout(() => this.runLiveCheck(seq).catch((e) => this.log('check.live.exception', { message: e?.message || String(e) }, 'error')), 600);
+    const seq = epoch.id;
+    this._liveCheckTimer = setTimeout(() => this.runLiveCheck(epoch).catch((e) => this.log('check.live.exception', { message: e?.message || String(e) }, 'error')), 600);
     this.log('check.live.scheduled', { seq });
   }
 
-  async runLiveCheck(seq = this._liveCheckSeq) {
+  async runLiveCheck(epoch = this._liveCheckEpoch.current) {
+    const seq = epoch.id;
     if (this._restoringSession || this.projectSession.loading) return;
     const model = this.editor.getModel();
-    if (!model || model.getLanguageId() !== 'axiom' || seq !== this._liveCheckSeq) return;
+    if (!model || model.getLanguageId() !== 'axiom' || !this._liveCheckEpoch.isCurrent(epoch)) return;
     if (this._formatBusy) { this.log('check.live.skipped-format', { seq, busy: this._formatBusy }); return; }
     const text = model.getValue();
     const filePath = this.activeFile; // keep diagnostics tied to their file
@@ -1586,12 +1223,12 @@ class AxiomIDE {
     let r;
     try { r = await this.documentServices.request(filePath, 'document.analyse'); }
     catch (error) {
-      if (seq !== this._liveCheckSeq || this.editor.getModel() !== model || model.isDisposed?.() || model.getValue() !== text) return;
+      if (!this._liveCheckEpoch.isCurrent(epoch) || this.editor.getModel() !== model || model.isDisposed?.() || model.getValue() !== text) return;
       throw error;
     }
     if (!r || !Array.isArray(r.diagnostics)) { this.log('check.live.failed', { seq, reason: r?.reason }); return; }
     const m = this.editor.getModel();
-    if (seq !== this._liveCheckSeq || this._formatBusy || !m || m !== model) { this.log('check.live.stale', { seq }); return; }
+    if (!this._liveCheckEpoch.isCurrent(epoch) || this._formatBusy || !m || m !== model) { this.log('check.live.stale', { seq }); return; }
     if (m.getValue() !== text) { this.log('check.live.stale-edit', { seq }); return; } // stale
     r.diagnostics.forEach((d) => { d.file = d.sourceFilePath || filePath; d.col = d.column; });
     // Ошибки исполнения относятся к тому же неизменённому снимку: фоновая
@@ -1617,9 +1254,10 @@ class AxiomIDE {
 
   scheduleOutlineRebuild() {
     clearTimeout(this._outlineTimer);
-    const seq = ++this._outlineSeq;
+    const epoch = this._outlineEpoch.next();
+    const seq = epoch.id;
     this._outlineTimer = setTimeout(() => {
-      if (seq !== this._outlineSeq) return;
+      if (!this._outlineEpoch.isCurrent(epoch)) return;
       this.log('outline.rebuild.start', { seq });
       this.rebuildOutline();
       this.log('outline.rebuild.end', { seq });
@@ -1980,46 +1618,7 @@ class AxiomIDE {
 
   // ================= external file changes (watcher) =================
 
-  async handleExternalChange(ev) {
-    const p = ev && ev.path;
-    if (!p || !this.openFiles.has(p) || p.startsWith('untitled')) return;
-    this.fileChangeEvents.set(p, ev);
-    if (this.fileChangePrompts.has(p)) return;
-    const entry = this.openFiles.get(p);
-    const documentId = entry.documentId;
-    const revision = entry.revision;
-    this.fileChangePrompts.add(p);
-    try {
-      const name = p.split(/[/\\]/).pop();
-      let approved = false;
-      for (;;) {
-        const event = this.fileChangeEvents.get(p);
-        const f = this.openFiles.get(p);
-        if (f !== entry || f.documentId !== documentId || f.revision !== revision || f.path !== p) return;
-        if (!event.exists) {
-          f.missing = true;
-          this.markDirty(p, true);
-          this.setStatus(I18N.t('dialog.fileDeleted', name));
-          return;
-        }
-        if (!approved && !confirm(I18N.t('dialog.fileChangedReload', name))) return;
-        approved = true;
-        const content = await API.readFileContent(p);
-        if (this.openFiles.get(p) !== entry || entry.documentId !== documentId || entry.revision !== revision || entry.path !== p) return;
-        if (this.fileChangeEvents.get(p) !== event) continue;
-        f.model.setValue(content);
-        this.markDirty(p, false);
-        this.setStatus(I18N.t('status.reloaded'));
-        if (this.activeFile === p) this.editor.focus();
-        return;
-      }
-    } catch {
-      alert(I18N.t('dialog.openFailed', p));
-    } finally {
-      this.fileChangePrompts.delete(p);
-      this.fileChangeEvents.delete(p);
-    }
-  }
+  async handleExternalChange(ev) { return window.AxiomExternalFileWatcher.handleExternalChange.call(this, ev); }
 
   // ================= diagnostics =================
 

@@ -153,6 +153,11 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.LoadElement:
+                if (instruction.OperandCount < 3)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(1) + CountRangeBits(instruction) + 1;
                 pushCount = 1;
                 return true;
@@ -170,6 +175,11 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.RedimArray:
+                if (instruction.OperandCount < 3)
+                {
+                    return false;
+                }
+
                 popCount = (instruction.GetOperand(2) * 2) + 1;
                 return true;
 
@@ -257,6 +267,11 @@ internal static class BytecodeStackEffect
                 popCount = 2;
                 return true;
             case Opcode.StoreElement:
+                if (instruction.OperandCount < 2)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(1) + 2;
                 return true;
 
@@ -268,7 +283,7 @@ internal static class BytecodeStackEffect
 
             case Opcode.Call:
             case Opcode.CallByRef:
-                if (instruction.OperandCount < 2)
+                if (instruction.OperandCount < (instruction.Opcode == Opcode.CallByRef ? 4 : 2))
                 {
                     return false;
                 }
@@ -317,10 +332,20 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.ViewPrint:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
             case Opcode.Cls:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
@@ -333,11 +358,21 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.Viewport:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
             case Opcode.Line:
             {
+                if (instruction.OperandCount < 2)
+                {
+                    return false;
+                }
+
                 var flags = instruction.GetOperand(0);
                 var count = instruction.GetOperand(1);
                 var hasExplicitStartPoint = (flags & 4) != 0;
@@ -360,6 +395,11 @@ internal static class BytecodeStackEffect
 
             case Opcode.View:
             {
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 var flags = instruction.GetOperand(0);
                 popCount = ((flags & 2) != 0 ? 4 : 0)
                     + ((flags & 4) != 0 ? 1 : 0)
@@ -368,18 +408,38 @@ internal static class BytecodeStackEffect
             }
 
             case Opcode.Window:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = (instruction.GetOperand(0) & 2) != 0 ? 4 : 0;
                 return true;
 
             case Opcode.Color:
+                if (instruction.OperandCount < 2)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(1) == 2 ? 2 : 1;
                 return true;
 
             case Opcode.Palette:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
             case Opcode.PSet:
+                if (instruction.OperandCount < 2)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(1) == 3 ? 3 : 2;
                 return true;
 
@@ -393,6 +453,11 @@ internal static class BytecodeStackEffect
 
             case Opcode.Circle:
             {
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 var flags = instruction.GetOperand(0);
                 popCount = 3
                     + ((flags & 16) != 0 ? 1 : 0)
@@ -404,6 +469,11 @@ internal static class BytecodeStackEffect
 
             case Opcode.Paint:
             {
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 var flags = instruction.GetOperand(0);
                 popCount = 2
                     + ((flags & 2) != 0 ? 1 : 0)
@@ -413,6 +483,11 @@ internal static class BytecodeStackEffect
             }
 
             case Opcode.Draw:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
@@ -429,10 +504,20 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.DrawImage:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0) == 0 ? 3 : 5;
                 return true;
 
             case Opcode.DrawSprite:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0) == 0 ? 4 : 6;
                 return true;
 
@@ -475,8 +560,6 @@ internal static class BytecodeStackEffect
             case Opcode.Present:
             case Opcode.ResetCamera:
             case Opcode.Smooth:
-            case Opcode.ReseedRandom when instruction.GetOperand(0) == 0:
-            case Opcode.Sleep when instruction.GetOperand(0) == 0:
             case Opcode.PushErrorHandler:
             case Opcode.PopErrorHandler:
             case Opcode.EndFinally:
@@ -484,6 +567,11 @@ internal static class BytecodeStackEffect
 
             case Opcode.ReseedRandom:
             case Opcode.Sleep:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0);
                 return true;
 
@@ -493,6 +581,11 @@ internal static class BytecodeStackEffect
                 return true;
 
             case Opcode.RaiseError:
+                if (instruction.OperandCount < 1)
+                {
+                    return false;
+                }
+
                 popCount = instruction.GetOperand(0) == 1 ? 2 : 1;
                 return true;
 

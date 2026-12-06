@@ -459,7 +459,7 @@ public sealed class ProgramRunService : IProgramRunService
 
     private string GetConsoleOutputText()
     {
-        return _consoleService is ProgramConsoleService consoleService
+        return _consoleService is IConsoleOutputSnapshot consoleService
             ? consoleService.OutputText
             : string.Empty;
     }

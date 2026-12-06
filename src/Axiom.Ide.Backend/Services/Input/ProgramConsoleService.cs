@@ -3,15 +3,16 @@ using Axiom.Ide.Graphics;
 using Axiom.Ide.Services.Diagnostics;
 using Axiom.Ide.Services.EventLog;
 using Axiom.Ide.Services.Graphics;
+using Axiom.Ide.Services.Threading;
 using Axiom.Ide.ViewModels;
 using Axiom.Runtime;
 
 namespace Axiom.Ide.Services.Input;
 
-public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConsoleService, IRuntimeCancellationProvider, IGraphicsWindowInputSink
+public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConsoleService, IConsoleOutputSnapshot, IRuntimeCancellationProvider, IGraphicsWindowInputSink
 {
     private readonly IIdeTraceService _traceService;
-    private readonly Dispatcher _dispatcher;
+    private readonly IHostDispatcher _dispatcher;
     private readonly IIdeEventLogService _eventLogService;
     private readonly SessionManager _sessionManager;
     private readonly ConsoleOutputService _consoleOutput;
@@ -25,7 +26,8 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
         IScreenModeSizeProvider? screenModeSizeProvider = null,
         Dispatcher? dispatcher = null)
     {
-        _dispatcher = dispatcher ?? System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        var owner = dispatcher ?? System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        _dispatcher = new WpfHostDispatcher(owner, System.Windows.Application.Current is not null);
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
         _sessionManager = new SessionManager(traceService, eventLogService);
@@ -38,7 +40,7 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
             }
         };
         _inputState = new InputStateService();
-        _inputPrompt = new InputPromptService(traceService, eventLogService);
+        _inputPrompt = new InputPromptService(new WpfInputWaitScheduler(owner), traceService, eventLogService);
         _inputPrompt.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(InputPromptService.IsWaitingForInput))
@@ -61,7 +63,7 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
             _inputState,
             _inputPrompt,
             _sessionManager,
-            (action, priority) => InvokeOnDispatcher(action, priority),
+            _dispatcher,
             () => ResourceBaseDirectory,
             () => this,
             traceService,
@@ -719,20 +721,8 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
         _consoleOutput.ClearOutput();
     }
 
-    private void InvokeOnDispatcher(Action action, DispatcherPriority priority = DispatcherPriority.Send)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var dispatcher = _dispatcher;
-
-        if (dispatcher.CheckAccess())
-        {
-            action();
-            return;
-        }
-
-        dispatcher.Invoke(action, priority);
-    }
+    private void InvokeOnDispatcher(Action action, HostDispatchPriority priority = HostDispatchPriority.Send) =>
+        _dispatcher.Invoke(action, priority);
 
     #endregion
 

@@ -1,6 +1,7 @@
 (function(root) {
+  const RequestEpoch = typeof module === 'object' && module.exports ? require('./request-epoch').RequestEpoch : root.RequestEpoch;
   class EventLogDialog {
-    constructor(ide, api = root.axiom) { this.ide = ide; this.api = api; this.sequence = 0; }
+    constructor(ide, api = root.axiom) { this.ide = ide; this.api = api; this.refreshEpoch = new RequestEpoch(); }
     text(key, ...args) { return root.I18N.t('logs.' + key, ...args); }
     element(tag, className, text) {
       const element = root.document.createElement(tag);
@@ -65,9 +66,9 @@
     }
     showError(message) { this.status.textContent = this.text('failed', message); }
     async refresh() {
-      const sequence = ++this.sequence, overlay = this.overlay;
+      const request = this.refreshEpoch.next(), overlay = this.overlay;
       this.setBusy(true);
-      const current = () => overlay && this.overlay === overlay && this.sequence === sequence;
+      const current = () => overlay && this.overlay === overlay && this.refreshEpoch.isCurrent(request);
       try {
         const result = await this.api.readEventLog(this.filters());
         if (!current()) return;
@@ -104,7 +105,7 @@
     async clear() { if (await this.action(() => this.api.clearEventLog())) await this.refresh(); }
     close() {
       if (!this.overlay) return;
-      clearTimeout(this.timer); this.sequence++;
+      clearTimeout(this.timer); this.refreshEpoch.next();
       this.overlay.remove(); this.overlay = null; this.app.inert = this.wasInert;
       if (this.previousFocus?.isConnected) this.previousFocus.focus(); else this.ide.focusEditor();
     }

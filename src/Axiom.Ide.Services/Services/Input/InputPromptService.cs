@@ -1,5 +1,3 @@
-using System.Windows;
-using System.Windows.Threading;
 using Axiom.Ide.Services.Diagnostics;
 using Axiom.Ide.Services.EventLog;
 using Axiom.Ide.ViewModels;
@@ -14,16 +12,16 @@ public sealed class InputPromptService : ViewModelBase
 {
     private readonly IIdeTraceService _traceService;
     private readonly IIdeEventLogService _eventLogService;
-    private DispatcherFrame? _pendingFrame;
+    private readonly IInputWaitScheduler _scheduler;
+    private IInputWaitFrame? _pendingFrame;
     private string _submittedText = string.Empty;
     private string _currentInputText = string.Empty;
     private string _currentPromptText = string.Empty;
     private bool _isWaitingForInput;
 
-    public InputPromptService(
-        IIdeTraceService? traceService = null,
-        IIdeEventLogService? eventLogService = null)
+    public InputPromptService(IInputWaitScheduler scheduler, IIdeTraceService? traceService = null, IIdeEventLogService? eventLogService = null)
     {
+        _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
     }
@@ -61,11 +59,9 @@ public sealed class InputPromptService : ViewModelBase
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-
-        if (!dispatcher.CheckAccess())
+        if (!_scheduler.CheckAccess())
         {
-            return dispatcher.Invoke(() => RequestInput(request, onSubmit, isScreenOutputActive, onWaitingChanged));
+            return _scheduler.Invoke(() => RequestInput(request, onSubmit, isScreenOutputActive, onWaitingChanged));
         }
 
         if (_pendingFrame is not null)
@@ -96,9 +92,9 @@ public sealed class InputPromptService : ViewModelBase
             }
         });
 
-        var frame = new DispatcherFrame();
+        var frame = _scheduler.CreateFrame();
         _pendingFrame = frame;
-        Dispatcher.PushFrame(frame);
+        frame.Wait();
 
         var submittedText = _submittedText;
         ResetInputState();
@@ -132,7 +128,7 @@ public sealed class InputPromptService : ViewModelBase
             TextLength = inputText.Length,
             TextPreview = inputText
         });
-        _pendingFrame.Continue = false;
+        _pendingFrame.Complete();
         _pendingFrame = null;
     }
 
@@ -168,7 +164,7 @@ public sealed class InputPromptService : ViewModelBase
     {
         if (_pendingFrame is not null)
         {
-            _pendingFrame.Continue = false;
+            _pendingFrame.Complete();
             _pendingFrame = null;
         }
     }

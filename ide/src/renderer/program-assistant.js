@@ -2,7 +2,7 @@
 class ProgramAssistant {
   constructor(ide) {
     this.ide = ide;
-    this.back = []; this.forward = []; this.sequence = 0;
+    this.back = []; this.forward = []; this.viewEpoch = new window.RequestEpoch();
     this.diagnosticVersions = new WeakMap();
     this.tab = document.createElement('button'); this.tab.className = 'panel-tab'; this.tab.dataset.tab = 'assistant';
     this.tab.addEventListener('click', () => ide.switchPanel('assistant'));
@@ -92,7 +92,7 @@ class ProgramAssistant {
     const doc=this.ide.openFiles.get(this.ide.activeFile);
     if(!doc||doc.path.startsWith('untitled')||!doc.path.toLowerCase().endsWith('.axm'))return;
     this.ide.openFiles.navigationEntryId=this.ide.openFiles.navigationEntryId===doc.documentId?null:doc.documentId;
-    this.pendingNavigation=null;this.sequence++;this.clearBody();this.view=null;
+    this.pendingNavigation=null;this.viewEpoch.next();this.clearBody();this.view=null;
     this.status.textContent=this.ide.openFiles.navigationEntryId?this.t('entrySelected')+' '+doc.path:this.t('entryCleared');
     this.ide.showPanel();this.ide.switchPanel('assistant');
   }
@@ -103,11 +103,11 @@ class ProgramAssistant {
     const view={mode:definition?'definition':'references',file:this.ide.activeFile,model:doc.model,documentId:doc.documentId,
       version:doc.model.getVersionId(),project:this.ide.openFiles.captureProject(this.ide.activeFile)};
     const word=doc.model.getWordAtPosition(position);
-    this.view=view;const sequence=++this.sequence,offset=doc.model.getOffsetAt(word?{lineNumber:position.lineNumber,column:word.startColumn}:position);
+    this.view=view;const request=this.viewEpoch.next(),offset=doc.model.getOffsetAt(word?{lineNumber:position.lineNumber,column:word.startColumn}:position);
     this.localize();this.status.textContent=this.t('loading');this.ide.showPanel();this.ide.switchPanel('assistant');
     try{
       const graph=await this.ide.documentServices.request(view.file,'document.navigation');
-      if(sequence!==this.sequence||!this.valid(view))return;
+      if(!this.viewEpoch.isCurrent(request)||!this.valid(view))return;
       if(!graph){this.status.textContent=this.t('stale');return;}
       const currentPosition=this.ide.editor.getPosition();
       if(currentPosition?.lineNumber!==position.lineNumber||currentPosition.column!==position.column){this.status.textContent=this.t('chooseAgain');return;}
@@ -121,7 +121,7 @@ class ProgramAssistant {
         this.body.append(this.button(label,()=>this.navigateSource(view,target)));
       }
       if(definition&&sites.length===1)await this.navigateSource(view,sites[0]);
-    }catch(error){if(sequence===this.sequence&&this.valid(view))this.status.textContent=this.t('failed')+' '+error.message;}
+    }catch(error){if(this.viewEpoch.isCurrent(request)&&this.valid(view))this.status.textContent=this.t('failed')+' '+error.message;}
   }
   alive(bookmark) {
     return [...this.ide.openFiles.values()].some(doc=>doc.documentId===bookmark.documentId&&doc.model===bookmark.model&&!doc.model.isDisposed()&&!!doc.model.getDecorationRange(bookmark.decoration));
@@ -204,7 +204,7 @@ class ProgramAssistant {
   clearBody() {this.previewEditor?.dispose();this.previewEditor=null;this.previewModel?.dispose();this.previewModel=null;this.body.replaceChildren();}
   invalidate() {
     if(this.view&&!this.valid()){
-      this.sequence++;this.clearBody();this.status.textContent=this.t('stale');UIControls.setEnabled(this.refreshButton,true);
+      this.viewEpoch.next();this.clearBody();this.status.textContent=this.t('stale');UIControls.setEnabled(this.refreshButton,true);
     }
   }
   refresh() {
@@ -243,7 +243,7 @@ class ProgramAssistant {
     this.clearBody();
     const view={mode,item,file:this.ide.activeFile,model:doc.model,documentId:doc.documentId,version:doc.model.getVersionId(),
       project:mode==='preview'?null:this.ide.openFiles.captureProject(this.ide.activeFile)};
-    this.view=view;const sequence=++this.sequence;this.localize();this.updateHistory();
+    this.view=view;const request=this.viewEpoch.next();this.localize();this.updateHistory();
     this.ide.showPanel();this.ide.switchPanel('assistant');
     UIControls.setEnabled(this.refreshButton,true);
     if(mode==='preview'){this.showPreview(view);return;}
@@ -251,15 +251,15 @@ class ProgramAssistant {
     UIControls.setEnabled(this.refreshButton,false);
     try {
       const graph=await this.ide.documentServices.request(view.file,'document.navigation');
-      if(sequence!==this.sequence||!this.valid(view))return;
+      if(!this.viewEpoch.isCurrent(request)||!this.valid(view))return;
       if(!graph){this.status.textContent=this.t('stale');return;}
       const routine=item?graph.routines.find(r=>this.sameFile(r.sourceFilePath||view.file,view.file)&&r.line===item.lineNo&&r.kind===item.kind&&r.name.split('.').at(-1).toUpperCase()===item.name.toUpperCase()):graph.routines.find(r=>r.kind==='main'&&this.sameFile(r.sourceFilePath||view.file,view.file));
       if(!routine){this.status.textContent=this.t('unresolved');return;}
       this.graph=graph;this.graphView=view;this.graphRoot=routine;
       this.graphStatus(graph);
       this.renderGraph(graph,routine,mode==='incoming',view);
-    }catch(error){if(sequence===this.sequence&&this.valid(view))this.status.textContent=this.t('failed')+' '+error.message;}
-    finally{if(sequence===this.sequence)UIControls.setEnabled(this.refreshButton,true);}
+    }catch(error){if(this.viewEpoch.isCurrent(request)&&this.valid(view))this.status.textContent=this.t('failed')+' '+error.message;}
+    finally{if(this.viewEpoch.isCurrent(request))UIControls.setEnabled(this.refreshButton,true);}
   }
   button(text,action,className='assistant-link') {
     const button=document.createElement('button');button.type='button';button.className=className;button.textContent=text;button.addEventListener('click',action);return button;

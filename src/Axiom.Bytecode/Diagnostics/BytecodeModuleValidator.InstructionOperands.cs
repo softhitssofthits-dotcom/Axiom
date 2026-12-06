@@ -308,7 +308,11 @@ public sealed partial class BytecodeModuleValidator
                     break;
 
                 case Opcode.Cls:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     if (instruction.GetOperand(0) is not 0 and not 1)
                     {
                         Report(
@@ -333,7 +337,11 @@ public sealed partial class BytecodeModuleValidator
                     ValidateOperandCount(module, routine, instructionIndex, instruction, 2);
                     break;
                 case Opcode.Draw:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     if (instruction.GetOperand(0) != 1)
                     {
                         Report(
@@ -346,7 +354,11 @@ public sealed partial class BytecodeModuleValidator
                     break;
 
                 case Opcode.DrawImage:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     if (instruction.GetOperand(0) is not 0 and not 1)
                     {
                         Report(
@@ -359,7 +371,11 @@ public sealed partial class BytecodeModuleValidator
                     break;
 
                 case Opcode.DrawSprite:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     if (instruction.GetOperand(0) is not 0 and not 1)
                     {
                         Report(
@@ -401,12 +417,20 @@ public sealed partial class BytecodeModuleValidator
                 case Opcode.UnregisterMouseHandler:
                 case Opcode.PauseMouseHandler:
                 case Opcode.ResumeMouseHandler:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     ValidateMouseEventKind(module, routine, instructionIndex, instruction, operandIndex: 0);
                     break;
 
                 case Opcode.PushErrorHandler:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 5);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 5))
+                    {
+                        break;
+                    }
+
                     ValidateOptionalJumpTarget(module, routine, instructionIndex, instruction, operandIndex: 0);
                     ValidateOptionalJumpTarget(module, routine, instructionIndex, instruction, operandIndex: 1);
                     ValidateJumpTarget(module, routine, instructionIndex, instruction, operandIndex: 2);
@@ -414,7 +438,11 @@ public sealed partial class BytecodeModuleValidator
                     break;
 
                 case Opcode.RaiseError:
-                    ValidateOperandCount(module, routine, instructionIndex, instruction, 1);
+                    if (!ValidateOperandCount(module, routine, instructionIndex, instruction, 1))
+                    {
+                        break;
+                    }
+
                     if (instruction.GetOperand(0) is not (0 or 1 or 2))
                     {
                         Report(
@@ -502,7 +530,7 @@ public sealed partial class BytecodeModuleValidator
         }
     }
 
-    private void ValidateOperandCount(
+    private bool ValidateOperandCount(
         BytecodeModule module,
         BytecodeRoutine routine,
         int instructionIndex,
@@ -517,7 +545,10 @@ public sealed partial class BytecodeModuleValidator
                 module,
                 routine.Id,
                 instructionIndex);
+            return false;
         }
+
+        return true;
     }
 
     private void ValidateOptionalJumpTarget(

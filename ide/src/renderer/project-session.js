@@ -1,13 +1,15 @@
 // Сеанс папки проекта: состав вкладок и явная точка входа.
 // Здесь нет правил связывания IMPORT; их по-прежнему определяет DesktopHost.
 (function(root,factory){
-  if(typeof module==='object'&&module.exports)module.exports=factory();
-  else Object.assign(root,factory());
-})(typeof window!=='undefined'?window:globalThis,function(){
+  if(typeof module==='object'&&module.exports)module.exports=factory(require('./request-epoch').RequestEpoch);
+  else Object.assign(root,factory(root.RequestEpoch));
+})(typeof window!=='undefined'?window:globalThis,function(RequestEpoch){
   const key=value=>String(value||'').replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();
   const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
   class ProjectSession {
-    constructor(ide,api){this.ide=ide;this.api=api;this.files=[];this.entry=null;this.descriptor=null;this.descriptorRequest=0;this.sequence=0;this.analysisRevision=0;this.loading=false;}
+    constructor(ide,api){this.ide=ide;this.api=api;this.files=[];this.entry=null;this.descriptor=null;this.descriptorEpoch=new RequestEpoch();this.projectEpoch=new RequestEpoch();this.analysisRevision=0;this.loading=false;}
+    get sequence(){return this.projectEpoch.current.id;}
+    invalidateDescriptorRequests(){this.descriptorEpoch.next();}
     contains(file){if(this.descriptor)return [...this.descriptor.sourceFiles,...this.descriptor.assetFiles].some(p=>key(p)===key(file));return !!this.ide.projectDir&&key(file).startsWith(key(this.ide.projectDir)+'\\');}
     isSource(file){return this.descriptor?this.descriptor.sourceFiles.some(p=>key(p)===key(file)):this.contains(file);}
     relative(file){return file.slice(this.ide.projectDir.replace(/[\\/]+$/,'').length+1).replace(/\\/g,'/');}
@@ -66,7 +68,7 @@
     reset(){
       const selected=this.entry&&this.ide.openFiles.get(this.entry);
       if(selected?.documentId===this.ide.openFiles.navigationEntryId)this.ide.openFiles.navigationEntryId=null;
-      this.sequence++;this.files=[];this.entry=null;this.descriptor=null;this.loading=false;this.render();
+      this.projectEpoch.next();this.invalidateDescriptorRequests();this.files=[];this.entry=null;this.descriptor=null;this.loading=false;this.render();
       this.invalidateAnalysis();
     }
     target(){
@@ -94,25 +96,32 @@
     }
     async reload(){
       const descriptor=this.descriptor;if(!descriptor||this.loading)return;
-      const operation=this.sequence,request=++this.descriptorRequest;
-      const response=await this.api.projectCommand('project.open',{path:descriptor.projectFilePath});
-      if(this.sequence!==operation||this.descriptor!==descriptor||this.descriptorRequest!==request)return;
+      const operation=this.projectEpoch.current,request=this.descriptorEpoch.next();
+      const current=()=>this.projectEpoch.isCurrent(operation)&&this.descriptor===descriptor&&this.descriptorEpoch.isCurrent(request);
+      let response;
+      try{response=await this.api.projectCommand('project.open',{path:descriptor.projectFilePath});}
+      catch(error){if(!current())return;throw error;}
+      if(!current())return;
       if(!response.ok)throw new Error(response.error?.message||'Не удалось обновить проект.');
       this.applyDescriptor(response.payload);
     }
     async setDescriptorEntry(file,relative=false){
       if(this.loading||this.ide.running)return false;
-      const descriptor=this.descriptor,operation=this.sequence,request=++this.descriptorRequest;
+      const descriptor=this.descriptor,operation=this.projectEpoch.current,request=this.descriptorEpoch.next();
+      const current=()=>this.projectEpoch.isCurrent(operation)&&this.descriptor===descriptor&&this.descriptorEpoch.isCurrent(request);
       const entry=file?(relative?file:this.relative(file)):null;
-      const response=await this.api.projectCommand('project.entry',{path:descriptor.projectFilePath,expectedHash:descriptor.contentHash,entry});
-      if(this.sequence!==operation||this.descriptor!==descriptor||this.descriptorRequest!==request)return false;
+      let response;
+      try{response=await this.api.projectCommand('project.entry',{path:descriptor.projectFilePath,expectedHash:descriptor.contentHash,entry});}
+      catch(error){if(!current())return false;throw error;}
+      if(!current())return false;
       if(!response.ok)throw new Error(response.error?.message||'Не удалось сохранить точку входа.');
       this.applyDescriptor(response.payload);return true;
     }
     async open(dir,{restore=false,folder=false}={}){
       if(this.ide.running)return false;
-      const request=++this.sequence;
-      const current=()=>request===this.sequence;
+      const request=this.projectEpoch.next();
+      this.invalidateDescriptorRequests();
+      const current=()=>this.projectEpoch.isCurrent(request);
       this.loading=true;this.render();
       try{
         if(this.api.projectCommand&&!folder){
@@ -150,7 +159,8 @@
           if(active)this.ide.switchToFile(active);
         }
         this.navigation();this.persist();return true;
-      }finally{if(current()){this.loading=false;this.render();this.invalidateAnalysis();}}
+      }catch(error){if(!current())return false;throw error;}
+      finally{if(current()){this.loading=false;this.render();this.invalidateAnalysis();}}
     }
   }
   return {ProjectSession};

@@ -1,4 +1,3 @@
-using System.Windows.Threading;
 using Axiom.Ide.Graphics;
 using Axiom.Runtime;
 
@@ -11,8 +10,7 @@ public sealed partial class GraphicsHostService
     private CanvasRenderSession CreateScreenRenderer(int width, int height)
     {
         var renderer = new CanvasRenderSession(width, height, screen: true);
-        var dispatcher = Dispatcher.CurrentDispatcher;
-        renderer.Faulted += error => dispatcher.BeginInvoke(() =>
+        renderer.Faulted += error => _dispatcher.Post(() =>
         {
             if (!ReferenceEquals(_gpuRenderer, renderer)) return;
             _sessionManager.IsCancellationRequested = true;
