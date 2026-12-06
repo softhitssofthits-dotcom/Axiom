@@ -4,123 +4,29 @@
 // document scan for completion. Hover symbols come from the compiler's semantic analysis.
 const LangFeatures = (() => {
 
-  // ---- light document scan (BASIC) ----
+  // ---- document scan (BASIC) ----
 
-  // Strips trailing comments ('... and REM ...) and line continuations are not a thing in
-  // Axiom, so a purely line-based scan is enough for the outline and completion locals.
-  function codeOf(line) {
-    const { commentStart } = lexicalCode(line);
-    return line.slice(0, commentStart);
-  }
-
-  // Preserve offsets while hiding literal text, comments and interpolation formats.
-  function lexicalCode(line) {
-    const mask = line.split('');
-    const stack = [{ kind: 'code' }];
-    let commentStart = line.length;
-    for (let i = 0; i < line.length; i++) {
-      const state = stack[stack.length - 1], ch = line[i], next = line[i + 1];
-      if (state.kind === 'string') {
-        mask[i] = ' ';
-        if (ch === '"' && next === '"') { mask[++i] = ' '; continue; }
-        if (ch === '"') stack.pop();
-        else if (state.interpolated && (ch === '{' || ch === '}') && next === ch) { mask[++i] = ' '; }
-        else if (ch === '{' && state.interpolated) { mask[i] = '{'; stack.push({kind: 'expression', depth: 0, bracketDepth: 0}); }
-        continue;
-      }
-      if (state.kind === 'format') {
-        mask[i] = ' ';
-        if (ch === '}') { mask[i] = '}'; stack.pop(); }
-        continue;
-      }
-      if (state.kind === 'expression' && ch === '}' && state.depth === 0 && state.bracketDepth === 0) {
-        mask[i] = '}'; stack.pop(); continue;
-      }
-      if (ch === '"') { mask[i] = ' '; stack.push({kind: 'string', interpolated: line[i - 1] === '$'}); continue; }
-      if (ch === "'" || (/^REM\b/i.test(line.slice(i)) && (i === 0 || !/[A-Za-z0-9_]/.test(line[i - 1])))) {
-        commentStart = i; mask.fill(' ', i); break;
-      }
-      if (state.kind === 'expression') {
-        if (ch === '(') state.depth++;
-        if (ch === ')') state.depth = Math.max(0, state.depth - 1);
-        if (ch === '[') state.bracketDepth++;
-        if (ch === ']') state.bracketDepth = Math.max(0, state.bracketDepth - 1);
-        if (ch === ':' && next !== '=' && state.depth === 0 && state.bracketDepth === 0) { mask[i] = ' '; state.kind = 'format'; }
-      }
-    }
-    return { mask: mask.join(''), commentStart };
-  }
-
-  // Эти средства читают только форму объявления, не выводят тип начального выражения.
-  function closingDelimiter(text, start) {
-    const stack = [], pairs = {')': '(', ']': '['};
-    const code = lexicalCode(text).mask;
-    for (let i = start; i < code.length; i++) {
-      const ch = code[i];
-      if (ch === '(' || ch === '[') stack.push(ch);
-      else if (ch === ')' || ch === ']') {
-        if (stack.pop() !== pairs[ch]) return -1;
-        if (!stack.length) return i;
-      }
-    }
-    return -1;
-  }
-
-  function splitTopLevel(text, separator = ',') {
-    const parts = [], code = lexicalCode(text).mask;
-    let depth = 0, start = 0;
-    for (let i = 0; i < code.length; i++) {
-      if ('([{'.includes(code[i])) depth++;
-      else if (')]}'.includes(code[i])) depth--;
-      else if (code[i] === separator && depth === 0) { parts.push(text.slice(start, i)); start = i + 1; }
-    }
-    parts.push(text.slice(start));
-    return parts;
-  }
-
-  function declaration(text) {
-    const match = text.trim().match(/^(?:(BYREF|BYVAL)\s+)?([A-Za-z_]\w*)\b/i);
-    if (!match) return null;
-    let rest = text.trim().slice(match[0].length).trim(), arrayRank = 0, suffix = '';
-    if (rest[0] === '[' || rest[0] === '(') {
-      const end = closingDelimiter(rest, 0);
-      if (end < 0) return {name: match[2], type: null, arrayRank: 0, label: text.trim()};
-      arrayRank = splitTopLevel(rest.slice(1, end)).length;
-      suffix = rest[0] + ','.repeat(arrayRank - 1) + rest[end];
-      rest = rest.slice(end + 1).trim();
-    }
-    const typeText = /^AS\s+/i.test(rest) ? splitTopLevel(rest.replace(/^AS\s+/i, ''), '=')[0].trim() : null;
-    const type = typeText ? typeText.replace(/\s*\[([\s,]*)\]\s*$/, (_, rank) => '[' + rank.replace(/\s/g, '') + ']')
-      .replace(/\s*\(([\s,]*)\)\s*$/, (_, rank) => '(' + rank.replace(/\s/g, '') + ')') + suffix : null;
-    const typeSuffix = type && !/^FUNCTION\b/i.test(type) ? type.match(/(?:\[([\s,]*)\]|\(([\s,]*)\))$/) : null;
-    const typeRank = typeSuffix ? ((typeSuffix[1] ?? typeSuffix[2]).match(/,/g) || []).length + 1 : 0;
-    return {name: match[2], type, arrayRank: arrayRank || typeRank,
-      squareArray: suffix.startsWith('[') || (!suffix && typeSuffix?.[1] !== undefined),
-      arraySuffix: suffix,
-      label: text.trim(), initializer: splitTopLevel(rest, '=')[1]?.trim() || null};
-  }
+  // Разбор строк и объявлений общий с семантической раскраской: source-scan.js.
+  if (!window.AxiomSourceScan) throw new Error('source-scan.js должен быть подключён раньше lang-features.js');
+  const { codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
 
   function scanDoc(model) {
     const res = { subs: [], functions: [], types: [], vars: [] };
     const lines = model.getValue().split(/\r\n|\r|\n/);
     for (const [lineIndex, raw] of lines.entries()) {
-      const line = codeOf(raw).trim().replace(/^(?:PUBLIC|PRIVATE)\s+/i, '');
-      if (!line) continue;
-      let m;
-      if ((m = line.match(/^(SUB|FUNCTION)\s+([A-Za-z_]\w*)\s*\(/i))) {
-        const open = m[0].length - 1, close = closingDelimiter(line, open);
-        if (close < 0) continue;
-        const paramText = line.slice(open + 1, close).trim();
-        const result = line.slice(close + 1).trim().match(/^AS\s+(.+)$/i)?.[1] || null;
-        const kind = m[1].toUpperCase();
-        const routine = {name: m[2], params: parseParams(paramText), lineNo: lineIndex + 1,
-          signature: kind + ' ' + m[2] + '(' + paramText + ')' + (kind === 'FUNCTION' && result ? ' AS ' + result : '')};
+      const found = declarationLine(codeOf(raw));
+      if (!found) continue;
+      if (found.routine) {
+        const {kind, name, paramText, result} = found.routine;
+        if (paramText === null) continue;
+        const routine = {name, params: parseParams(paramText), lineNo: lineIndex + 1,
+          signature: kind + ' ' + name + '(' + paramText + ')' + (kind === 'FUNCTION' && result ? ' AS ' + result : '')};
         if (kind === 'FUNCTION') res.functions.push({...routine, returnType: result});
         else res.subs.push(routine);
         continue;
       }
-      if ((m = line.match(/^TYPE\s+([A-Za-z_]\w*)/i))) {
-        const type = { name: m[1], fields: [], lineNo: lineIndex + 1 };
+      if (found.type) {
+        const type = { name: found.type, fields: [], lineNo: lineIndex + 1 };
         // TYPE fields live on the following lines until END TYPE.
         for (let j = lineIndex + 1; j < lines.length; j++) {
           const inner = codeOf(lines[j]).trim();
@@ -131,11 +37,9 @@ const LangFeatures = (() => {
         res.types.push(type);
         continue;
       }
-      if ((m = line.match(/^(?:DIM|CONST)\s+(.+)$/i))) {
-        for (const segment of splitTopLevel(m[1])) {
-          const item = declaration(segment);
-          if (item) res.vars.push({...item, type: item.type || null, lineNo: lineIndex + 1});
-        }
+      for (const segment of splitTopLevel(found.variable.text)) {
+        const item = declaration(segment);
+        if (item) res.vars.push({...item, type: item.type || null, lineNo: lineIndex + 1});
       }
     }
     // Простое выведение результата именованной функции и копии переменной.
@@ -149,7 +53,7 @@ const LangFeatures = (() => {
       if (tupleFields(inferred)) variable.type = inferred;
     }
     const declarations = [...res.subs.map(item => ({item, kind:'SUB'})), ...res.functions.map(item => ({item, kind:'FUNCTION'})), ...res.types.map(item => ({item, kind:'TYPE'}))].sort((a,b) => a.item.lineNo-b.item.lineNo);
-    const codeLines=lines.map(raw=>codeOf(raw).trim().replace(/^(?:PUBLIC|PRIVATE)\s+/i, ''));
+    const codeLines=lines.map(raw=>withoutModifier(codeOf(raw)));
     for (let index=0; index<declarations.length; index++) {
       const {item,kind}=declarations[index];
       const limit=(declarations[index+1]?.item.lineNo || lines.length+1)-1;
@@ -178,8 +82,8 @@ const LangFeatures = (() => {
     for (let row = 0; row < lines.length; row++) {
       const lineNo = row + 1;
       while (declarationIndex < declarations.length && declarations[declarationIndex].item.endLineNo < lineNo) declarationIndex++;
-      const declaration = declarations[declarationIndex]?.item;
-      if (declaration && lineNo >= declaration.lineNo && lineNo <= declaration.endLineNo) continue;
+      const owner = declarations[declarationIndex]?.item;
+      if (owner && lineNo >= owner.lineNo && lineNo <= owner.endLineNo) continue;
       const open = lines[row].match(/^\s*'\s*#region(?:\s+(.*?))?\s*$/i);
       if (open) {
         const name = (open[1] || '').trim();
@@ -201,47 +105,6 @@ const LangFeatures = (() => {
       item.regionId = res.regions.filter(r => r.lineNo < item.lineNo && r.endLineNo >= item.endLineNo).at(-1)?.id || null;
     }
     return res;
-  }
-
-  // 'a AS INTEGER, b AS STRING' -> [{name, type}]
-  function parseParams(paramText) {
-    const params = [];
-    for (const seg of splitTopLevel(String(paramText || ''))) {
-      const t = seg.trim();
-      if (!t) continue;
-      params.push(declaration(t) || { name: t, type: '', label: t });
-    }
-    let inherited = null;
-    for (let i = params.length - 1; i >= 0; i--) {
-      if (params[i].type) inherited = params[i].arraySuffix
-        ? params[i].type.slice(0, -params[i].arraySuffix.length) : params[i].type;
-      else if (inherited) params[i].type = inherited + (params[i].arraySuffix || '');
-    }
-    return params;
-  }
-
-  // Тип кортежа сохраняет порядок и общий AS у группы имён.
-  function tupleFields(type) {
-    if (typeof type !== 'string') return null;
-    type = type.trim();
-    if (type[0] !== '(' || closingDelimiter(type, 0) !== type.length - 1) return null;
-    const parts = splitTopLevel(type.slice(1, -1)).map(p => p.trim());
-    if (parts.length < 2 || parts.some(p => !p)) return null;
-    const named = parts.some(p => /^[A-Za-z_]\w*\s+AS\s+/i.test(p));
-    const fields = [], pending = [];
-    for (const part of parts) {
-      const match = /^([A-Za-z_]\w*)\s+AS\s+(.+)$/i.exec(part);
-      if (named && match) {
-        pending.push(match[1]);
-        for (const name of pending.splice(0)) fields.push({name, type: match[2].trim()});
-      } else if (named && /^[A-Za-z_]\w*$/.test(part)) pending.push(part);
-      else if (!named) fields.push({name: 'Item' + (fields.length + 1), type: part});
-      else return null;
-    }
-    if (pending.length || fields.length < 2) return null;
-    if (named) for (const [index, field] of [...fields].entries())
-      fields.push({name: 'Item' + (index + 1), type: field.type});
-    return fields;
   }
 
   // Registry builtins come one entry per overload: {name, params:[{name,type}], returnType}.
@@ -425,7 +288,7 @@ const LangFeatures = (() => {
           if (!field?.type) return null;
           type = field.type;
         } else if (match[2]) {
-          const element = window.AxiomSemanticColors?.arrayType(type);
+          const element = arrayType(type);
           if (!element) return null;
           type = element.elementType;
         } else {
@@ -684,7 +547,7 @@ const LangFeatures = (() => {
           let details = '';
           const callable = ['function', 'sub'].includes(symbol.kind);
           const array = callable ? null : symbol.arrayRank ? {elementType: symbol.elementType, rank: symbol.arrayRank}
-            : window.AxiomSemanticColors?.arrayType(symbol.type);
+            : arrayType(symbol.type);
           const dictionary = callable ? null : dictionaryType(symbol.type);
           const set = callable ? null : setType(symbol.type);
           if (symbol.type) details = I18N.t('hover.typeLabel') + ': `' + symbol.type + '`';

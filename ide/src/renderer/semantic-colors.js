@@ -1,34 +1,20 @@
-(function(root) {
+// Axiom IDE — предварительная семантическая раскраска имён по форме объявления.
+// Разбор объявлений общий с lang-features.js: source-scan.js подключается раньше.
+(function(root, factory) {
+  // Уже подключённый общий разбор предпочтительнее; иначе он загружается как модуль.
+  const scan = root.AxiomSourceScan || (typeof module === 'object' && module.exports ? require('./source-scan.js') : undefined);
+  const api = factory(scan);
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.AxiomSemanticColors = api;
+})(typeof window === 'undefined' ? globalThis : window, function(scan) {
+  if (!scan) throw new Error('source-scan.js должен быть подключён раньше semantic-colors.js');
+  const { arrayType, declaration, declarationLine, nameBracket, splitTopLevel } = scan;
   const legend = { tokenTypes: ['variable', 'function', 'type', 'array', 'keyword'], tokenModifiers: ['readonly'] };
-  function arrayType(type) {
-    if (/^FUNCTION\b/i.test(type || '')) return null;
-    if (typeof type !== 'string') return null;
-    const match = type.trim().match(/^(.*?)\s*(?:\[([\s,]*)\]|\(([\s,]*)\))$/);
-    if (!match || !match[1].trim()) return null;
-    return { elementType: match[1].trim(), rank: ((match[2] ?? match[3]).match(/,/g) || []).length + 1 };
-  }
-  function parameterList(line, open) {
-    let depth = 0;
-    for (let i = open; i < line.length; i++) {
-      if (line[i] === '(') depth++;
-      else if (line[i] === ')' && --depth === 0) return line.slice(open + 1, i);
-    }
-    return '';
-  }
-  function parameterSegments(text) {
-    const result = []; let start = 0, depth = 0;
-    for (let i = 0; i < text.length; i++) {
-      if ('([{'.includes(text[i])) depth++;
-      else if (')]}'.includes(text[i])) depth--;
-      else if (text[i] === ',' && depth === 0) {result.push(text.slice(start, i)); start = i + 1;}
-    }
-    result.push(text.slice(start)); return result;
-  }
+  // Категория имени в объявлении: массив — по скобке после имени или по типу.
   function declaredCategory(text) {
-    const match = text.match(/^\s*(?:(?:BYREF|BYVAL)\s+)?([A-Za-z_]\w*)\s*([\[(])?/i);
-    if (!match) return null;
-    const explicitType = text.match(/\bAS\s+(.+?)(?:\s*=|$)/i)?.[1];
-    return {name: match[1].toUpperCase(), category: [match[2] || arrayType(explicitType) ? 3 : 0, 0]};
+    const item = declaration(text);
+    if (!item) return null;
+    return {name: item.name.toUpperCase(), category: [nameBracket(text) || arrayType(item.type) ? 3 : 0, 0]};
   }
   function classify(source, tokenLines, symbols = []) {
     const lines = source.split(/\r\n|\r|\n/);
@@ -40,23 +26,24 @@
     });
     let scope = globals;
     codeLines.forEach((line, n) => {
-      const proc = line.match(/^\s*(?:(?:PUBLIC|PRIVATE)\s+)?(SUB|FUNCTION)\s+([A-Za-z_]\w*)\s*\(/i);
+      const found = declarationLine(line);
+      const proc = found?.routine;
       if (proc) {
-        globals.set(proc[2].toUpperCase(), [1, 0]); scope = new Map(); scopes.push(scope);
-        for (const segment of parameterSegments(parameterList(line, proc[0].length - 1))) {
+        globals.set(proc.name.toUpperCase(), [1, 0]); scope = new Map(); scopes.push(scope);
+        for (const segment of splitTopLevel(proc.paramText || '')) {
           const item = declaredCategory(segment);
           if (item) scope.set(item.name, item.category);
         }
       }
       scopeAt[n] = scope;
-      const variable = line.match(/^\s*(?:(?:PUBLIC|PRIVATE)\s+)?(DIM|CONST)\s+(.+)$/i);
+      const variable = found?.variable;
       if (variable) {
-        for (const segment of parameterSegments(variable[2])) {
+        for (const segment of splitTopLevel(variable.text)) {
           const item = declaredCategory(segment);
-          if (item) scope.set(item.name, [item.category[0], /^CONST$/i.test(variable[1]) ? 1 : 0]);
+          if (item) scope.set(item.name, [item.category[0], variable.kind === 'CONST' ? 1 : 0]);
         }
       }
-      const type = line.match(/^\s*(?:(?:PUBLIC|PRIVATE)\s+)?TYPE\s+([A-Za-z_]\w*)/i); if (type) globals.set(type[1].toUpperCase(), [2, 0]);
+      const type = found?.type; if (type) globals.set(type.toUpperCase(), [2, 0]);
       if (/^\s*END\s+(SUB|FUNCTION)\b/i.test(line)) scope = globals;
     });
     const semanticSymbols = new Map(symbols.map(symbol => [symbol.start, symbol]));
@@ -88,7 +75,5 @@
     }));
     return { data: new Uint32Array(data) };
   }
-  const api = { legend, classify, arrayType };
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  root.AxiomSemanticColors = api;
-})(typeof window === 'undefined' ? globalThis : window);
+  return { legend, classify, arrayType };
+});
