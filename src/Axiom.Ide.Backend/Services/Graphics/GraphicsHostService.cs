@@ -137,7 +137,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
         _screenModeSizeProvider = screenModeSizeProvider ?? ScreenModeSizeProvider.Instance;
-        _imageDecoder = imageDecoder ?? WpfGraphicsImageDecoder.Instance;
+        _imageDecoder = imageDecoder ?? WicGraphicsImageDecoder.Instance;
     }
 
     #region Свойства IGraphicsHost

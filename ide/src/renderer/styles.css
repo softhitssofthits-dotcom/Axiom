@@ -351,6 +351,11 @@ body {
   font-weight: bold;
 }
 
+.missing-indicator {
+  color: var(--warning-color);
+  font-weight: bold;
+}
+
 #editor {
   flex: 1;
   overflow: hidden; /* D82: same min-height fix — let Monaco clip instead of forcing the box taller */

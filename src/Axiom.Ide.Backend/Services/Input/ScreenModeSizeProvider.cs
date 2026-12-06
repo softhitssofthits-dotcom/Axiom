@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
 using Axiom.Ide.Graphics;
 using Axiom.Runtime;
 
@@ -116,51 +114,7 @@ internal sealed class ScreenModeSizeProvider : IScreenModeSizeProvider
                 Y = (int)(((long)rect.Top + rect.Bottom) / 2)
             }, MonitorDefaultToPrimary);
         }
-        if (TryGetMainWindowCenter(out var center))
-        {
-            return MonitorFromPoint(center, MonitorDefaultToPrimary);
-        }
-
         return MonitorFromPoint(default, MonitorDefaultToPrimary);
-    }
-
-    private static bool TryGetMainWindowCenter(out NativePoint center)
-    {
-        var mainWindow = Application.Current?.MainWindow;
-        if (mainWindow is null)
-        {
-            center = default;
-            return false;
-        }
-
-        var handle = new WindowInteropHelper(mainWindow).Handle;
-        if (handle != IntPtr.Zero && GetWindowRect(handle, out var windowRect))
-        {
-            center = new NativePoint
-            {
-                X = windowRect.Left + ((windowRect.Right - windowRect.Left) / 2),
-                Y = windowRect.Top + ((windowRect.Bottom - windowRect.Top) / 2)
-            };
-            return true;
-        }
-
-        if (!IsFinite(mainWindow.Left)
-            || !IsFinite(mainWindow.Top)
-            || !IsFinite(mainWindow.ActualWidth)
-            || !IsFinite(mainWindow.ActualHeight)
-            || mainWindow.ActualWidth <= 0
-            || mainWindow.ActualHeight <= 0)
-        {
-            center = default;
-            return false;
-        }
-
-        center = new NativePoint
-        {
-            X = (int)Math.Round(mainWindow.Left + (mainWindow.ActualWidth / 2d)),
-            Y = (int)Math.Round(mainWindow.Top + (mainWindow.ActualHeight / 2d))
-        };
-        return true;
     }
 
     private static bool TryGetMonitorRect(IntPtr monitor, bool preferWorkArea, out NativeRect rect)
@@ -191,8 +145,6 @@ internal sealed class ScreenModeSizeProvider : IScreenModeSizeProvider
     }
 
     private static bool HasPositiveArea(NativeRect rect) => rect.Right > rect.Left && rect.Bottom > rect.Top;
-
-    private static bool IsFinite(double value) => !double.IsNaN(value) && !double.IsInfinity(value);
 
     [DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(NativePoint point, int flags);

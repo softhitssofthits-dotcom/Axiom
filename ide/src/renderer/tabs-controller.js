@@ -7,7 +7,7 @@
     const tab = document.createElement('div');
     tab.className = 'editor-tab';
     tab.dataset.path = p;
-    tab.innerHTML = '<span class="tab-name"></span><span class="dirty-indicator" style="display:none">*</span><button class="tab-close" aria-label="Закрыть вкладку"><span class="codicon codicon-close"></span></button>';
+    tab.innerHTML = '<span class="tab-name"></span><span class="dirty-indicator" style="display:none">*</span><span class="missing-indicator" style="display:none" role="img">!</span><button class="tab-close" aria-label="Закрыть вкладку"><span class="codicon codicon-close"></span></button>';
     tab.querySelector('.tab-name').textContent = name;
     tab.addEventListener('click', (e) => {
       if (!e.target.classList.contains('tab-close')) this.switchToFile(tab.dataset.path);
@@ -17,6 +17,7 @@
       this.closeFile(tab.dataset.path);
     });
     document.getElementById('editor-tabs').appendChild(tab);
+    this.updateTabIndicators(p, tab);
   }
 
   function setupDocumentTabs() {

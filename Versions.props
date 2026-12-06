@@ -3,8 +3,8 @@
   <PropertyGroup>
     <AxiomLanguageVersion>0.12.28</AxiomLanguageVersion>
     <AxiomCompilerVersion>0.13.106</AxiomCompilerVersion>
-    <AxiomIdeVersion>0.15.18</AxiomIdeVersion>
+    <AxiomIdeVersion>0.15.24</AxiomIdeVersion>
     <Version Condition="'$(MSBuildProjectName)' != 'Axiom.DesktopHost'">0.13.106</Version>
-    <Version Condition="'$(MSBuildProjectName)' == 'Axiom.DesktopHost'">0.15.18</Version>
+    <Version Condition="'$(MSBuildProjectName)' == 'Axiom.DesktopHost'">0.15.24</Version>
   </PropertyGroup>
 </Project>

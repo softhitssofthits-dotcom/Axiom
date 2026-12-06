@@ -905,14 +905,28 @@ class AxiomIDE {
     this.renderProjectFiles(files);
   }
 
+  updateTabIndicators(p, tab = null) {
+    const entry = this.openFiles.get(p);
+    if (!entry) return;
+    if (!tab) tab = [...document.querySelectorAll(".editor-tab")].find(item => item.dataset.path === p);
+    if (!tab) return;
+    const changed = this.openFiles.hasTextChanges(p);
+    const missing = !!entry.missing;
+    tab.querySelector(".dirty-indicator").style.display = changed ? "inline" : "none";
+    const warning = tab.querySelector(".missing-indicator");
+    warning.style.display = missing ? "inline" : "none";
+    warning.title = missing ? I18N.t("tab.fileUnavailable") : "";
+    warning.setAttribute?.("aria-label", warning.title);
+    tab.title = missing ? p + "\n" + warning.title : p;
+  }
+
   refreshDirtyIndicators() {
     const open = new Set();
     for (const [p, entry] of this.openFiles) {
       open.add(p);
       const changed = p.startsWith('untitled') ? entry.model.getValue().length > 0 : this.openFiles.isDirty(p);
       if (changed) this.dirty.add(p); else this.dirty.delete(p);
-      const tab = [...document.querySelectorAll('.editor-tab')].find(item => item.dataset.path === p);
-      if (tab) tab.querySelector('.dirty-indicator').style.display = changed ? 'inline' : 'none';
+      this.updateTabIndicators(p);
     }
     for (const p of [...this.dirty]) if (!open.has(p)) this.dirty.delete(p);
   }
@@ -921,8 +935,7 @@ class AxiomIDE {
     if (!d) this.openFiles.markSaved(p);
     else d = p.startsWith('untitled') ? this.openFiles.get(p)?.model.getValue().length > 0 : this.openFiles.isDirty(p);
     if (d) this.dirty.add(p); else this.dirty.delete(p);
-    const tab = [...document.querySelectorAll('.editor-tab')].find((t) => t.dataset.path === p);
-    if (tab) tab.querySelector('.dirty-indicator').style.display = d ? 'inline' : 'none';
+    this.updateTabIndicators(p);
     this.persistRecovery();
   }
 
@@ -1978,6 +1991,7 @@ class AxiomIDE {
 
   applyLocale() {
     I18N.apply();
+    this.refreshDirtyIndicators();
     this.projectSession?.render();
     this.assistant?.localize();
     UIControls.setLabel(document.getElementById('menu-settings'), I18N.t('menu.settings'));

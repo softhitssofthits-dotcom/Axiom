@@ -1,5 +1,5 @@
 using System.Text;
-using System.Windows;
+using Axiom.Ide.Services.Threading;
 
 namespace Axiom.DesktopHost;
 
@@ -10,17 +10,18 @@ internal static class Program
     {
         Console.InputEncoding = new UTF8Encoding(false);
         Console.OutputEncoding = new UTF8Encoding(false);
-        var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         string? framePipe = args.Length == 2 && args[0] == "--frame-pipe" ? args[1] : null;
         if (args.Length != 0 && framePipe is null) { Console.Error.WriteLine("Ожидалось --frame-pipe <имя>."); return 2; }
-        using var host = new DesktopHost(application, framePipe);
-        application.Startup += (_, _) => host.Start();
-        application.DispatcherUnhandledException += (_, e) =>
+        using var dispatcher = new Win32HostDispatcher();
+        using var host = new DesktopHost(dispatcher, dispatcher,
+            () => dispatcher.Post(dispatcher.RequestShutdown), framePipe);
+        dispatcher.UnhandledException += error =>
         {
-            Console.Error.WriteLine(e.Exception);
-            e.Handled = true;
+            Console.Error.WriteLine(error);
             host.Shutdown();
         };
-        return application.Run();
+        dispatcher.Post(host.Start);
+        dispatcher.Run();
+        return 0;
     }
 }

@@ -45,6 +45,7 @@
       this.onChange();
       return entry;
     }
+    hasTextChanges(path) { const entry = this.get(path); return !!entry && (entry.path.startsWith("untitled") ? entry.model.getValue().length > 0 : entry.model.getValue() !== entry.savedText); }
     isDirty(path) { const entry = this.get(path); return !!entry && (!!entry.missing || entry.model.getValue() !== entry.savedText); }
     markSaved(path, text) { const entry = this.get(path); if (entry) { entry.missing = false; entry.savedText = text === undefined ? entry.model.getValue() : text; entry.savedRevision = entry.revision; this.onChange(); } }
     captureProject(path) {

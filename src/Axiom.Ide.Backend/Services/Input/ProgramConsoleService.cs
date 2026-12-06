@@ -1,4 +1,3 @@
-using System.Windows.Threading;
 using Axiom.Ide.Graphics;
 using Axiom.Ide.Services.Diagnostics;
 using Axiom.Ide.Services.EventLog;
@@ -21,13 +20,14 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
     private readonly GraphicsHostService _graphicsHostService;
 
     public ProgramConsoleService(
+        IHostDispatcher dispatcher,
+        IInputWaitScheduler inputScheduler,
         IIdeTraceService? traceService = null,
         IIdeEventLogService? eventLogService = null,
-        IScreenModeSizeProvider? screenModeSizeProvider = null,
-        Dispatcher? dispatcher = null)
+        IScreenModeSizeProvider? screenModeSizeProvider = null)
     {
-        var owner = dispatcher ?? System.Windows.Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
-        _dispatcher = new WpfHostDispatcher(owner, System.Windows.Application.Current is not null);
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        ArgumentNullException.ThrowIfNull(inputScheduler);
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
         _sessionManager = new SessionManager(traceService, eventLogService);
@@ -40,7 +40,7 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
             }
         };
         _inputState = new InputStateService();
-        _inputPrompt = new InputPromptService(new WpfInputWaitScheduler(owner), traceService, eventLogService);
+        _inputPrompt = new InputPromptService(inputScheduler, traceService, eventLogService);
         _inputPrompt.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(InputPromptService.IsWaitingForInput))

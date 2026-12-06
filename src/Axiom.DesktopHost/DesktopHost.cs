@@ -2,7 +2,6 @@ using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Reflection;
-using System.Windows;
 using Axiom.Ide.Services.Threading;
 using Axiom.Execution;
 using Axiom.Runtime;
@@ -18,7 +17,7 @@ namespace Axiom.DesktopHost;
 internal sealed class DesktopHost : IDisposable
 {
     private readonly HashSet<string> _publishedSourceDocuments = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Application _application;
+    private readonly Action _shutdownHostLoop;
     private readonly ProgramConsoleService _console;
     private readonly ProgramRunService _runner;
     private readonly FramePipe? _frames;
@@ -46,11 +45,11 @@ internal sealed class DesktopHost : IDisposable
     private long _outputVersion;
     private string? _pendingOutputVersion;
 
-    public DesktopHost(Application application, string? framePipe = null)
+    public DesktopHost(IHostDispatcher dispatcher, IInputWaitScheduler inputScheduler, Action shutdownHostLoop, string? framePipe = null)
     {
-        _application = application;
-        _dispatcher = new WpfHostDispatcher(application.Dispatcher, true);
-        _console = new ProgramConsoleService(dispatcher: application.Dispatcher);
+        _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _shutdownHostLoop = shutdownHostLoop ?? throw new ArgumentNullException(nameof(shutdownHostLoop));
+        _console = new ProgramConsoleService(dispatcher, inputScheduler);
         _console.GraphicsHost.UseNativeCanvasWindow = true;
         _console.GraphicsHost.UseGpuCanvas = true;
         _console.GraphicsHost.UseGpuScreen = true;
@@ -360,7 +359,7 @@ internal sealed class DesktopHost : IDisposable
     {
         Volatile.Write(ref _cancellationRegistration, null);
         _sessionId = null; _debugger = null; _stopId = null; _inputRequestId = null; _working = false;
-        if (_shutdown) _application.Shutdown();
+        if (_shutdown) _shutdownHostLoop();
     }
 
     private void PublishOutput()
@@ -427,7 +426,7 @@ internal sealed class DesktopHost : IDisposable
     {
         if (_shutdown) return;
         _shutdown = true; Cancel();
-        if (!_working) { _console.DeactivateScreen(); _application.Shutdown(); }
+        if (!_working) { _console.DeactivateScreen(); _shutdownHostLoop(); }
     }
 
     private static string? String(JsonElement element, string property) => element.ValueKind == JsonValueKind.Object &&
