@@ -10,12 +10,16 @@ namespace Axiom.Execution;
 
 public sealed class AxiomExecutionPipeline
 {
+    private readonly EditorSyntaxCache? _syntaxCache;
+
+    public AxiomExecutionPipeline() { }
+    public AxiomExecutionPipeline(EditorSyntaxCache syntaxCache) => _syntaxCache = syntaxCache ?? throw new ArgumentNullException(nameof(syntaxCache));
     public CompilationResult Compile(CompilationRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var compilation = CompileCore(request.SourceText, request.ProgressReporter, request.BytecodeSnapshotPath,
-            request.IncludeUsageWarnings, request.InitialGraphicsContext, request.SourceName, request.AdditionalDocuments);
+            request.IncludeUsageWarnings, request.InitialGraphicsContext, request.SourceName, request.AdditionalDocuments, _syntaxCache);
 
         foreach (var diagnostic in compilation.Diagnostics)
         {
@@ -131,7 +135,8 @@ public sealed class AxiomExecutionPipeline
         bool includeUsageWarnings = false,
         InitialGraphicsContext initialGraphicsContext = InitialGraphicsContext.None,
         string? sourceName = null,
-        IReadOnlyList<SourceDocument>? additionalDocuments = null)
+        IReadOnlyList<SourceDocument>? additionalDocuments = null,
+        EditorSyntaxCache? syntaxCache = null)
     {
         var frontendStopwatch = Stopwatch.StartNew();
 
@@ -142,7 +147,7 @@ public sealed class AxiomExecutionPipeline
 
         if (additionalDocuments is null or { Count: 0 })
         {
-            syntax = Parser.Parse(sourceText, out syntaxDiagnostics, sourceName);
+            syntax = syntaxCache is null ? Parser.Parse(sourceText, out syntaxDiagnostics, sourceName) : syntaxCache.Parse(sourceText, out syntaxDiagnostics, sourceName);
             if (syntaxDiagnostics.Count > 0)
             {
                 return SyntaxFailure(syntaxDiagnostics);
@@ -155,14 +160,14 @@ public sealed class AxiomExecutionPipeline
         }
 
         var entryModuleName = GetEntryModuleName(sourceName) ?? "main";
-        syntax = Parser.Parse(sourceText, out syntaxDiagnostics, sourceName);
+        syntax = syntaxCache is null ? Parser.Parse(sourceText, out syntaxDiagnostics, sourceName) : syntaxCache.Parse(sourceText, out syntaxDiagnostics, sourceName);
         var allSyntaxDiagnostics = new DiagnosticBag();
         allSyntaxDiagnostics.AddRange(syntaxDiagnostics);
         var modules = new List<ModuleSyntax> { new(entryModuleName, syntax) };
 
         foreach (var document in additionalDocuments)
         {
-            var documentSyntax = Parser.Parse(document.Text, out var documentDiagnostics, document.Name);
+            var documentSyntax = syntaxCache is null ? Parser.Parse(document.Text, out var documentDiagnostics, document.Name) : syntaxCache.Parse(document.Text, out documentDiagnostics, document.Name);
             allSyntaxDiagnostics.AddRange(documentDiagnostics);
             modules.Add(new ModuleSyntax(document.ModuleName, documentSyntax));
         }

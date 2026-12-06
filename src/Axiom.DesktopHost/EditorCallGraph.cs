@@ -17,14 +17,14 @@ internal static class EditorCallGraph
     internal sealed record SymbolSite(string SymbolId, string Name, bool IsDeclaration, string? SourceFilePath, int Start, int Length, int Line, int Column);
     internal sealed record Graph(Routine[] Routines, Edge[] Calls, IndirectCall[] IndirectCalls, bool Complete, Source[] SourceDocuments, SymbolSite[] Symbols);
 
-    public static Graph Analyse(string source, string? sourceFilePath = null, IReadOnlyList<SourceDocument>? dependencies = null)
+    public static Graph Analyse(string source, string? sourceFilePath = null, IReadOnlyList<SourceDocument>? dependencies = null, EditorSyntaxCache? syntaxCache = null)
     {
-        var syntax = Parser.Parse(source, out var parseDiagnostics, sourceFilePath);
+        var syntax = syntaxCache is null ? Parser.Parse(source, out var parseDiagnostics, sourceFilePath) : syntaxCache.Parse(source, out parseDiagnostics, sourceFilePath);
         dependencies ??= [];
         var modules = new List<ModuleSyntax> { new(Path.GetFileNameWithoutExtension(sourceFilePath ?? "main"), syntax) };
         foreach (var document in dependencies)
         {
-            var tree = Parser.Parse(document.Text, out var errors, document.Name);
+            var tree = syntaxCache is null ? Parser.Parse(document.Text, out var errors, document.Name) : syntaxCache.Parse(document.Text, out errors, document.Name);
             parseDiagnostics.AddRange(errors);
             modules.Add(new(document.ModuleName, tree));
         }

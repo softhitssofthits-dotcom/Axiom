@@ -12,7 +12,7 @@ namespace Axiom.DesktopHost;
 
 internal static class DocumentCommands
 {
-    public static object Execute(string method, JsonElement payload)
+    public static object Execute(string method, JsonElement payload, EditorSyntaxCache syntaxCache)
     {
         if (!payload.TryGetProperty("documentRevision", out var revision) || !revision.TryGetInt32(out _))
             throw new ArgumentException("Отсутствует корректная версия документа.");
@@ -21,11 +21,26 @@ internal static class DocumentCommands
         if (string.IsNullOrWhiteSpace(snapshot.DocumentId) || snapshot.DocumentId.Length > 128 ||
             snapshot.DocumentRevision < 0 || snapshot.SourceText is null)
             throw new ArgumentException("Некорректный снимок документа.");
+        // Only a negative answer for an isolated, valid snapshot permits the
+        // main process to omit the foreground delegation helper. Imports or
+        // any uncertainty keep the existing behavior.
+        if (method == "document.graphicsCapability")
+        {
+            bool mayOpenGraphics = true;
+            if (snapshot.ProjectFilePath is null && (snapshot.ProjectDocuments is null or { Count: 0 }) &&
+                snapshot.SourceText.Length <= 262_144)
+            {
+                _ = syntaxCache.ParseWithTokens(snapshot.SourceText, out var syntaxDiagnostics, out var tokens, snapshot.SourceFilePath);
+                mayOpenGraphics = syntaxDiagnostics.Count > 0 || tokens.Any(t =>
+                    t.Kind is TokenKind.ScreenKeyword or TokenKind.CanvasKeyword or TokenKind.ImportKeyword);
+            }
+            return new { snapshot.DocumentId, snapshot.DocumentRevision, mayOpenGraphics };
+        }
         if (method == "document.structure")
-            return new { snapshot.DocumentId, snapshot.DocumentRevision, structure = EditorDocumentStructure.Analyse(snapshot.SourceText, snapshot.SourceFilePath) };
+            return new { snapshot.DocumentId, snapshot.DocumentRevision, structure = EditorDocumentStructure.Analyse(snapshot.SourceText, snapshot.SourceFilePath, syntaxCache) };
         var projectDocuments = ProjectSnapshot.Validate(snapshot.SourceFilePath,snapshot.ProjectDocuments,snapshot.DocumentId);
         var project=snapshot.ProjectFilePath is null?null:AxiomProject.Load(snapshot.ProjectFilePath);
-        IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open) : SourceProject.LoadDependencies(text,file,open);
+        IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open,syntaxCache) : SourceProject.LoadDependencies(text,file,open,syntaxCache:syntaxCache);
         var openDocuments = projectDocuments.Select(document=>new SourceDocument(document.SourceFilePath,document.SourceText)).ToArray();
         var entryText = snapshot.SourceText;
         var entryPath = snapshot.SourceFilePath;
@@ -46,20 +61,20 @@ internal static class DocumentCommands
         if (method == "document.navigation")
         {
             var graph = EditorCallGraph.Analyse(entryText, entryPath,
-                Dependencies(entryText, entryPath, navigationDocuments));
+                Dependencies(entryText, entryPath, navigationDocuments), syntaxCache);
             if (!graph.SourceDocuments.Any(d => string.Equals(d.SourceFilePath, snapshot.SourceFilePath, StringComparison.OrdinalIgnoreCase)))
                 throw new ArgumentException("Текущий файл не входит в IMPORT выбранной точки входа. Выберите другую точку входа навигации.");
             return new { snapshot.DocumentId, snapshot.DocumentRevision, graph.Routines, graph.Calls, graph.IndirectCalls, graph.Complete, graph.SourceDocuments, graph.Symbols };
         }
         if (method == "document.hover")
         {
-            var identifiers = Lexer.Lex(snapshot.SourceText, out _)
+            var identifiers = syntaxCache.Lex(snapshot.SourceText, snapshot.SourceFilePath)
                 .Where(token => token.Kind == TokenKind.IdentifierToken)
                 .Select(token => new EditorIdentifier(token.Text, token.Location.Span)).ToArray();
             // Редакторские метаданные строятся на терпимом модульном связывании:
             // посторонняя ошибка в main не должна удалять корректные импорты.
             var binding = EditorModuleBindingService.Bind(snapshot.SourceText, snapshot.SourceFilePath,
-                Dependencies(snapshot.SourceText, snapshot.SourceFilePath, openDocuments));
+                Dependencies(snapshot.SourceText, snapshot.SourceFilePath, openDocuments), syntaxCache);
             var hovers = Binder.GetEditorHovers(binding.Syntax, identifiers, binding.ImportedModules);
             return new { snapshot.DocumentId, snapshot.DocumentRevision, hovers };
         }
@@ -99,7 +114,7 @@ internal static class DocumentCommands
             entryText = snapshot.SourceText; entryPath = snapshot.SourceFilePath;
             dependencies = Dependencies(entryText, entryPath, openDocuments);
         }
-        var result = new AxiomExecutionPipeline().Compile(new CompilationRequest(entryText, includeUsageWarnings: true,
+        var result = new AxiomExecutionPipeline(syntaxCache).Compile(new CompilationRequest(entryText, includeUsageWarnings: true,
             sourceName: entryPath, additionalDocuments: dependencies));
         var diagnostics = result.Diagnostics.Concat(result.BackendDiagnostics)
             .DistinctBy(d => (d.Code, d.Location.Document, d.Location.Span, d.Message))

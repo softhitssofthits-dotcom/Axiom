@@ -7,7 +7,7 @@ namespace Axiom.Execution;
 public static class SourceProject
 {
     public static IReadOnlyList<SourceDocument> LoadDependencies(string entryText, string? entryPath,
-        IEnumerable<SourceDocument>? openDocuments = null, IReadOnlySet<string>? allowedFiles = null)
+        IEnumerable<SourceDocument>? openDocuments = null, IReadOnlySet<string>? allowedFiles = null, EditorSyntaxCache? syntaxCache = null)
     {
         ArgumentNullException.ThrowIfNull(entryText);
         if (string.IsNullOrWhiteSpace(entryPath))
@@ -36,7 +36,7 @@ public static class SourceProject
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFileNameWithoutExtension(path) };
         var pending = new Queue<string>();
         var documents = new List<SourceDocument>();
-        EnqueueImports(entryText);
+        EnqueueImports(entryText, entryPath);
         var files = (pending.Count > 0 && Directory.Exists(directory)
                 ? Directory.EnumerateFiles(directory).Where(file => string.Equals(Path.GetExtension(file), ".axm", StringComparison.OrdinalIgnoreCase))
                 : Enumerable.Empty<string>())
@@ -56,15 +56,15 @@ public static class SourceProject
                     throw new ArgumentException("IMPORT обращается к исключённому исходнику: " + modulePath);
                 var text = replacements.TryGetValue(modulePath, out var document) ? document.Text : File.ReadAllText(modulePath);
                 documents.Add(new SourceDocument(modulePath, text));
-                EnqueueImports(text);
+                EnqueueImports(text, modulePath);
             }
         }
 
         return documents;
 
-        void EnqueueImports(string text)
+        void EnqueueImports(string text, string? name)
         {
-            var syntax = Parser.Parse(text, out _);
+            var syntax = syntaxCache is null ? Parser.Parse(text, out _) : syntaxCache.Parse(text, out _, name);
             foreach (var import in syntax.Members.OfType<ImportStatementSyntax>())
             {
                 if (import.NameToken.Kind == SyntaxKind.IdentifierToken && !string.IsNullOrEmpty(import.ModuleName))

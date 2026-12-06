@@ -16,9 +16,20 @@ public sealed partial class Parser
     }
 
     private Parser(string text, string? document, bool allowSquareBracketSyntax)
+        : this(LexInput(text, document), allowSquareBracketSyntax)
+    {
+    }
+
+    private static (IReadOnlyList<Token> Tokens, IEnumerable<Diagnostic> Diagnostics) LexInput(string text, string? document)
+    {
+        var tokens = Lexer.Lex(text, out var diagnostics, document);
+        return (tokens, diagnostics);
+    }
+
+    private Parser((IReadOnlyList<Token> Tokens, IEnumerable<Diagnostic> Diagnostics) input, bool allowSquareBracketSyntax)
     {
         _allowSquareBracketSyntax = allowSquareBracketSyntax;
-        var lexedTokens = Lexer.Lex(text, out var lexerDiagnostics, document);
+        var (lexedTokens, lexerDiagnostics) = input;
 
         Diagnostics = new DiagnosticBag();
         Diagnostics.AddRange(lexerDiagnostics);
@@ -52,6 +63,16 @@ public sealed partial class Parser
     public static ProgramSyntax Parse(string text, out DiagnosticBag diagnostics, string? document)
     {
         var parser = new Parser(text, document);
+        var program = parser.ParseProgram();
+        diagnostics = parser.Diagnostics;
+        return program;
+    }
+
+    // The editor can reuse the lexed snapshot, including its original diagnostics.
+    // The token stream must be produced by Lexer.Lex for the exact document.
+    internal static ProgramSyntax ParseLexed(IReadOnlyList<Token> tokens, IEnumerable<Diagnostic> lexerDiagnostics, out DiagnosticBag diagnostics)
+    {
+        var parser = new Parser((tokens, lexerDiagnostics), allowSquareBracketSyntax: true);
         var program = parser.ParseProgram();
         diagnostics = parser.Diagnostics;
         return program;

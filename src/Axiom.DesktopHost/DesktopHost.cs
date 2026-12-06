@@ -27,6 +27,7 @@ internal sealed class DesktopHost : IDisposable
     private string? _graphicsSessionId;
     private string _surfaceKind = "screen";
     private int _documentRequests;
+    private readonly EditorSyntaxCache _editorSyntaxCache = new();
     private long _sequence;
     private long _stopCounter;
     private long _inputCounter;
@@ -249,13 +250,13 @@ internal sealed class DesktopHost : IDisposable
                     using (var metadata = JsonDocument.Parse(Axiom.Semantics.AxiomLanguageMetadata.ToJson()))
                         Respond(id, metadata.RootElement.Clone());
                     break;
-                case "document.structure": case "document.compile": case "document.analyse": case "document.hover": case "document.navigation": case "document.format": case "document.editTransition": case "document.normalizeIdentifiers":
+                case "document.graphicsCapability": case "document.structure": case "document.compile": case "document.analyse": case "document.hover": case "document.navigation": case "document.format": case "document.editTransition": case "document.normalizeIdentifiers":
                     if (_sessionId is not null && method == "document.compile") throw new HostError("BUSY", "Программа ещё выполняется.");
                     if (_documentRequests >= 8) throw new HostError("BUSY", "Слишком много запросов документа.");
                     _documentRequests++;
                     var requestId = id;
                     _ = Task.Run(() => {
-                        try { Respond(requestId, DocumentCommands.Execute(method, payload)); }
+                        try { Respond(requestId, DocumentCommands.Execute(method, payload, _editorSyntaxCache)); }
                         catch (Exception e) { Error(requestId, "INVALID_DOCUMENT", e.Message); }
                         finally { _dispatcher.Post(() => _documentRequests--); }
                     });

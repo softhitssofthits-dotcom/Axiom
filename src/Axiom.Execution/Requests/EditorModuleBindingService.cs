@@ -25,13 +25,13 @@ public static class EditorModuleBindingService
     public static EditorModuleBinding Bind(
         string sourceText,
         string? sourceName,
-        IReadOnlyList<SourceDocument> additionalDocuments)
+        IReadOnlyList<SourceDocument> additionalDocuments, EditorSyntaxCache? syntaxCache = null)
     {
         ArgumentNullException.ThrowIfNull(sourceText);
         ArgumentNullException.ThrowIfNull(additionalDocuments);
 
         var diagnostics = new List<Diagnostic>();
-        var syntax = Parser.Parse(sourceText, out var syntaxDiagnostics, sourceName);
+        var syntax = syntaxCache is null ? Parser.Parse(sourceText, out var syntaxDiagnostics, sourceName) : syntaxCache.Parse(sourceText, out syntaxDiagnostics, sourceName);
         diagnostics.AddRange(syntaxDiagnostics);
 
         var entryModuleName = string.IsNullOrWhiteSpace(sourceName)
@@ -41,7 +41,7 @@ public static class EditorModuleBindingService
 
         foreach (var document in additionalDocuments)
         {
-            var documentSyntax = Parser.Parse(document.Text, out var documentDiagnostics, document.Name);
+            var documentSyntax = syntaxCache is null ? Parser.Parse(document.Text, out var documentDiagnostics, document.Name) : syntaxCache.Parse(document.Text, out documentDiagnostics, document.Name);
             diagnostics.AddRange(documentDiagnostics);
             modules.Add(new ModuleSyntax(document.ModuleName, documentSyntax));
         }

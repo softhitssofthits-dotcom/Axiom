@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Axiom.Core;
+using Axiom.Execution;
 using Axiom.Lexing;
 using Axiom.Parsing;
 using Axiom.Syntax;
@@ -32,14 +33,14 @@ internal static class EditorDocumentStructure
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    public static Structure? Analyse(string source, string? sourceFilePath)
+    public static Structure? Analyse(string source, string? sourceFilePath, EditorSyntaxCache syntaxCache)
     {
-        var syntax = Parser.Parse(source, out var diagnostics, sourceFilePath);
+        var syntax = syntaxCache.ParseWithTokens(source, out var diagnostics, out var tokens, sourceFilePath);
         // Recovery can change a declaration's ownership/range. Until a valid tree
         // is available, the renderer retains its tolerant, immediate preview.
         if (diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)) return null;
 
-        var comments = Lexer.Lex(source, out _, sourceFilePath)
+        var comments = tokens
             .Where(t => t.Kind == TokenKind.CommentToken).ToDictionary(t => t.Location.Line);
         var lines = Regex.Split(source, "\r\n|\r|\n");
         var subs = new List<Declaration>();

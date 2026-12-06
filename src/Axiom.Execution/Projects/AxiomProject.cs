@@ -61,10 +61,10 @@ public sealed class AxiomProject
     }
     public void RequireEntry() { if(EntryError is not null || EntryPath is null) throw new ArgumentException(EntryError ?? "Не назначен файл запуска."); }
     public bool Contains(string file) => SourceFiles.Contains(Path.GetFullPath(file),PathComparer) || AssetFiles.Contains(Path.GetFullPath(file),PathComparer);
-    public IReadOnlyList<SourceDocument> Dependencies(string text,string file,IEnumerable<SourceDocument>? snapshots=null)
+    public IReadOnlyList<SourceDocument> Dependencies(string text,string file,IEnumerable<SourceDocument>? snapshots=null,EditorSyntaxCache? syntaxCache=null)
     {
         if(!SourceFiles.Contains(Path.GetFullPath(file),PathComparer)) throw new ArgumentException("Исходник не входит в проект: " + file);
-        var dependencies=SourceProject.LoadDependencies(text,file,snapshots,new HashSet<string>(SourceFiles,PathComparer));
+        var dependencies=SourceProject.LoadDependencies(text,file,snapshots,new HashSet<string>(SourceFiles,PathComparer),syntaxCache);
         foreach(var dependency in dependencies)
             if(!SourceFiles.Contains(Path.GetFullPath(dependency.Name),PathComparer)) throw new ArgumentException("IMPORT обращается к исключённому исходнику: " + dependency.Name);
         return dependencies;

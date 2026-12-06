@@ -9,7 +9,7 @@ const { resolveHostPath } = require('./host-ensure');
 const { CanvasWindow } = require('./canvas-window');
 const { sameSourceText } = require('./file-service');
 const { portableRuntime } = require('./portable-runtime');
-const { graphicsOwnerEnvironment, grantGraphicsForeground } = require('./graphics-owner');
+const { graphicsOwnerEnvironment, grantGraphicsForeground, queryGraphicsCapability } = require('./graphics-owner');
 const { validateProjectDocuments } = require('./project-snapshots');
 
 let client;
@@ -90,7 +90,9 @@ function setupBackendIpc() {
     const current = sessionId;
     try {
       const backend = getClient();
-      await grantGraphicsForeground(BrowserWindow.fromWebContents(owner), backend.process);
+      await grantGraphicsForeground(BrowserWindow.fromWebContents(owner), backend.process, {
+        document, probe: snapshot => queryGraphicsCapability(backend, snapshot)
+      });
       if (client !== backend || sessionId !== current || backend.closed || backend.failure)
         throw Object.assign(new Error('Служебный процесс или сессия изменились до запуска.'), { code: 'HOST_DISCONNECTED' });
       await backend.request('execution.start', { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current);

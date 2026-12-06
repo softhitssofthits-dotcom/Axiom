@@ -126,12 +126,14 @@ public sealed partial class Lexer
     };
 
     private readonly string _text;
+    private readonly int[] _lineStarts;
     private readonly string? _document;
     private int _position;
 
     public Lexer(string text, string? document = null)
     {
         _text = text ?? string.Empty;
+        _lineStarts = BuildLineStarts(_text);
         _document = string.IsNullOrWhiteSpace(document) ? null : document;
         Diagnostics = new DiagnosticBag();
     }
@@ -553,38 +555,34 @@ public sealed partial class Lexer
         return new TextLocation(new TextSpan(start, length), line, column, _document);
     }
 
+    // An index of physical line starts makes location lookup logarithmic instead
+    // of scanning the entire prefix for every token and diagnostic.
+    private static int[] BuildLineStarts(string text)
+    {
+        var starts = new List<int> { 0 };
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (text[index] == '\r')
+            {
+                if (index + 1 < text.Length && text[index + 1] == '\n') index++;
+                starts.Add(index + 1);
+            }
+            else if (text[index] == '\n') starts.Add(index + 1);
+        }
+        return starts.ToArray();
+    }
+
     private (int line, int column) GetLineAndColumn(int targetPosition)
     {
-        var line = 1;
-        var column = 1;
+        // Preserve the historical coordinates even at the unusual boundary
+        // between CR and LF: both that position and after LF are column 1.
+        if (targetPosition > 0 && targetPosition < _text.Length &&
+            _text[targetPosition] == '\n' && _text[targetPosition - 1] == '\r')
+            return GetLineAndColumn(targetPosition + 1);
 
-        for (var index = 0; index < targetPosition; index++)
-        {
-            var current = _text[index];
-
-            if (current == '\r')
-            {
-                if (index + 1 < targetPosition && _text[index + 1] == '\n')
-                {
-                    index++;
-                }
-
-                line++;
-                column = 1;
-                continue;
-            }
-
-            if (current == '\n')
-            {
-                line++;
-                column = 1;
-                continue;
-            }
-
-            column++;
-        }
-
-        return (line, column);
+        var lineIndex = Array.BinarySearch(_lineStarts, targetPosition);
+        if (lineIndex < 0) lineIndex = ~lineIndex - 1;
+        return (lineIndex + 1, targetPosition - _lineStarts[lineIndex] + 1);
     }
 
     private void ReportDiagnostic(int start, int length, string code, string message)
