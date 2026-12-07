@@ -668,3 +668,14 @@ body.splitter-y { cursor: row-resize; }
 .trace-breakpoint { background: radial-gradient(circle, var(--xs-danger) 0 35%, transparent 40%); }
 .trace-current-arrow::before { content: '➜'; color: var(--xs-warning); font-weight: bold; }
 .trace-current-line { background: color-mix(in srgb, var(--xs-warning) 20%, transparent); border-left: 2px solid var(--xs-warning); }
+
+/* Chromium/Blink retains quote scopes across Monaco model switches with style
+   containment. Preserve size, layout and paint isolation; omit only style.
+   See Session 2019 (Renderer containment A/B). */
+.monaco-editor .margin,
+.monaco-editor .lines-content,
+.monaco-editor .slider,
+.monaco-editor .decorationsOverviewRuler,
+.monaco-editor .minimap-slider {
+  contain: size layout paint !important;
+}
