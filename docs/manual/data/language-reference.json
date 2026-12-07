@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "06451559aa13db33756a3af5c1a125212650f41d818af4717733155cb6cc35a4",
+  "sourceFingerprint": "6e74c5029eeececd76b96b08ba31b3babcf8589182fb60d356a15b0d87a14097",
   "functions": [
     {
       "name": "ABS",

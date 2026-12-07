@@ -2407,6 +2407,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         }
 
         _graphicsWindow = new NativeGraphicsScreenWindow(this, _getInputSink(), _screenWidth, _screenHeight);
+        _graphicsWindow.ClosingByUser += OnGraphicsWindowClosingByUser;
         _graphicsWindow.Closed += OnGraphicsWindowClosed;
         _graphicsWindow.Show();
         if (_gpuRenderer is null) _graphicsWindow.PresentFrame(GraphicsFrame);
@@ -2422,6 +2423,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
 
         var window = _graphicsWindow;
         _graphicsWindow = null;
+        window.ClosingByUser -= OnGraphicsWindowClosingByUser;
         window.Closed -= OnGraphicsWindowClosed;
         window.Close();
         OnPropertyChanged(nameof(ScreenWindowHandle));
@@ -2435,6 +2437,14 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         _graphicsFrame = null;
     }
 
+    private void OnGraphicsWindowClosingByUser(object? sender, EventArgs e)
+    {
+        // WM_CLOSE must stop VM production before WM_DESTROY waits for GPU detach.
+        // Programmatic surface transitions call Close(), not WM_CLOSE.
+        if (ReferenceEquals(sender, _graphicsWindow) && _sessionManager.IsSessionActive)
+            _sessionManager.IsCancellationRequested = true;
+    }
+
     private void OnGraphicsWindowClosed(object? sender, EventArgs e)
     {
         if (_graphicsWindow is null)
@@ -2442,6 +2452,7 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             return;
         }
 
+        _graphicsWindow.ClosingByUser -= OnGraphicsWindowClosingByUser;
         _graphicsWindow.Closed -= OnGraphicsWindowClosed;
         _graphicsWindow = null;
         var hadSurface = _gpuRenderer is not null || _isScreenActive || _isCanvasActive;

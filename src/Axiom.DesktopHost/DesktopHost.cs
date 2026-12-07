@@ -298,6 +298,7 @@ internal sealed class DesktopHost : IDisposable
         _publishedSourceDocuments.Clear();
         _publishedOutput = ""; _pendingOutputVersion = null;
         _sessionId = session; _graphicsSessionId = session; _sequence = 0; _cancel = new ManualCancellationProvider(); _working = true;
+        _console.GraphicsHost.SetNativeDiagnosticsEnabled(true);
         Volatile.Write(ref _cancellationRegistration, new CancellationRegistration(session, _cancel));
         Respond(id, new { accepted = true }); Event("execution.state", new { state = "Compiling" });
         Work(() => _runner.RunWithSourceBreakpoints(source, launch == "debug" ? sourceBreakpoints : [],
@@ -358,13 +359,21 @@ internal sealed class DesktopHost : IDisposable
 
     private void Finish()
     {
+        _console.GraphicsHost.SetNativeDiagnosticsEnabled(false);
         Volatile.Write(ref _cancellationRegistration, null);
         _sessionId = null; _debugger = null; _stopId = null; _inputRequestId = null; _working = false;
         if (_shutdown) _shutdownHostLoop();
     }
 
+    private void PublishNativeDiagnostics()
+    {
+        if (_sessionId is not null && _console.GraphicsHost.DrainNativeDiagnostics() is { } batch)
+            Event("graphics.diagnostics", batch);
+    }
+
     private void PublishOutput()
     {
+        PublishNativeDiagnostics();
         if (_sessionId is null || _pendingOutputVersion is not null || _console.OutputText == _publishedOutput) return;
         string text = _console.OutputText;
         _pendingOutputVersion = (++_outputVersion).ToString();
@@ -434,8 +443,12 @@ internal sealed class DesktopHost : IDisposable
         element.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     private void Respond(string id, object payload) => Write(new { protocolVersion = 1, kind = "response", id, ok = true, payload });
     private void Error(string? id, string code, string message) => Write(new { protocolVersion = 1, kind = "response", id, ok = false, error = new { code, message } });
-    private void Event(string name, object payload) => Write(new { protocolVersion = 1, kind = "event", @event = name,
-        sessionId = _sessionId, sequence = (++_sequence).ToString(), payload });
+    private void Event(string name, object payload)
+    {
+        if (name == "execution.finished") PublishNativeDiagnostics();
+        Write(new { protocolVersion = 1, kind = "event", @event = name,
+            sessionId = _sessionId, sequence = (++_sequence).ToString(), payload });
+    }
     private void Write(object message)
     {
         string json = JsonSerializer.Serialize(message, _json);

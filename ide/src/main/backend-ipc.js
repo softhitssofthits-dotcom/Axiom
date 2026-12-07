@@ -11,6 +11,8 @@ const { sameSourceText } = require('./file-service');
 const { portableRuntime } = require('./portable-runtime');
 const { graphicsOwnerEnvironment, grantGraphicsForeground, queryGraphicsCapability } = require('./graphics-owner');
 const { validateProjectDocuments } = require('./project-snapshots');
+const { createBackendDiagnostics } = require('./backend-diagnostics');
+let diagnostics;
 
 let client;
 let owner;
@@ -41,6 +43,8 @@ function getClient() {
     expectedFingerprint: portableRuntime(root)?.sourceFingerprint || sourceFingerprint(root) });
   client.on('event', message => {
     if (message.sessionId && message.sessionId !== sessionId) return;
+    diagnostics?.record(message);
+    if (message.event === 'graphics.diagnostics') return; // diagnostics are main-process only
     send('backend-event', message);
     if (message.event === 'execution.finished') sessionId = null;
   });
@@ -51,7 +55,8 @@ function getClient() {
   client.on('fault', fault => { sessionId = null; graphicsSessionId = null; canvas.reset(); send('backend-fault', fault); });
   return client;
 }
-function setupBackendIpc() {
+function setupBackendIpc(logger) {
+  diagnostics = createBackendDiagnostics(logger);
   const handle = (name, action) => ipcMain.handle(name, async (event, ...args) => {
     checkSender(event);
     try { await recovering; return { ok: true, payload: await action(...args) }; }
@@ -88,11 +93,14 @@ function setupBackendIpc() {
     sessionId = randomUUID();
     graphicsSessionId = sessionId;
     const current = sessionId;
+    diagnostics?.start(current, document.launchKind);
     try {
       const backend = getClient();
-      await grantGraphicsForeground(BrowserWindow.fromWebContents(owner), backend.process, {
+      const foregroundStarted = performance.now();
+      const granted = await grantGraphicsForeground(BrowserWindow.fromWebContents(owner), backend.process, {
         document, probe: snapshot => queryGraphicsCapability(backend, snapshot)
       });
+      diagnostics?.foreground(current, granted, performance.now() - foregroundStarted);
       if (client !== backend || sessionId !== current || backend.closed || backend.failure)
         throw Object.assign(new Error('Служебный процесс или сессия изменились до запуска.'), { code: 'HOST_DISCONNECTED' });
       await backend.request('execution.start', { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current);

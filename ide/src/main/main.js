@@ -203,7 +203,7 @@ if (!gotLock) {
     setupIpc(getLogger(), {
       manualWindow: new ManualWindow({ root: path.join(__dirname, '..', '..', '..'), BrowserWindow, openExternal: (url) => shell.openExternal(url) }),
     });
-    setupBackendIpc();
+    setupBackendIpc(getLogger());
     Menu.setApplicationMenu(null);
     createWindow();
 

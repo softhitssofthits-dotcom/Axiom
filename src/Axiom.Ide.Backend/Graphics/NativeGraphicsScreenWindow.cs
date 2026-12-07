@@ -20,12 +20,18 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     private const int WmPaint = 0x000F;
     private const int WmVScroll = 0x0115;
     private const int WmMouseActivate = 0x0021;
+    private const int IdcArrow = 32512;
     private const int WmKeyDown = 0x0100;
     private const int WmKeyUp = 0x0101;
     private const int WmChar = 0x0102;
     private const int WmSysKeyDown = 0x0104;
     private const int WmSysKeyUp = 0x0105;
+    private const int WmSetFocus = 0x0007;
     private const int WmKillFocus = 0x0008;
+    private const int WmSysCommand = 0x0112;
+    private const int WmEnterMenuLoop = 0x0211;
+    private const int WmExitMenuLoop = 0x0212;
+    private const int ScKeyMenu = 0xF100;
     private const int WmCaptureChanged = 0x0215;
     private const int WmActivate = 0x0006;
     private const int WmActivateApp = 0x001C;
@@ -139,6 +145,7 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
         }
     }
 
+    public event EventHandler? ClosingByUser;
     public event EventHandler? Closed;
 
     public IntPtr Hwnd { get; private set; }
@@ -225,10 +232,13 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
         switch (message)
         {
             case WmClose:
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "window.close-request", message);
+                ClosingByUser?.Invoke(this, EventArgs.Empty);
                 DestroyWindow(hwnd);
                 return IntPtr.Zero;
 
             case WmDestroy:
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "window.destroy", message);
                 HandleDestroyed();
                 return IntPtr.Zero;
 
@@ -253,31 +263,68 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
                 return new IntPtr(MaActivate);
 
             case WmKeyDown:
+                if (IgnoreAltGrCompanion(hwnd, message, (int)wParam, lParam)) return IntPtr.Zero;
                 HandleKeyDown((int)wParam, lParam);
+                RecordModifierDiagnostic(hwnd, "modifier.down", message, (int)wParam, lParam);
                 return IntPtr.Zero;
 
             case WmKeyUp:
+                if (IgnoreAltGrCompanion(hwnd, message, (int)wParam, lParam)) return IntPtr.Zero;
                 HandleKeyUp((int)wParam, lParam);
+                RecordModifierDiagnostic(hwnd, "modifier.up", message, (int)wParam, lParam);
                 return IntPtr.Zero;
 
             case WmSysKeyDown:
-                HandleKeyDown((int)wParam, lParam);
-                return DefWindowProc(hwnd, message, wParam, lParam);
-
             case WmSysKeyUp:
-                HandleKeyUp((int)wParam, lParam);
+                if (IgnoreAltGrCompanion(hwnd, message, (int)wParam, lParam)) return IntPtr.Zero;
+                if (message == WmSysKeyDown) HandleKeyDown((int)wParam, lParam);
+                else HandleKeyUp((int)wParam, lParam);
+                RecordModifierDiagnostic(hwnd, message == WmSysKeyDown ? "modifier.down" : "modifier.up",
+                    message, (int)wParam, lParam);
+                var systemKeyStart = Environment.TickCount64;
+                var systemKeyResult = DefWindowProc(hwnd, message, wParam, lParam);
+                RecordModifierDiagnostic(hwnd, "modifier.system-return", message, (int)wParam, lParam,
+                    Environment.TickCount64 - systemKeyStart);
+                return systemKeyResult;
+
+            case WmSysCommand when ((int)wParam & 0xFFF0) == ScKeyMenu && lParam == IntPtr.Zero:
+                // A bare Alt/F10 activates a menu loop even though SCREEN/CANVAS has
+                // no application menu. That modal loop consumes subsequent key input.
+                // Keep explicit menu accelerators (e.g. Alt+Space) and other commands.
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "menu.key-command-suppressed", message);
+                return IntPtr.Zero;
+
+            case WmSysCommand when ((int)wParam & 0xFFF0) == ScKeyMenu:
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "menu.key-command", message);
+                var menuStart = Environment.TickCount64;
+                var menuResult = DefWindowProc(hwnd, message, wParam, lParam);
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "menu.key-command-return", message,
+                    handlerDurationMs: Environment.TickCount64 - menuStart);
+                return menuResult;
+
+            case WmEnterMenuLoop:
+            case WmExitMenuLoop:
+                _graphicsHost.RecordNativeDiagnostic(hwnd,
+                    message == WmEnterMenuLoop ? "menu.enter" : "menu.exit", message);
                 return DefWindowProc(hwnd, message, wParam, lParam);
 
             case WmChar:
                 HandleChar((char)(int)wParam);
                 return IntPtr.Zero;
 
+            case WmSetFocus:
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "window.focus", message);
+                return DefWindowProc(hwnd, message, wParam, lParam);
+
             case WmKillFocus:
                 ResetHeldInput();
+                _graphicsHost.RecordNativeDiagnostic(hwnd, "window.blur", message);
                 return IntPtr.Zero;
 
             case WmActivate:
                 if (GetLowWord(wParam) == 0) ResetHeldInput();
+                _graphicsHost.RecordNativeDiagnostic(hwnd,
+                    GetLowWord(wParam) == 0 ? "window.deactivate" : "window.activate", message);
                 return DefWindowProc(hwnd, message, wParam, lParam);
 
             case WmActivateApp:
@@ -285,7 +332,9 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
                 return DefWindowProc(hwnd, message, wParam, lParam);
 
             case WmCaptureChanged:
-                if (_capturedMouseButtons != 0) ResetHeldInput();
+                // Repeated SetCapture may notify even when this window keeps capture.
+                if (lParam != hwnd && _capturedMouseButtons != 0) ResetHeldInput();
+                RecordMouseDiagnostic(hwnd, message, lParam == hwnd ? "mouse.capture-retained" : "mouse.capture-changed");
                 return IntPtr.Zero;
 
             case WmDpiChanged:
@@ -303,26 +352,32 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
 
             case WmLButtonDown:
                 HandleMouseButton(lParam, 1, down: true);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-down");
                 return IntPtr.Zero;
 
             case WmLButtonUp:
                 HandleMouseButton(lParam, 1, down: false);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-up");
                 return IntPtr.Zero;
 
             case WmRButtonDown:
                 HandleMouseButton(lParam, 2, down: true);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-down");
                 return IntPtr.Zero;
 
             case WmRButtonUp:
                 HandleMouseButton(lParam, 2, down: false);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-up");
                 return IntPtr.Zero;
 
             case WmMButtonDown:
                 HandleMouseButton(lParam, 3, down: true);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-down");
                 return IntPtr.Zero;
 
             case WmMButtonUp:
                 HandleMouseButton(lParam, 3, down: false);
+                RecordMouseDiagnostic(hwnd, message, "mouse.button-up");
                 return IntPtr.Zero;
 
             case WmMouseWheel:
@@ -346,6 +401,41 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     {
         var scan = (int)(((long)lParam >> 16) & 0x1FF);
         return (scan & 0xFF) == 0 ? virtualKey : 0x10000 | scan;
+    }
+
+    private void RecordModifierDiagnostic(IntPtr hwnd, string eventName, int message, int virtualKey,
+        IntPtr lParam, long? durationMs = null)
+    {
+        if (virtualKey is not (0x10 or 0x11 or 0x12 or >= 0xA0 and <= 0xA5)) return;
+        // Repeated key-down messages are not new physical transitions.
+        if (message is WmKeyDown or WmSysKeyDown && ((long)lParam & (1L << 30)) != 0) return;
+        _graphicsHost.RecordNativeDiagnostic(hwnd, eventName, message, virtualKey, lParam, durationMs);
+    }
+
+    // Windows represents AltGr as a paired left-Ctrl/right-Alt sequence.
+    // Inspect only the next queued message for this window; do not remove it.
+    // Matching the native timestamp and direction avoids suppressing ordinary
+    // Ctrl and Alt chords with independently timed transitions.
+    internal static bool IsAltGrCompanion(int message, int key, IntPtr bits, uint time,
+        int nextMessage, int nextKey, IntPtr nextBits, uint nextTime)
+    {
+        if (key != 0x11 || ((long)bits & (1L << 24)) != 0 ||
+            nextKey != 0x12 || ((long)nextBits & (1L << 24)) == 0 || time != nextTime)
+            return false;
+        return (message is WmKeyDown or WmSysKeyDown && nextMessage is WmKeyDown or WmSysKeyDown) ||
+               (message is WmKeyUp or WmSysKeyUp && nextMessage is WmKeyUp or WmSysKeyUp);
+    }
+
+    private bool IgnoreAltGrCompanion(IntPtr hwnd, int message, int key, IntPtr bits)
+    {
+        if (key != 0x11 || ((long)bits & (1L << 24)) != 0) return false;
+        var time = unchecked((uint)GetMessageTime());
+        if (!PeekMessage(out var next, hwnd, WmKeyDown, WmSysKeyUp, 0) || next.Hwnd != hwnd ||
+            !IsAltGrCompanion(message, key, bits, time, (int)next.Message, (int)next.WParam,
+                next.LParam, next.Time)) return false;
+        _graphicsHost.RecordNativeDiagnostic(hwnd, "modifier.altgr-companion-suppressed",
+            message, key, bits);
+        return true;
     }
 
     private void HandleKeyDown(int virtualKey, IntPtr lParam)
@@ -422,7 +512,7 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
             }
         }
 
-        if (buttons != 0) ReleaseCapture();
+        if (buttons != 0 && GetCapture() == Hwnd) ReleaseCapture();
     }
 
     private void HandleMouseButton(IntPtr lParam, int button, bool down)
@@ -439,7 +529,8 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
                 return;
             }
 
-            SetCapture(Hwnd);
+            // Keep the existing capture while additional buttons are pressed.
+            if (GetCapture() != Hwnd) SetCapture(Hwnd);
             _capturedMouseButtons |= buttonMask;
             _inputSink.PublishMouseButtonPress(button, mouseX, mouseY);
             return;
@@ -461,11 +552,14 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
             }
         }
 
-        if (_capturedMouseButtons == 0)
+        if (_capturedMouseButtons == 0 && GetCapture() == Hwnd)
         {
             ReleaseCapture();
         }
     }
+
+    private void RecordMouseDiagnostic(IntPtr hwnd, int message, string eventName) =>
+        _graphicsHost.RecordNativeDiagnostic(hwnd, eventName, message, mouseButtons: _capturedMouseButtons);
 
     private static int GetMouseButtonMask(int button) => button switch
     {
@@ -730,6 +824,7 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
             style = CsHRedraw | CsVRedraw,
             lpfnWndProc = Marshal.GetFunctionPointerForDelegate(StaticWndProc),
             hInstance = IntPtr.Zero,
+            hCursor = LoadCursor(IntPtr.Zero, new IntPtr(IdcArrow)),
             lpszClassName = WindowClassName
         };
 
@@ -855,6 +950,26 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMessage
+    {
+        public IntPtr Hwnd;
+        public uint Message;
+        public UIntPtr WParam;
+        public IntPtr LParam;
+        public uint Time;
+        public int X, Y;
+        public uint Private;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessageTime();
+
+    [DllImport("user32.dll", EntryPoint = "PeekMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PeekMessage(out NativeMessage message, IntPtr hwnd,
+        uint min, uint max, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
     private struct ScrollInfo
     {
         public uint cbSize;
@@ -895,6 +1010,12 @@ internal sealed class NativeGraphicsScreenWindow : IDisposable
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetFocus(IntPtr hWnd);
+
+    [DllImport("user32.dll", EntryPoint = "LoadCursorW")]
+    private static extern IntPtr LoadCursor(IntPtr instance, IntPtr name);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetCapture();
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetCapture(IntPtr hWnd);

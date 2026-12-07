@@ -3,10 +3,40 @@ using System.Runtime.ExceptionServices;
 
 namespace Axiom.Ide.Graphics;
 
+public sealed record ScreenRenderDiagnostics(int PendingCommands, long RequestedFrames,
+    long SupersededFrames, long RenderedFrames, long LastRenderTickMs, long LastRenderDurationMs);
+
 internal sealed class CanvasRenderSession : IDisposable
 {
     private sealed record Work(Action<CanvasGpuSurface> Action, TaskCompletionSource? Completion = null);
     private sealed record WindowSize(int Width, int Height);
+    // Only adjacent, not-yet-started SCREEN presentations may be superseded.
+    // Drawing commands and synchronous queries are ordering barriers.
+    private sealed class ScreenPublication(IReadOnlyList<ScreenGpuTextCell> text, bool smooth)
+    {
+        private readonly object _gate = new();
+        private (IReadOnlyList<ScreenGpuTextCell> Text, bool Smooth)? _latest = (text, smooth);
+        public bool TryReplace(IReadOnlyList<ScreenGpuTextCell> text, bool smooth)
+        {
+            lock (_gate)
+            {
+                if (_latest is null) return false;
+                _latest = (text, smooth);
+                return true;
+            }
+        }
+        public (IReadOnlyList<ScreenGpuTextCell> Text, bool Smooth) Take()
+        {
+            lock (_gate)
+            {
+                var value = _latest!.Value;
+                _latest = null;
+                return value;
+            }
+        }
+    }
+    private readonly object _submissionGate = new();
+    private ScreenPublication? _pendingScreenPublication;
     internal const int MaxQueuedCommands = 4096;
     private readonly BlockingCollection<Work> _commands = new(new ConcurrentQueue<Work>(), MaxQueuedCommands);
     private readonly int _dispatcherThreadId = Environment.CurrentManagedThreadId;
@@ -20,6 +50,17 @@ internal sealed class CanvasRenderSession : IDisposable
     private int _resizePending;
     private WindowSize? _requestedSize;
     private Task _lastPresentation = Task.CompletedTask;
+    private long _screenFramesRequested, _screenFramesSuperseded, _screenFramesRendered;
+    private long _lastScreenRenderTick, _lastScreenRenderDurationMs;
+
+    internal ScreenRenderDiagnostics ReadScreenRenderDiagnostics() => new(
+        _disposed ? 0 : _commands.Count,
+        Interlocked.Read(ref _screenFramesRequested),
+        Interlocked.Read(ref _screenFramesSuperseded),
+        Interlocked.Read(ref _screenFramesRendered),
+        Interlocked.Read(ref _lastScreenRenderTick),
+        Interlocked.Read(ref _lastScreenRenderDurationMs));
+
     public string DriverName { get; private set; } = "";
     public int Width { get; }
     public int Height { get; }
@@ -63,12 +104,18 @@ internal sealed class CanvasRenderSession : IDisposable
         catch (Exception e) { _failure = ExceptionDispatchInfo.Capture(e); _ready.TrySetException(e); }
     }
 
-    public void Enqueue(Action<CanvasGpuSurface> action)
+    private void Submit(Work work)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _failure?.Throw();
-        _commands.Add(new Work(action));
+        lock (_submissionGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _failure?.Throw();
+            _pendingScreenPublication = null;
+            _commands.Add(work);
+        }
     }
+
+    public void Enqueue(Action<CanvasGpuSurface> action) => Submit(new Work(action));
 
     public void WaitForQueueSpace()
     {
@@ -90,7 +137,7 @@ internal sealed class CanvasRenderSession : IDisposable
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         ObjectDisposedException.ThrowIf(_disposed, this);
         _failure?.Throw();
-        _commands.Add(new Work(surface => result = action(surface), completion));
+        Submit(new Work(surface => result = action(surface), completion));
         completion.Task.GetAwaiter().GetResult();
         return result;
     }
@@ -100,15 +147,37 @@ internal sealed class CanvasRenderSession : IDisposable
         _failure?.Throw();
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _lastPresentation = completion.Task;
-        _commands.Add(new Work(surface => { _smooth = smooth; surface.Publish(); surface.Render(smooth); }, completion));
+        Submit(new Work(surface => { _smooth = smooth; surface.Publish(); surface.Render(smooth); }, completion));
     }
     public void WaitForPreviousPresentation() => _lastPresentation.GetAwaiter().GetResult();
     public void PublishScreen(IReadOnlyList<ScreenGpuTextCell> text, bool smooth)
     {
-        _failure?.Throw();
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _lastPresentation = completion.Task;
-        _commands.Add(new Work(surface => { _smooth = smooth; surface.PublishScreen(text); surface.Render(smooth); }, completion));
+        lock (_submissionGate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _failure?.Throw();
+            Interlocked.Increment(ref _screenFramesRequested);
+            if (_pendingScreenPublication?.TryReplace(text, smooth) == true)
+            {
+                Interlocked.Increment(ref _screenFramesSuperseded);
+                return;
+            }
+            var publication = new ScreenPublication(text, smooth);
+            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _commands.Add(new Work(surface =>
+            {
+                var latest = publication.Take();
+                _smooth = latest.Smooth;
+                var started = Environment.TickCount64;
+                surface.PublishScreen(latest.Text);
+                surface.Render(latest.Smooth);
+                Interlocked.Exchange(ref _lastScreenRenderDurationMs, Environment.TickCount64 - started);
+                Interlocked.Exchange(ref _lastScreenRenderTick, Environment.TickCount64);
+                Interlocked.Increment(ref _screenFramesRendered);
+            }, completion));
+            _pendingScreenPublication = publication;
+            _lastPresentation = completion.Task;
+        }
     }
     public void SetSmoothing(bool smooth) => Enqueue(surface => { _smooth = smooth; surface.Render(smooth); });
     public void AttachWindow(IntPtr hwnd, int width, int height) =>
