@@ -11,7 +11,7 @@ class OutlinePanel {
     this.search = document.createElement('input');
     this.search.id = 'outline-search';
     this.search.type = 'search';
-    this.search.addEventListener('input', () => { this.state.query = this.search.value; this.state.scroll = 0; this.render(); });
+    this.search.addEventListener('input', () => { this.state.query = this.search.value; this.state.scroll = 0; this.render({restoreScroll:true}); });
     this.search.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); this.search.value = ''; this.state.query = ''; this.render(); }
       if (e.key === 'ArrowDown' || e.key === 'Enter') {
@@ -26,7 +26,7 @@ class OutlinePanel {
     this.sort.id = 'outline-sort';
     for (const control of [this.filter, this.sort]) control.addEventListener('change', () => {
       this.ide.saveSettings({ outlineFilter: this.filter.value, outlineSort: this.sort.value });
-      this.state.scroll = 0; this.localize(); this.render();
+      this.state.scroll = 0; this.localize(); this.render({restoreScroll:true});
     });
     this.follow = UIControls.createIconButton({id:'outline-follow',label:this.t('follow'),markup:window.ShellIcons.markup('target'),onClick:() => {
       this.ide.saveSettings({ outlineFollow: !this.ide.settings.outlineFollow });
@@ -47,7 +47,7 @@ class OutlinePanel {
     options.append(this.filter, this.sort);
     this.controls.append(this.search, options, groupTools, this.count, this.warnings);
     this.root.before(this.controls);
-    this.root.addEventListener('scroll', () => { if (this.state) this.state.scroll = this.root.scrollTop; });
+    this.root.addEventListener('scroll', () => this.captureScroll());
     this.root.addEventListener('keydown', e => {
       if (['ArrowLeft','ArrowRight'].includes(e.key) && document.activeElement?.classList.contains('outline-group-toggle')) {
         e.preventDefault();
@@ -85,7 +85,15 @@ class OutlinePanel {
     UIControls.setLabel(this.assistantButton,I18N.t('assistant.open'));
   }
 
+  // DOM scrollTop changes immediately, but the scroll event arrives later.
+  // Capture before rendering or changing the document, without overwriting
+  // the saved position while the sidebar has no visible layout.
+  captureScroll() {
+    if (this.state && this.root.clientHeight > 0) this.state.scroll = this.root.scrollTop;
+  }
+
   rebuild() {
+    this.captureScroll();
     const model = this.ide.editor.getModel();
     this.key = this.ide.activeFile || model?.uri.toString() || '';
     if (!this.states.has(this.key)) this.states.set(this.key, { query: '', scroll: 0 });
@@ -104,7 +112,7 @@ class OutlinePanel {
         displayName:[...(item.scope||[]),item.name].join('.'),
         id: kind + ':' + item.name.toUpperCase() + (item.scope?.length?':'+item.scope.join('.').toUpperCase()+':'+(item.signature||'').toUpperCase().replace(/\s+/g,' ').replace(/\s*([(),])\s*/g,'$1'):'') })))
       .sort((a, b) => a.lineNo - b.lineNo);
-    this.render();
+    this.render({restoreScroll:true});
     if (model && this.ide.activeFile && model.getLanguageId() === 'axiom' && !cached)
       this.requestHostStructure(model, this.key, version);
   }
@@ -161,7 +169,8 @@ class OutlinePanel {
     this.saveCollapsed(new Set(collapse ? this.regions.map(r=>r.id) : [])); this.render();
   }
 
-  render() {
+  render({restoreScroll=false} = {}) {
+    if (!restoreScroll) this.captureScroll();
     const scroll = this.state.scroll;
     const focused=this.root.contains(document.activeElement)?document.activeElement:null;
     const focusedRow=focused?.closest('.outline-item'),focusedGroup=focused?.closest('.outline-group');
@@ -268,6 +277,7 @@ class OutlinePanel {
     UIControls.setLabel(this.groupAll,this.t(this.shouldExpandGroups ? 'expandAll' : 'collapseAll'));
     UIControls.setEnabled(this.groupAll,grouped && !query && groupHeaders.length>0);
     this.root.scrollTop = scroll;
+    this.captureScroll();
     this.updateCurrent(false);
     if(focusState){
       const target=focusState.symbol?[...this.root.querySelectorAll('.outline-item')].find(row=>row.dataset.symbol===focusState.symbol):[...this.root.querySelectorAll('.outline-group')].find(group=>group.dataset.region===focusState.region);

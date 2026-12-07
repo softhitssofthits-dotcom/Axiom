@@ -143,54 +143,9 @@ class AxiomIDE {
     API.saveSettings(patch).catch(() => {});
   }
 
-  applyModelPreferences(model) {
-    if (!model) return;
-    const values = {...window.EditorPreferences.defaults(this.monaco), ...window.EditorPreferences.normalize(this.settings.editorPreferences)};
-    if (values.detectIndentation) model.detectIndentation(values.insertSpaces, values.tabSize);
-    else model.updateOptions({tabSize:values.tabSize, insertSpaces:values.insertSpaces});
-    model.updateOptions({trimAutoWhitespace:values.trimAutoWhitespace});
-    // Monaco renders bracket colors from model options, independently of editor options.
-    model.updateOptions({bracketColorizationOptions:{
-      enabled:values['bracketPairColorization.enabled'],
-      independentColorPoolPerBracketType:values['bracketPairColorization.independentColorPoolPerBracketType'],
-    }});
-  }
+  applyModelPreferences(...args) { return window.AxiomEditorInitialization.applyModelPreferences.apply(this, args); }
 
-  async applyEditorPreferences(preferences, theme, language) {
-    const P=window.EditorPreferences;
-    const normalized=P.normalize(preferences);
-    const oldPreferences=this.settings.editorPreferences || {};
-    const patch={editorPreferences:normalized, theme, language};
-    const saved=await API.saveSettings(patch);
-    if(saved?.ok === false) throw new Error('settings-write-failed');
-    const changedLanguage=this.settings.language !== language;
-    Object.assign(this.settings,patch);
-    const defaults=P.defaults(this.monaco);
-    this.editor.updateOptions(P.options(normalized,oldPreferences,defaults));
-    for(const model of this.monaco.editor.getModels()) this.applyModelPreferences(model);
-    // Порог Monarch меняется, но уже рассчитанные токены сам Monaco не сбрасывает.
-    if((oldPreferences.maxTokenizationLineLength??defaults.maxTokenizationLineLength)!==(normalized.maxTokenizationLineLength??defaults.maxTokenizationLineLength)){
-      for(const model of this.monaco.editor.getModels())model.tokenization?.resetTokenization();
-    }
-    // Эти параметры Monaco считывает при создании представления, но не обновляет
-    // соответствующие расчёты при updateOptions. Модель и её история сохраняются.
-    const rebuildKeys=['autoIndent','stickyTabStops','wordWrapBreakBeforeCharacters','wordWrapBreakAfterCharacters','wrapOnEscapedLineFeeds','scrollBeyondLastColumn','scrollPredominantAxis','scrollbar.alwaysConsumeMouseWheel','inertialScroll'];
-    if(rebuildKeys.some(key=>(oldPreferences[key]??defaults[key])!==(normalized[key]??defaults[key]))){
-      const model=this.editor.getModel(),state=this.editor.saveViewState(),wasFormatting=this._autoFormatting;
-      if(model){
-        this._autoFormatting=true;
-        try {this.editor.setModel(null);this.editor.setModel(model);if(state)this.editor.restoreViewState(state);}
-        finally {this._autoFormatting=wasFormatting;}
-      }
-    }
-    this.applyDocumentTheme(theme);
-    this.monaco.editor.setTheme('axiom-'+theme);
-    if(this.term) this.term.options.theme=this.consoleTheme();
-    this.updateThemeMenuChecks();
-    I18N.setLocale(language);this.applyLocale();
-    if(changedLanguage) { if(this._lastDiagnostics)this.applyDiagnostics(this._lastDiagnostics,this._lastDiagnosticsOnlyActive,this._lastDiagnosticsTargetFile);this.scheduleLiveCheck(); }
-    this.log('settings.editor.applied',{count:Object.keys(normalized).length,theme,language});
-  }
+  applyEditorPreferences(...args) { return window.AxiomEditorInitialization.applyEditorPreferences.apply(this, args); }
 
   loadMonaco() {
     return new Promise((resolve, reject) => {
@@ -221,304 +176,29 @@ class AxiomIDE {
 
   setupLanguage() { return window.AxiomMonarchGrammar.setupLanguage.call(this); }
 
-  createEditor() {
-    this.editor = this.monaco.editor.create(document.getElementById('editor'), {
-      value: '',
-      language: 'plaintext',
-      theme: window.AxiomThemes.byId(this.settings.theme).monacoBase,
-      automaticLayout: true,
-      'semanticHighlighting.enabled': true,
-      fontSize: 14,
-      fontFamily: "'Cascadia Code', Consolas, 'Courier New', monospace",
-      minimap: { enabled: false },
-      // Monaco выбирает место по границам окна. Фиксированное позиционирование
-      // выводит подсказки за overflow:hidden редактора, в том числе поверх консоли.
-      fixedOverflowWidgets: true,
-      hover: { above: false },
-      scrollBeyondLastLine: false,
-      renderLineHighlight: 'none',
-      tabSize: 4,
-      insertSpaces: true,
-      acceptSuggestionOnEnter: 'off',
-      ...window.EditorPreferences.options(this.settings.editorPreferences || {}, {}, window.EditorPreferences.defaults(this.monaco)),
-    }, {IWorkspaceEditService: window.EditorWorkspaceEdits.create(this)});
+  createEditor(...args) { return window.AxiomEditorInitialization.createEditor.apply(this, args); }
 
-    this.trace = new window.TraceController(this);
-    this.editor.onDidChangeCursorPosition((e) => {
-      document.getElementById('status-line-col').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;
-      this.outlinePanel?.updateCurrent();
-      this.log('editor.cursor', { line: e.position.lineNumber, col: e.position.column, reason: e.reason });
-      const model=this.editor.getModel(),previous=this._structuralLine;
-      const sameModel=this._structuralModel===model;
-      this._structuralLine=e.position.lineNumber;this._structuralModel=model;
-      if(sameModel&&previous!==e.position.lineNumber&&this.editedLines.has(model,previous))this.editLineTransition(model,previous,e.position);
-    });
-    this.editor.onDidFocusEditorText(() => {
-      this._lastEditorFocus = performance.now();
-      this.log('editor.focus', this.focusState());
-    });
-    this.editor.onDidBlurEditorText(() => {
-      if (this.settings.smartIdentifierEnabled) this.formatWholeDocument('ax-smart-blur', this.activeFile, 'document.normalizeIdentifiers');
-    });
-    this.editor.onDidChangeModelContent((event) => {
-      this.clearUsageAdvice();
-      this.refreshExecutionDiagnostics(this.editor.getModel());
-      // Замена документа целиком (setValue, восстановление, откат) не является правкой строки:
-      // отметки прежнего текста не должны запускать структурное завершение блока.
-      this.editedLines.apply(this.editor.getModel(),event,!this._autoFormatting);
-      if (this.activeFile) this.markDirty(this.activeFile, true);
-      if (this.activeFile && !this.openFiles.isDirty(this.activeFile)) this.editedLines.clear(this.editor.getModel());
-      this.scheduleLiveCheck();
-      this.scheduleOutlineRebuild();
-      this.log('editor.change', { length: this.editor.getValue().length, activeFile: this.activeFile });
-    });
-    // Double-click on an error squiggle opens the same details peek as Alt+F8.
-    this.editor.onMouseDown((e) => {
-      if (!e.target || !e.target.position) return;
-      if ((e.event && e.event.detail ? e.event.detail : 1) < 2) return;
-      const marker = this.findMarkerAt(e.target.position);
-      if (marker) this.showErrorDetailsForMarker(marker);
-    });
-    // Alt+F8 (VS Code "Go to Problem"): show the details peek for the marker under the
-    // caret, or the next one after it.
-    this.editor.addCommand(this.monaco.KeyMod.Alt | this.monaco.KeyCode.F8, () => this.showMarkerPeekAtCaret());
-    // Close Monaco context menu when clicking outside it. A real open menu has item
-    // rows; the empty .context-view shell is permanently in the DOM and must never be
-    // treated as an open menu (and never removed): detaching it kills Monaco's context
-    // view for the whole session.
-    document.addEventListener('mousedown', (e) => {
-      // Меню может жить в shadow root внутри .context-view; ищем и там.
-      const shadowHost = document.querySelector('.context-view .shadow-root-host');
-      const menu = (shadowHost && shadowHost.shadowRoot && shadowHost.shadowRoot.querySelector('.monaco-menu'))
-        || document.querySelector('.monaco-menu');
-      if (menu && menu.children.length > 0 && !menu.contains(e.target)) {
-        menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        setTimeout(() => {
-          if (menu.isConnected && menu.children.length > 0 && !menu.contains(document.activeElement)) menu.remove();
-        }, 50);
-      }
-    }, true);
-    this.rebuildOutline();
-  }
+  injectMenuShadowStyles(...args) { return window.AxiomEditorInitialization.injectMenuShadowStyles.apply(this, args); }
 
-  // Monaco 0.57 монтирует контекстное меню редактора и панель переполнения
-  // строки меню в shadow root (div.shadow-root-host). Документные таблицы
-  // стилей в shadow root не действуют, а собственная таблица Monaco не содержит
-  // правил фона, текста и подсветки пунктов: отдельная сборка передаёт их
-  // инлайн из темы, что в standalone-редакторе не срабатывает. Инъекция
-  // восполняет ровно этот пробел и ссылается на --xs-menu-* напрямую: значения
-  // наследуются через границу shadow DOM от html[data-theme], конкурирующих
-  // правил в shadow-таблице нет, поэтому !important не требуется. Оформление
-  // остаётся в единственном источнике — design-system.css.
-  injectMenuShadowStyles(host) {
-    const root = host && host.shadowRoot;
-    if (!root || root.querySelector('style[data-ax-menu]') || !root.querySelector('.monaco-menu')) return;
-    const style = document.createElement('style');
-    style.setAttribute('data-ax-menu', '');
-    style.textContent = [
-      '.monaco-menu { background-color: var(--xs-menu-bg); color: var(--xs-menu-text); }',
-      '.monaco-menu .monaco-action-bar.vertical .action-item.focused:not(.disabled),',
-      '.monaco-menu .monaco-action-bar.vertical .action-item:hover:not(.disabled) { background-color: var(--xs-menu-hover-bg); }',
-      '.monaco-menu .monaco-action-bar.vertical .keybinding { color: var(--xs-menu-muted); }',
-      '.monaco-menu .monaco-action-bar.vertical .action-item.focused:not(.disabled) .action-label,',
-      '.monaco-menu .monaco-action-bar.vertical .action-item.focused:not(.disabled) .keybinding,',
-      '.monaco-menu .monaco-action-bar.vertical .action-item:hover:not(.disabled) .action-label,',
-      '.monaco-menu .monaco-action-bar.vertical .action-item:hover:not(.disabled) .keybinding { color: var(--xs-menu-hover-text); }',
-    ].join('\n');
-    root.appendChild(style);
-  }
+  setupMenuShadowStyles(...args) { return window.AxiomEditorInitialization.setupMenuShadowStyles.apply(this, args); }
 
-  setupMenuShadowStyles() {
-    // Наблюдатель по body с subtree: оболочка .context-view и панель
-    // переполнения монтируются в разных местах, а обратные вызовы батчатся.
-    const observer = new MutationObserver(() => {
-      for (const host of document.querySelectorAll('.shadow-root-host')) {
-        this.injectMenuShadowStyles(host);
-      }
-    });
-    observer.observe(document.body, { childList: true, subtree: true });
-  }
-
-  setupEditorContextMenu() {
-    const menu = document.getElementById('ax-context-menu');
-    if (!menu) return;
-    const items = [
-      { id: 'change-all', translation: 'menu.editor.changeAll', key: 'Ctrl+F2', icon: 'codicon-edit' },
-      { separator: true },
-      { id: 'cut', translation: 'menu.edit.cut', icon: 'codicon-screen-cut' },
-      { id: 'copy', translation: 'menu.edit.copy', icon: 'codicon-copy' },
-      { id: 'paste', translation: 'menu.edit.paste', icon: 'codicon-files' },
-      { separator: true },
-      { id: 'trace-breakpoint', translation: 'trace.breakpoint', key: 'F9', icon: 'codicon-debug-breakpoint', trace: 'breakpoint' },
-      { id: 'trace-clear', translation: 'trace.clear', key: 'Ctrl+Shift+F9', icon: 'codicon-clear-all', trace: 'clear' },
-      { separator: true },
-      { id: 'assistant-incoming', translation: 'assistant.incoming', icon: 'codicon-references' },
-      { id: 'assistant-outgoing', translation: 'assistant.outgoing', icon: 'codicon-call-outgoing' },
-      { id: 'assistant-preview', translation: 'assistant.preview', icon: 'codicon-preview' },
-      { id: 'assistant-createRegion', translation: 'assistant.createRegion', icon: 'codicon-group-by-ref-type' },
-      { separator: true },
-      { id: 'command-palette', translation: 'menu.editor.commandPalette', key: 'F1', icon: 'codicon-symbol-misc' },
-    ];
-    let contextLine, contextItem, contextVersion;
-    const popup = UIControls.createContextMenu(menu, {translate: I18N.t,
-      onClose: () => this.editor?.focus(), onAction: id => run(id)});
-    const run = (id) => {
-      // The menu button temporarily owns focus. Restore Monaco first.
-      this.editor?.focus();
-      if (id === 'trace-breakpoint') { if (this.trace.allowed('breakpoint')) this.trace.toggle(contextLine); }
-      else if (id === 'trace-clear') this.trace.command('clear');
-      else if (id === 'change-all') this.editor?.trigger('ax-context', 'editor.action.changeAll');
-      else if (id === 'command-palette') this.editor?.trigger('ax-context', 'editor.action.quickCommand');
-      else if (id.startsWith('assistant-')) {
-        if(this.editor.getModel().getVersionId()!==contextVersion)return;
-        const action=id.slice('assistant-'.length);
-        if(action==='createRegion')this.assistant.regionDialog(contextItem);
-        else this.assistant.show(action,contextItem);
-      }
-      else this.handleAction(id);
-    };
-    document.addEventListener('contextmenu', (event) => {
-      if (!document.getElementById('editor').contains(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      contextLine = this.editor.getTargetAtClientPoint(event.clientX, event.clientY)?.position?.lineNumber;
-      contextVersion = this.editor.getModel().getVersionId();
-      contextItem = this.outlinePanel?.items.findLast(item=>contextLine>=item.lineNo&&contextLine<=item.endLineNo)||null;
-      popup.show(items.map(item => ({...item,
-        enabled: item.id==='assistant-createRegion' ? !this.editor.getRawOptions().readOnly : item.id==='assistant-preview' ? !!contextItem : !item.trace || (this.trace.allowed(item.trace) && (item.trace !== 'breakpoint' || !!contextLine))
-      })), event.clientX, event.clientY);
-    }, true);
-  }
+  setupEditorContextMenu(...args) { return window.AxiomEditorInitialization.setupEditorContextMenu.apply(this, args); }
 
   // ================= UI binding =================
 
-  setupMenubar() {
-    let openMenu = null;
-    const closeSubmenus = () => document.querySelectorAll('.menu-item-submenu.open').forEach(item => {
-      item.classList.remove('open');
-      UIControls.setExpanded(item.querySelector('.submenu-trigger'), false);
-    });
-    const closeAll = () => {
-      closeSubmenus();
-      document.querySelectorAll('.menu-item.open').forEach(item => item.classList.remove('open'));
-      openMenu = null;
-      document.querySelectorAll('.menu-item > .menu-label').forEach(label=>UIControls.setExpanded(label,false));
-    };
-    const openMenuFor = item => { closeAll(); item.classList.add('open'); openMenu = item; UIControls.setExpanded(item.querySelector('.menu-label'),true); };
-    const rows=item=>[...item.querySelectorAll('.menu-dropdown-item')].filter(el=>el.offsetWidth&&el.getAttribute('aria-disabled')!=='true');
-    document.getElementById('menu-settings').addEventListener('click', () => {
-      closeAll(); this.handleAction('editor-settings');
-    });
-    document.querySelectorAll('.menu-item').forEach(item => {
-      const label = item.querySelector('.menu-label'); if (!label) return;
-      label.tabIndex=0;label.setAttribute('role','button');label.setAttribute('aria-haspopup','menu');UIControls.setExpanded(label,false);
-      label.addEventListener('keydown',e=>{if(['Enter',' ','ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();openMenuFor(item);const items=rows(item);(e.key==='ArrowUp'?items.at(-1):items[0])?.focus();}});
-      label.addEventListener('mousedown', e => { e.preventDefault(); item === openMenu ? closeAll() : openMenuFor(item); });
-      label.addEventListener('mouseenter', () => { if (openMenu && openMenu !== item) openMenuFor(item); });
-    });
-    document.querySelectorAll('.menu-item-submenu').forEach(item => {
-      const trigger = item.querySelector('.submenu-trigger'); const dropdown = item.querySelector('.submenu-dropdown');
-      trigger.tabIndex = 0; trigger.setAttribute('aria-haspopup', 'menu'); UIControls.setExpanded(trigger, false);
-      const open = () => {
-        closeSubmenus(); item.classList.add('open'); UIControls.setExpanded(trigger, true);
-        const anchor = trigger.getBoundingClientRect(); const size = dropdown.getBoundingClientRect();
-        dropdown.style.position = 'fixed';
-        const right = anchor.right; const left = right + size.width <= innerWidth - 8 ? right : anchor.left - size.width;
-        dropdown.style.left = Math.max(8, Math.min(left, innerWidth - size.width - 8)) + 'px';
-        dropdown.style.top = Math.max(8, Math.min(anchor.top, innerHeight - size.height - 8)) + 'px';
-      };
-      trigger.addEventListener('mouseenter', open);
-      trigger.addEventListener('click', e => { e.stopPropagation(); open(); });
-      trigger.addEventListener('keydown', e => { if (['Enter', ' ', 'ArrowRight'].includes(e.key)) { e.preventDefault(); open(); rows(dropdown)[0]?.focus(); } });
-    });
-    document.querySelectorAll('.menu-dropdown-item').forEach(item => {item.tabIndex=-1;if(!item.hasAttribute('role'))item.setAttribute('role','menuitem');item.addEventListener('click', () => {
-      if(item.getAttribute('aria-disabled')==='true')return;
-      const action = item.dataset.action; if (!action) return;
-      closeAll(); this.handleAction(action);
-    });});
-    document.addEventListener('keydown',e=>{
-      if(e.defaultPrevented||!openMenu||!openMenu.contains(document.activeElement))return;
-      const active=document.activeElement,submenu=active.closest('.submenu-dropdown');
-      if(e.key==='Escape'){e.preventDefault();const label=openMenu.querySelector('.menu-label');closeAll();label.focus();return;}
-      if(e.key==='ArrowLeft'&&submenu){e.preventDefault();const parent=submenu.parentElement;parent.classList.remove('open');UIControls.setExpanded(parent.querySelector('.submenu-trigger'),false);parent.querySelector('.submenu-trigger').focus();return;}
-      if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){
-        e.preventDefault();const items=rows(submenu||openMenu),index=items.indexOf(active);
-        const next=e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;
-        items[next]?.focus();return;
-      }
-      if((e.key==='Enter'||e.key===' ')&&active.matches('.menu-dropdown-item')){e.preventDefault();active.click();if(!openMenu)this.focusEditor();}
-    });
-    document.addEventListener('mousedown', e => { if (openMenu && !openMenu.contains(e.target)) closeAll(); });
-    document.addEventListener('click', e => { if (openMenu?.contains(e.target) && e.target.closest('.recent-item')) closeAll(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
-    window.addEventListener('resize', closeAll);
-  }
+  setupMenubar(...args) { return window.AxiomShellChrome.setupMenubar.apply(this, args); }
 
-  setupToolbar() {
-    document.getElementById('tb-new').onclick = () => this.handleAction('new');
-    document.getElementById('tb-open').onclick = () => this.handleAction('open');
-    document.getElementById('tb-save').onclick = () => this.handleAction('save');
-    document.getElementById('tb-run').onclick = () => this.handleAction('run');
-    document.getElementById('tb-stop').onclick = () => this.handleAction('stop');
-    document.getElementById('tb-check').onclick = () => this.handleAction('check');
-    document.getElementById('tb-format').onclick = () => this.handleAction('format');
-    document.getElementById('tb-find').onclick = () => this.handleAction('find');
-    document.getElementById('tb-toggle-output').onclick = () => this.handleAction('toggle-output');
-    const refreshHistory = () => queueMicrotask(() => this.updateHistoryButtons());
-    this.editor.onDidChangeModel(refreshHistory);
-    this.editor.onDidChangeModelContent(refreshHistory);
-    this.editor.onDidChangeConfiguration(refreshHistory);
-    this.updateHistoryButtons();
-  }
+  setupToolbar(...args) { return window.AxiomShellChrome.setupToolbar.apply(this, args); }
 
-  updateHistoryButtons() {
-    const model = this.editor.getModel();
-    const editable = model && !this.editor.getOption(this.monaco.editor.EditorOption.readOnly);
-    UIControls.setEnabled(document.getElementById('tb-undo'), editable && model.canUndo());
-    UIControls.setEnabled(document.getElementById('tb-redo'), editable && model.canRedo());
-  }
+  updateHistoryButtons(...args) { return window.AxiomShellChrome.updateHistoryButtons.apply(this, args); }
 
-  setupPanelTabs() {
-    document.querySelectorAll('.panel-tab').forEach((tab) => {
-      tab.addEventListener('click', (e) => {
-          const name = tab.dataset.tab;
-        if (name) this.switchPanel(name);
-      });
-    });
-  }
+  setupPanelTabs(...args) { return window.AxiomShellChrome.setupPanelTabs.apply(this, args); }
 
-  // Both panels use the same pointer, cancellation and size constraints.
-  setupPanelResizer() {
-    const {PanelSplitter} = window.PanelSplitters;
-    this.bottomSplitter = new PanelSplitter({handle: document.getElementById('panel-resizer'), panel: document.getElementById('bottom-panel'), container: document.getElementById('main-content'), axis: 'y', minimum: 64, reserve: 140, defaultSize: 200, savedSize: this.settings.consoleHeight, onCommit: size => this.saveSettings({consoleHeight: size})});
-    this.sidebarSplitter = new PanelSplitter({handle: document.getElementById('sidebar-resizer'), panel: document.getElementById('shell-sidebar'), container: document.getElementById('workspace'), axis: 'x', minimum: 180, reserve: 160, maximum: 480, defaultSize: 300, savedSize: this.settings.sidebarWidth, onCommit: size => this.saveSettings({sidebarWidth: size})});
-    document.getElementById('sidebar-close').onclick = () => this.setSidebarVisible(false);
-    document.getElementById('tb-toggle-sidebar').onclick = () => this.setSidebarVisible(this.settings.sidebarVisible === false);
-    this.setSidebarVisible(this.settings.sidebarVisible !== false);
-    this.setBottomPanelVisible(this.settings.bottomPanelVisible !== false);
-  }
+  setupPanelResizer(...args) { return window.AxiomShellChrome.setupPanelResizer.apply(this, args); }
 
-  setSidebarVisible(visible) {
-    if (!visible && document.getElementById('shell-sidebar').contains(document.activeElement)) this.focusEditor();
-    this.sidebarSplitter?.cancel();
-    this.projectSplitter?.cancel();
-    document.getElementById('shell-sidebar').hidden = !visible;
-    document.getElementById('sidebar-resizer').hidden = !visible;
-    this.saveSettings({sidebarVisible: visible});
-    UIControls.setMenuChecked(document.querySelector('[data-check="sidebarVisible"]'), visible);
-    UIControls.setPressed(document.getElementById('tb-toggle-sidebar'), visible);
-    UIControls.setPressed(document.getElementById('tb-toggle-project'), visible && this.settings.projectExplorer !== false);
-    this.sidebarSplitter?.layout();
-    this.studio?.render();
-    requestAnimationFrame(()=>this.editor?.layout());
-  }
+  setSidebarVisible(...args) { return window.AxiomShellChrome.setSidebarVisible.apply(this, args); }
 
-  setToolbarVisible(visible) {
-    document.getElementById('toolbar').hidden = !visible;
-    this.saveSettings({toolbarVisible: visible});
-    UIControls.setMenuChecked(document.querySelector('[data-check="toolbarVisible"]'), visible);
-    requestAnimationFrame(() => { this.editor?.layout(); this.fitAddon?.fit(); });
-  }
+  setToolbarVisible(...args) { return window.AxiomShellChrome.setToolbarVisible.apply(this, args); }
 
   static shortcutKey(event) { return window.AxiomShortcuts.shortcutKey(event); }
   static shellShortcut(event, key) { return window.AxiomShortcuts.shellShortcut(event, key); }
@@ -595,691 +275,98 @@ class AxiomIDE {
 
   // ================= files / tabs =================
 
-  newFile() {
-    const model = this.monaco.editor.createModel('', 'axiom');
-    let p;
-    do { this.untitled++; p = `untitled${this.untitled}.axm`; } while (this.openFiles.has(p));
-    this.openFiles.set(p, { model, viewState: null });
-    this.createTab(p);
-    this.switchToFile(p);
-  }
+  newFile(...args) { return window.AxiomDocumentCommands.newFile.apply(this, args); }
 
-  async openDialog() {
-    const p = await API.openFileDialog();
-    if (p) this.openFile(p);
-  }
+  openDialog(...args) { return window.AxiomDocumentCommands.openDialog.apply(this, args); }
 
-  async openProjectDialog() {
-    try {
-      const dir = await API.openProjectDialog(undefined, true);
-      if (dir) return await this.openProject(dir);
-    } catch(error) { this.showIdeProblem('project.failed',error.message||String(error)); }
-    return false;
-  }
+  openProjectDialog(...args) { return window.AxiomProjectExplorer.openProjectDialog.apply(this, args); }
 
-  async openProjectFileDialog() {
-    try {
-      const file = await API.openProjectFileDialog();
-      if (file) return await this.openProject(file);
-    } catch(error) { this.showIdeProblem('project.failed',error.message||String(error)); }
-    return false;
-  }
+  openProjectFileDialog(...args) { return window.AxiomProjectExplorer.openProjectFileDialog.apply(this, args); }
 
-  // Сеанс проекта открывает документы и хранит выбранную точку входа.
-  async openProject(dir) {
-    if(this.running){this.setStatus(I18N.t('project.stopFirst'));return false;}
-    try { return await this.projectSession.open(dir); }
-    catch(error){this.showIdeProblem('project.failed',error.message||String(error));return false;}
-  }
+  openProject(...args) { return window.AxiomProjectExplorer.openProject.apply(this, args); }
 
-  projectFolderContains(file) {
-    const key=value=>String(value||'').replace(/\\/g,'/').replace(/\/$/,'').toLowerCase();
-    return !!this.projectDir&&key(file).startsWith(key(this.projectDir)+'/');
-  }
+  projectFolderContains(...args) { return window.AxiomProjectExplorer.projectFolderContains.apply(this, args); }
 
-  async addExistingProjectFile() {
-    if(!this.projectDir)return;
-    const folder=this.projectDir;
-    const selected=await API.openFileDialog();if(!selected||this.projectDir!==folder)return;
-    try {
-      if(/^\d+\.axm$/i.test(selected.split(/[/\\]/).pop()))throw new Error(I18N.t('project.numericSourceName'));
-      let target=selected;
-      if(!this.projectFolderContains(selected)){
-        target=folder+'/'+selected.split(/[/\\]/).pop();
-        const document=this.openFiles.get(selected);
-        const text=document?document.model.getValue():await API.readFileContent(selected);
-        if(this.projectDir!==folder)return;
-        const response=await API.createProjectFile(folder,target,text);
-        if(!response.ok)throw new Error(response.message);
-      }
-      if(this.projectDir!==folder)return;
-      await this.refreshProjectFiles();
-      if(!this.projectSession.isSource(target))throw new Error(I18N.t('project.fileExcluded'));
-      await this.openFile(target);
-    }catch(error){this.showIdeProblem('project.addFailed',error.message);}
-  }
+  addExistingProjectFile(...args) { return window.AxiomProjectExplorer.addExistingProjectFile.apply(this, args); }
 
-  async newProjectFile() {
-    if (!this.projectDir) {
-      alert('Сначала откройте папку проекта.');
-      return;
-    }
-    const projectRoot = this.projectDir;
-    const defaultPath = this.projectDir + '\\program.axm';
-    const selectedPath = await API.saveFileDialog(defaultPath);
-    if (!selectedPath) return;
-    if (this.projectDir !== projectRoot) return;
-    if (this.openFiles.has(selectedPath)) { alert(I18N.t('dialog.alreadyOpen', selectedPath)); return; }
-    const result = await API.createProjectFile(projectRoot, selectedPath, '');
-    if (!result.ok) { alert(result.message); return; }
-    await this.refreshProjectFiles();
-    await this.openFile(selectedPath);
-  }
+  newProjectFile(...args) { return window.AxiomProjectExplorer.newProjectFile.apply(this, args); }
 
-  async restoreProject() {
-    const dir = this.settings.lastProjectFile || this.settings.lastProjectDir;
-    if (typeof dir !== 'string' || !dir) return false;
-    try {
-      // Старый сеанс папки не должен заново выбирать axproj из её содержимого.
-      const opened = await this.projectSession.open(dir,{restore:true,folder:!this.settings.lastProjectFile});
-      this.log('project.restore', {path:dir,opened,entry:this.projectSession.entry});
-      return opened;
-    }
-    catch(error){
-      const detail = error.message || String(error);
-      this.log('project.restore.failed',{path:dir,message:detail},'error');
-      this.showIdeProblem('project.failed',detail);
-      alert(I18N.t('project.failed')+' '+dir+'\n'+detail);
-      return false;
-    }
-  }
+  restoreProject(...args) { return window.AxiomProjectExplorer.restoreProject.apply(this, args); }
 
-  renderProjectFiles(files) {
-    this.projectSession?.refresh(files);
-    const title = document.getElementById('project-title');
-    const list = document.getElementById('project-files');
-    title.removeAttribute('data-i18n');
-    title.textContent = this.projectDir.split(/[/\\]/).pop() || this.projectDir;
-    if(this.projectSession?.descriptor)title.textContent=this.projectSession.descriptor.name;
-    title.classList.remove('project-open');
-    this.setProjectFilesExpanded(!this.projectFilesCollapsed);
-    list.innerHTML = '';
-    if(this.projectSession?.descriptor){window.ProjectView.render(this,list);return;}
-    for (const file of files) {
-      const button = document.createElement('button');
-      button.className = 'project-file' + (file === this.activeFile ? ' active' : '');
-      button.dataset.path = file;
-      button.textContent = file.slice(this.projectDir.length + 1).replace(/\\/g, '/');
-      button.title = file;
-      button.onclick = () => this.openFile(file);
-      list.appendChild(button);
-    }
-    this.projectSession?.render();
-  }
+  renderProjectFiles(...args) { return window.AxiomProjectExplorer.renderProjectFiles.apply(this, args); }
 
-  renderProjectEntry(files,entry,loading=false) {
-    const container=document.getElementById('project-entry-controls');
-    const select=document.getElementById('project-entry');
-    if(!container||!select)return;
-    container.classList.remove('hidden');
-    const toggle=document.getElementById('project-files-toggle');
-    if(toggle){toggle.hidden=!this.projectDir;UIControls.setLabel(toggle,I18N.t('project.files'));}
-    select.replaceChildren();
-    if(!this.projectDir){
-      const current=document.createElement('option');current.value=this.activeFile||'';current.textContent=I18N.t('studio.currentFile');select.append(current);
-      UIControls.prepareSelect(select);UIControls.setEnabled(select,false);this.studio?.updateExecution();return;
-    }
-    const empty=document.createElement('option');empty.value='';empty.textContent=I18N.t(files.length?'project.chooseEntry':'project.empty');select.appendChild(empty);
-    for(const file of files){
-      const option=document.createElement('option');option.value=file;
-      option.textContent=this.projectSession.relative(file);select.appendChild(option);
-    }
-    const external=!this.projectSession.descriptor&&this.activeFile&&!this.projectSession.contains(this.activeFile)?this.activeFile:null;
-    if(external){const option=document.createElement('option');option.value=external;option.textContent=I18N.t('studio.currentFile')+': '+external.split(/[\\/]/).pop();select.append(option);}
-    UIControls.prepareSelect(select);
-    select.value=external||entry||'';UIControls.setEnabled(select,!loading&&files.length>0);
-    document.querySelectorAll('#project-files .project-file').forEach(button=>{
-      button.classList.toggle('project-entry-file',!!entry&&button.dataset.path.toLowerCase()===entry.toLowerCase());
-    });
-    this.studio?.updateExecution();
-  }
+  renderProjectEntry(...args) { return window.AxiomProjectExplorer.renderProjectEntry.apply(this, args); }
 
-  promptProjectEntry() {
-    if(this.projectSession?.descriptor)return window.ProjectView.properties(this);
-    this.setProjectFilesExpanded(true);
-    this.setStatus(I18N.t(this.projectSession?.loading?'project.loading':this.projectSession?.files.length?'project.chooseEntry':'project.empty'));
-    document.getElementById('project-entry')?.focus();
-  }
+  promptProjectEntry(...args) { return window.AxiomProjectExplorer.promptProjectEntry.apply(this, args); }
 
-  setupProjectExplorer() {
-    document.getElementById('project-files-toggle').onclick = () => this.setProjectFilesExpanded(!!this.projectFilesCollapsed);
-    document.getElementById('project-entry').addEventListener('change',async event=>{
-      const value=event.target.value,external=this.activeFile&&!this.projectSession.contains(this.activeFile);
-      try { if(await this.projectSession.select(value)&&value&&external)this.switchToFile(value); }
-      catch(error) { this.showIdeProblem('project.failed',error.message); this.projectSession.render(); }
-    });
-    document.getElementById('project-title').onclick = () => {
-      if (!this.projectDir) this.openProjectFileDialog();
-      else this.setProjectFilesExpanded(!!this.projectFilesCollapsed);
-    };
-    const close=document.getElementById('project-explorer-close');
-    close.dataset.i18nTitle='project.close';UIControls.setLabel(close,I18N.t('project.close'));
-    close.onclick = async () => {if(this.projectDir)await this.closeProject();if(!this.projectDir)this.setProjectExplorerVisible(false);};
-    const add=document.getElementById('project-new-file');
-    add.dataset.i18nTitle='project.addExisting';UIControls.setLabel(add,I18N.t('project.addExisting'));
-    add.onclick = () => this.addExistingProjectFile();
-    this.projectFiles.setup();
-  }
+  setupProjectExplorer(...args) { return window.AxiomProjectExplorer.setupProjectExplorer.apply(this, args); }
 
-  setProjectFilesExpanded(expanded) {
-    this.projectFilesCollapsed=!expanded;
-    const toggle=document.getElementById('project-files-toggle');
-    if(!toggle)return;
-    toggle.hidden=!this.projectDir;
-    UIControls.setExpanded(toggle,expanded);
-    UIControls.setLabel(toggle,I18N.t('project.files'));
-    toggle.innerHTML=window.ShellIcons.markup(expanded?'chevron-down':'chevron-right');
-    document.getElementById('project-files').hidden=!expanded;
-    document.getElementById('project-entry-controls').classList.remove('hidden');
-    document.getElementById('project-explorer').classList.toggle('project-collapsed',!!this.projectDir&&!expanded);
-    this.updateProjectSplitterVisibility();
-  }
+  setProjectFilesExpanded(...args) { return window.AxiomProjectExplorer.setProjectFilesExpanded.apply(this, args); }
 
-  updateProjectSplitterVisibility() {
-    const project=document.getElementById('project-explorer');
-    const separator=document.getElementById('project-resizer');
-    if(!project||!separator)return;
-    this.projectSplitter?.cancel();
-    separator.hidden=!!this.studio||project.classList.contains('hidden')||project.classList.contains('project-collapsed');
-    if(!separator.hidden)this.projectSplitter?.layout();
-  }
+  updateProjectSplitterVisibility(...args) { return window.AxiomProjectExplorer.updateProjectSplitterVisibility.apply(this, args); }
 
-  isProjectFile(p) {
-    if(this.projectSession?.descriptor)return this.projectSession.contains(p);
-    if (!this.projectDir || typeof p !== 'string') return false;
-    const root = this.projectDir.replace(/[\\/]+$/, '').toLowerCase();
-    const file = p.toLowerCase();
-    return file.startsWith(root + '\\') || file.startsWith(root + '/');
-  }
+  isProjectFile(...args) { return window.AxiomProjectExplorer.isProjectFile.apply(this, args); }
 
-  async closeProject() {
-    if (!this.projectDir) { this.projectSession?.reset(); return; }
-    // Take the membership snapshot before clearing projectDir: after closure the remaining
-    // documents are no longer classified as project files. Confirm every dirty project
-    // document first, so cancelling one confirmation leaves the project and all its tabs intact.
-    const closingProjectDir = this.projectDir;
-    const projectFiles = [...this.openFiles.keys()].filter((file) => this.isProjectFile(file));
-    const approved = new Map();
-    for (const file of projectFiles) {
-      const entry = this.openFiles.get(file);
-      if (!await this.prepareClose(file)) return;
-      if (entry) approved.set(entry, entry.model.getValue());
-    }
-    if (this.projectDir !== closingProjectDir || [...approved].some(([entry, text]) => this.openFiles.get(entry.path) !== entry || entry.model.getValue() !== text)) return;
-    this.projectDir = null;
-    this.projectSession?.reset();
-    this.projectFiles.reset();
-    this.saveSettings({ lastProjectDir: null, lastProjectFile:null });
-    const title = document.getElementById('project-title');
-    title.setAttribute('data-i18n', 'project.open');
-    title.textContent = I18N.t('project.open');
-    title.classList.add('project-open');
-    document.getElementById('project-files').innerHTML = '';
-    // A project owns its open documents. Closing it releases their editor models and tabs,
-    // while files opened from elsewhere deliberately remain available as independent files.
-    for (const entry of approved.keys()) await this.closeFile(entry.path, true);
-    // Without a project the distinction does not exist: the section hides itself.
-  }
+  closeProject(...args) { return window.AxiomProjectExplorer.closeProject.apply(this, args); }
 
-  toggleProjectExplorer() {
-    if(this.studio){this.studio.toggleProject();return;}
-    const visible = this.settings.sidebarVisible !== false && !document.getElementById('project-explorer').classList.contains('hidden');
-    if (!visible) this.setSidebarVisible(true);
-    this.setProjectExplorerVisible(!visible);
-  }
+  toggleProjectExplorer(...args) { return window.AxiomProjectExplorer.toggleProjectExplorer.apply(this, args); }
 
-  setProjectExplorerVisible(visible) {
-    if(this.studio){if(visible)this.studio.select('project');else if(this.studio.tab==='project')this.setSidebarVisible(false);return;}
-    document.getElementById('project-explorer').classList.toggle('hidden', !visible);
-    this.updateProjectSplitterVisibility();
-    this.saveSettings({ projectExplorer: visible });
-    UIControls.setPressed(document.getElementById('tb-toggle-project'), visible && this.settings.sidebarVisible !== false);
-    const check = document.querySelector('.menu-check[data-check="projectExplorer"]');
-    UIControls.setMenuChecked(check, visible);
-    setTimeout(() => this.editor?.layout(), 0);
-  }
+  setProjectExplorerVisible(...args) { return window.AxiomProjectExplorer.setProjectExplorerVisible.apply(this, args); }
 
-  setStatusBarVisible(visible) {
-    document.getElementById('status-bar').style.display = visible ? '' : 'none';
-    this.saveSettings({ statusBarVisible: visible });
-    const check = document.querySelector('.menu-check[data-check="statusBarVisible"]');
-    UIControls.setMenuChecked(check, visible);
-    setTimeout(() => this.editor?.layout(), 0);
-  }
+  setStatusBarVisible(...args) { return window.AxiomShellChrome.setStatusBarVisible.apply(this, args); }
 
-  async openFile(p, isCurrent = () => true, {activate=true} = {}) {
-    if(/\.axproj$/i.test(p))return this.openProject(p);
-    if (!isCurrent()) return;
-    if (this.openFiles.has(p)) {
-      if(activate)this.switchToFile(this.openFiles.get(p).path);
-      // Re-opening an already-open file still bumps recency.
-      if (!p.startsWith('untitled')) {
-        API.addRecentFile(p).then((recent) => { this.settings.recentFiles = recent; this.renderRecentFiles(); }).catch(() => {});
-      }
-      return;
-    }
-    let content, readonly;
-    try { content = await API.readFileContent(p); readonly = await API.fileReadonly(p); }
-    catch { if (isCurrent()) alert(I18N.t('dialog.openFailed', p)); return; }
-    if (!isCurrent()) return;
-    // Пока читался файл, другая команда могла открыть его и получить правки.
-    // Сохраняем уже созданную модель, не заменяя её повторным чтением с диска.
-    if(this.openFiles.has(p)) {
-      if(activate)this.switchToFile(this.openFiles.get(p).path);
-      return;
-    }
-    // После Save As старая модель сохраняет свой URI; исходный файл можно открыть отдельно.
-    let uri=this.monaco.Uri.file(p);
-    while(this.monaco.editor.getModel(uri))uri=uri.with({query:'axiomDocument='+String(this._modelSerial=(this._modelSerial||0)+1)});
-    const model = this.monaco.editor.createModel(content.replace(/^\uFEFF/, ''), /\.axm$/i.test(p) ? 'axiom' : 'plaintext', uri);
-    this.openFiles.set(p, { model, viewState: null, readonly });
-    this.createTab(p);
-    if(activate)this.switchToFile(p);
-    // A freshly opened document is diagnosed right away (same debounced live check as
-    // typing) — its squiggles must not wait for the first keystroke.
-    this.scheduleLiveCheck();
-    if (this.settings.smartIdentifierEnabled) await this.formatWholeDocument('ax-smart-open', p, 'document.normalizeIdentifiers');
-    API.watchFile(p).catch(() => {});
-    if (!p.startsWith('untitled')) {
-      API.addRecentFile(p).then((recent) => { this.settings.recentFiles = recent; this.renderRecentFiles(); }).catch(() => {});
-    }
-  }
+  openFile(...args) { return window.AxiomDocumentCommands.openFile.apply(this, args); }
 
   createTab(p) { return window.AxiomTabs.createTab.call(this, p); }
   setupDocumentTabs() { return window.AxiomTabs.setupDocumentTabs.call(this); }
   switchToFile(p) { return window.AxiomTabs.switchToFile.call(this, p); }
   async closeFile(p, approved = false) { return window.AxiomTabs.closeFile.call(this, p, approved); }
 
-  async refreshProjectFiles() {
-    if (!this.projectDir) return;
-    if(this.projectSession?.descriptor)return this.projectSession.reload();
-    const root=this.projectDir,request=this.projectSession?.sequence;
-    const files = await API.listProjectFiles(root);
-    if(this.projectDir!==root||this.projectSession?.sequence!==request)return;
-    this.renderProjectFiles(files);
-  }
+  refreshProjectFiles(...args) { return window.AxiomProjectExplorer.refreshProjectFiles.apply(this, args); }
 
-  updateTabIndicators(p, tab = null) {
-    const entry = this.openFiles.get(p);
-    if (!entry) return;
-    if (!tab) tab = [...document.querySelectorAll(".editor-tab")].find(item => item.dataset.path === p);
-    if (!tab) return;
-    const changed = this.openFiles.hasTextChanges(p);
-    const missing = !!entry.missing;
-    tab.querySelector(".dirty-indicator").style.display = changed ? "inline" : "none";
-    const warning = tab.querySelector(".missing-indicator");
-    warning.style.display = missing ? "inline" : "none";
-    warning.title = missing ? I18N.t("tab.fileUnavailable") : "";
-    warning.setAttribute?.("aria-label", warning.title);
-    tab.title = missing ? p + "\n" + warning.title : p;
-  }
+  updateTabIndicators(...args) { return window.AxiomDocumentCommands.updateTabIndicators.apply(this, args); }
 
-  refreshDirtyIndicators() {
-    const open = new Set();
-    for (const [p, entry] of this.openFiles) {
-      open.add(p);
-      const changed = p.startsWith('untitled') ? entry.model.getValue().length > 0 : this.openFiles.isDirty(p);
-      if (changed) this.dirty.add(p); else this.dirty.delete(p);
-      this.updateTabIndicators(p);
-    }
-    for (const p of [...this.dirty]) if (!open.has(p)) this.dirty.delete(p);
-  }
+  refreshDirtyIndicators(...args) { return window.AxiomDocumentCommands.refreshDirtyIndicators.apply(this, args); }
 
-  markDirty(p, d) {
-    if (!d) this.openFiles.markSaved(p);
-    else d = p.startsWith('untitled') ? this.openFiles.get(p)?.model.getValue().length > 0 : this.openFiles.isDirty(p);
-    if (d) this.dirty.add(p); else this.dirty.delete(p);
-    this.updateTabIndicators(p);
-    this.persistRecovery();
-  }
+  markDirty(...args) { return window.AxiomDocumentCommands.markDirty.apply(this, args); }
 
-  async save(path = this.activeFile, saveAs = false, defaultPath = null) {
-    const entry = this.openFiles.get(path);
-    if (!entry) return false;
-    path = entry.path;
-    if (entry.readonly) { alert("Документ доступен только для чтения."); return false; }
-    try {
-      const result = await this.documentSaver.save(path, saveAs, defaultPath, (target,original)=>{
-        if(target!==original&&this.projectFolderContains(target)&&/^\d+\.axm$/i.test(target.split(/[/\\]/).pop()))throw new Error(I18N.t('project.numericSourceName'));
-      });
-      if (!result) return false;
-      if (result.path !== result.oldPath) await this.renameActive(result.path, result.oldPath);
-      else if(this.projectFolderContains(result.path)){
-        try{await this.refreshProjectFiles();}catch(error){this.showIdeProblem('project.failed',error.message);}
-      }
-      this.markDirty(result.path, this.openFiles.isDirty(result.path));
-      this.setStatus(I18N.t('status.saved'));
-      return !this.openFiles.isDirty(result.path);
-    } catch (error) {
-      this.setStatus(I18N.t('status.saveFailed'));
-      alert(error.message);
-      return false;
-    }
-  }
+  save(...args) { return window.AxiomDocumentCommands.save.apply(this, args); }
 
-  async saveAll() {
-    let allSaved = true;
-    for (const entry of [...this.openFiles.values()]) {
-      if (entry.path.startsWith('untitled') || this.openFiles.isDirty(entry.path)) {
-        if (!await this.save(entry.path)) allSaved = false;
-      }
-    }
-    return allSaved;
-  }
+  saveAll(...args) { return window.AxiomDocumentCommands.saveAll.apply(this, args); }
 
-  async prepareClose(path, discarded = null) {
-    const entry = this.openFiles.get(path);
-    if (!entry) return true;
-    if (path.startsWith('untitled') && entry.model.getValue().length === 0) return true;
-    if (!path.startsWith('untitled') && !this.openFiles.isDirty(path)) {
-      let unavailable = false;
-      try { await API.readFileContent(path); }
-      catch { unavailable = true; }
-      if (this.openFiles.get(path) !== entry || entry.path !== path) return false;
-      if (unavailable) { entry.missing = true; this.markDirty(path, true); }
-      if (!this.openFiles.isDirty(path)) return true;
-    }
-    const text = entry.model.getValue();
-    const choice = await API.confirmDocumentClose(path.split(/[/\\]/).pop());
-    if (this.openFiles.get(path) !== entry || entry.model.getValue() !== text) return false;
-    if (choice === 'discard') { discarded?.add(entry); return true; }
-    if (choice !== 'save') return false;
-    return await this.save(path);
-  }
+  prepareClose(...args) { return window.AxiomDocumentCommands.prepareClose.apply(this, args); }
 
-  async prepareWindowClose() {
-    if (this._closingWindow) return;
-    this._closingWindow = true;
-    try {
-      const approved = new Map();
-      const discarded = new Set();
-      for (const entry of [...this.openFiles.values()]) {
-        if (!await this.prepareClose(entry.path, discarded)) return;
-        approved.set(entry, entry.model.getValue());
-      }
-      if (this.openFiles.size !== approved.size || [...this.openFiles.values()].some(e => !approved.has(e) || approved.get(e) !== e.model.getValue())) return;
-      this._discardedOnExit = discarded;
-      this.saveOpenTabs(true);
-      if (this._recoveryFailed) { this._discardedOnExit = null; return; }
-      API.approveWindowClose();
-    } finally { this._closingWindow = false; }
-  }
+  prepareWindowClose(...args) { return window.AxiomSessionRecovery.prepareWindowClose.apply(this, args); }
 
-  saveFailed(p) {
-    // A failed disk write must be visible, keep the tab dirty and never rename it to
-    // the unwritable path.
-    this.setStatus(I18N.t('status.saveFailed'));
-    alert(I18N.t('dialog.saveFailed', p));
-    this.focusEditor();
-  }
+  saveFailed(...args) { return window.AxiomDocumentCommands.saveFailed.apply(this, args); }
 
   async saveAs() { return this.save(this.activeFile, true); }
 
-  async renameActive(newPath, old = this.activeFile) {
-    const f = this.openFiles.get(old) || this.openFiles.get(newPath);
-    if (!f) return;
-    if (this.openFiles.has(old)) this.openFiles.rename(old, newPath);
-    let projectError=null;
-    try{await this.projectSession?.renamed(old,newPath);}catch(error){projectError=error;}
-    if (this._runFile === old) this._runFile = newPath;
-    this.dirty.delete(old);
-    this.dirty.delete(newPath);
-    if (this.activeFile === old) this.activeFile = newPath;
-    API.unwatchFile(old).catch(() => {});
-    API.watchFile(newPath).catch(() => {});
-    const tab = [...document.querySelectorAll('.editor-tab')].find((t) => t.dataset.path === old);
-    if (tab) {
-      tab.dataset.path = newPath;
-      tab.querySelector('.tab-name').textContent = newPath.split(/[/\\]/).pop();
-    }
-    // Rebind stale Problems rows to the new path so closeFile(newPath) prunes them too.
-    document.querySelectorAll('#diagnostics-content .diagnostic-item').forEach((it) => {
-      if (it.dataset.file === old) it.dataset.file = newPath;
-    });
-    // The file was just written to disk, so the renamed tab must not keep the dirty
-    // marker visible.
-    this.markDirty(newPath, this.openFiles.isDirty(newPath));
-    document.getElementById('status-file-path').textContent = this.activeFile || '';
-    document.querySelectorAll('.editor-tab').forEach((t) => t.classList.toggle('active', t.dataset.path === this.activeFile));
-    this.updateSaveButton();
-    this.rebuildOutline();
-    this.assistant?.invalidate();
-    this.assistant?.updateHistory();
-    API.addRecentFile(newPath).then((recent) => { this.settings.recentFiles = recent; this.renderRecentFiles(); }).catch(() => {});
-    if (this.projectDir && (this.projectFolderContains(old) || this.projectFolderContains(newPath))){
-      try{await this.refreshProjectFiles();}catch(error){projectError ||= error;}
-    }
-    if(projectError)this.showIdeProblem('project.failed',I18N.t('project.savedEntryFailed',projectError.message));
-  }
+  renameActive(...args) { return window.AxiomDocumentCommands.renameActive.apply(this, args); }
 
-  updateSaveButton() {
-    const normal = document.getElementById('tb-save-normal');
-    const saveAs = document.getElementById('tb-save-as');
-    if (!normal || !saveAs) return;
-    const untitled = this.activeFile?.startsWith('untitled');
-    normal.style.display = untitled ? 'none' : 'block';
-    saveAs.style.display = untitled ? 'block' : 'none';
-  }
+  updateSaveButton(...args) { return window.AxiomDocumentCommands.updateSaveButton.apply(this, args); }
 
   // ================= autoformat triggers =================
 
-  async formatWholeDocument(owner, path = this.activeFile, method = 'document.format', saveCleanDocument = false) {
-    const entry = this.openFiles.get(path);
-    // Сохраняем только документы, которые были чистыми до постановки в очередь.
-    const saveSnapshot = saveCleanDocument && entry && !entry.readonly && !entry.closing &&
-      !path.startsWith('untitled') && !this.openFiles.isDirty(path)
-      ? { entry, savedText: entry.savedText } : null;
-    const previous = this._formatDocumentPending;
-    let release;
-    const pending = new Promise(resolve => { release = resolve; });
-    this._formatDocumentPending = pending;
-    try {
-      if (previous) await previous;
-      return await this.performWholeDocumentFormat(owner, path, method, saveSnapshot);
-    } finally {
-      release();
-      if (this._formatDocumentPending === pending) this._formatDocumentPending = null;
-    }
-  }
+  formatWholeDocument(...args) { return window.AxiomEditorFormatting.formatWholeDocument.apply(this, args); }
 
-  async performWholeDocumentFormat(owner, path, method, saveSnapshot = null) {
-    if (this.running && path === this._runFile) return false;
-    const document = this.openFiles.get(path);
-    const model = document?.model;
-    if (!model) return;
-    if (document.readonly || model.getLanguageId() !== "axiom") return true;
-    if (this._formatBusy) {
-      this.log('format.document.skipped-busy', { owner, busy: this._formatBusy });
-      return;
-    }
-    const sel = this.editor.getModel() === model ? this.editor.getSelection() : null;
-    const text = model.getValue();
-    const saveFormatted = saveSnapshot?.entry === document && document.path === path &&
-      !document.closing && !document.missing && document.savedText === saveSnapshot.savedText &&
-      text === saveSnapshot.savedText;
-    const formattingStyle = this.settings.formattingStyle || 'Classic';
-    const smartIdentifierEnabled = !!this.settings.smartIdentifierEnabled;
-    const epoch = this._formatEpoch.next();
-    const request = epoch.id;
-    clearTimeout(this._liveCheckTimer);
-    this._liveCheckTimer = null;
-    this._formatBusy++;
-    this.log('format.document.start', { owner, length: text.length, request });
-    try {
-      let r;
-      try { r = await this.documentServices.request(path, method, { formattingStyle, smartIdentifierEnabled }); }
-      catch (error) {
-        if (!this._formatEpoch.isCurrent(epoch) || this.openFiles.get(path) !== document || model.isDisposed?.() || model.getValue() !== text ||
-            formattingStyle !== (this.settings.formattingStyle || 'Classic') ||
-            smartIdentifierEnabled !== !!this.settings.smartIdentifierEnabled ||
-            (this.running && this.openFiles.get(this._runFile)?.model === model)) return;
-        throw error;
-      }
-      if (!r || typeof r.sourceText !== 'string') { this.log('format.document.failed', { owner, request, reason: r?.reason }); return; }
-      const m = this.openFiles.get(path)?.model;
-      if (this.running && path === this._runFile) return;
-      if (formattingStyle !== (this.settings.formattingStyle || 'Classic')) return;
-      if (smartIdentifierEnabled !== !!this.settings.smartIdentifierEnabled) return;
-      if (!this._formatEpoch.isCurrent(epoch) || !m || m !== model) { this.log('format.document.stale', { owner, request }); return; }
-      if (m.getValue() !== text) { this.log('format.document.stale-edit', { owner, request }); return; } // the buffer changed while the request was in flight — stale, skip
-      const edits = this.lineDiffEdits(m, r.sourceText);
-      if (!edits.length) { this.log('format.document.noop', { owner, request }); return true; }
-      model.pushStackElement();
-      this._autoFormatting = true;
-      try {
-        model.pushEditOperations([], edits, () => null);
-      } finally {
-        this._autoFormatting = false;
-      }
-      model.pushStackElement(); // the whole autoformat is a single undo step
-      if (sel && this.editor.getModel() === model) this.editor.setSelection(sel);
-      this.log('format.document.applied', { owner, request, edits: edits.length });
-      if (saveFormatted && this.openFiles.get(path) === document && document.path === path &&
-          !document.closing && document.savedText === saveSnapshot.savedText &&
-          model.getValue().replace(/\r\n?/g, '\n') === r.sourceText.replace(/\r\n?/g, '\n')) {
-        // save() записывает снимок; новые правки во время записи остаются несохранёнными.
-        if (!await this.save(path)) return false;
-      }
-      return true;
-    } catch (e) {
-      this.log('format.document.exception', { owner, request, filePath: path, message: e?.message || String(e) }, 'error');
-      if (this.activeFile === path) this.showIdeProblem('status.fmtFailed', e?.message || String(e));
-      return false;
-    } finally {
-      this._formatBusy = Math.max(0, this._formatBusy - 1);
-      if (!this._formatBusy) { this.scheduleLiveCheck(); this.scheduleOutlineRebuild(); }
-    }
-  }
+  performWholeDocumentFormat(...args) { return window.AxiomEditorFormatting.performWholeDocumentFormat.apply(this, args); }
 
-  // Per-line diff against the formatter result. The formatter is line-preserving (one source
-  // line = one output line), so only same-line replacements plus trailing-newline normalization
-  // are expected; anything unexpected falls back to one full-range replace.
-  lineDiffEdits(model, formatted) {
-    const monaco = this.monaco;
-    const cur = model.getValue().replace(/\r\n/g, '\n').split('\n');
-    const want = formatted.replace(/\r\n/g, '\n').split('\n');
-    const fullReplace = [{ range: model.getFullModelRange(), text: formatted, forceMoveMarkers: true }];
-    const lineEdit = (i, text) => ({ range: new monaco.Range(i + 1, 1, i + 1, cur[i].length + 1), text, forceMoveMarkers: true });
-    if (cur.length !== want.length) {
-      if (want.length === cur.length + 1 && want[want.length - 1] === '') {
-        const edits = [];
-        for (let i = 0; i < cur.length; i++) if (cur[i] !== want[i]) edits.push(lineEdit(i, want[i]));
-        edits.push({ range: new monaco.Range(cur.length, cur[cur.length - 1].length + 1, cur.length, cur[cur.length - 1].length + 1), text: '\n', forceMoveMarkers: true });
-        return edits;
-      }
-      if (want.length === cur.length - 1 && cur[cur.length - 1] === '') {
-        const edits = [];
-        for (let i = 0; i < want.length; i++) if (cur[i] !== want[i]) edits.push(lineEdit(i, want[i]));
-        edits.push({ range: new monaco.Range(cur.length - 1, cur[cur.length - 2].length + 1, cur.length, cur[cur.length - 1].length + 1), text: '', forceMoveMarkers: true });
-        return edits;
-      }
-      return fullReplace;
-    }
-    const edits = [];
-    for (let i = 0; i < cur.length; i++) if (cur[i] !== want[i]) edits.push(lineEdit(i, want[i]));
-    return edits;
-  }
+  lineDiffEdits(...args) { return window.AxiomEditorFormatting.lineDiffEdits.apply(this, args); }
 
-  async setFormattingStyle(style) {
-    if (!['Classic', 'Modern'].includes(style)) return;
-    this.saveSettings({ formattingStyle: style });
-    this.updateFormatMenuChecks();
-    const previous = this._styleSwitchPending;
-    let release;
-    const pending = new Promise(resolve => { release = resolve; });
-    this._styleSwitchPending = pending;
-    try {
-      if (previous) await previous;
-      for (const path of [...this.openFiles.keys()]) await this.formatWholeDocument('ax-style-switch', path, 'document.format', true);
-    } finally {
-      release();
-      if (this._styleSwitchPending === pending) this._styleSwitchPending = null;
-    }
-  }
+  setFormattingStyle(...args) { return window.AxiomEditorFormatting.setFormattingStyle.apply(this, args); }
 
-  updateFormatMenuChecks() {
-    UIControls.setMenuChecked(document.querySelector('.menu-check[data-check="smartIdentifier"]'), this.settings.smartIdentifierEnabled);
-    for (const [key, style] of [['formatClassic', 'Classic'], ['formatModern', 'Modern']]) {
-      UIControls.setMenuChecked(document.querySelector('.menu-check[data-check="' + key + '"]'), (this.settings.formattingStyle || 'Classic') === style);
-    }
-  }
+  updateFormatMenuChecks(...args) { return window.AxiomEditorFormatting.updateFormatMenuChecks.apply(this, args); }
 
   // ================= live diagnostics + outline =================
 
-  // The buffer is checked without saving (`axiom check --stdin --json`, debounced).
-  // Its file path accompanies the buffer so the main process can run the CLI from the
-  // active file's directory.
-  scheduleLiveCheck() {
-    const epoch = this._liveCheckEpoch.next();
-    if (this._restoringSession) return;
-    clearTimeout(this._liveCheckTimer);
-    const seq = epoch.id;
-    this._liveCheckTimer = setTimeout(() => this.runLiveCheck(epoch).catch((e) => this.log('check.live.exception', { message: e?.message || String(e) }, 'error')), 600);
-    this.log('check.live.scheduled', { seq });
-  }
+  scheduleLiveCheck(...args) { return window.AxiomEditorBackground.scheduleLiveCheck.apply(this, args); }
 
-  async runLiveCheck(epoch = this._liveCheckEpoch.current) {
-    const seq = epoch.id;
-    if (this._restoringSession || this.projectSession.loading) return;
-    const model = this.editor.getModel();
-    if (!model || model.getLanguageId() !== 'axiom' || !this._liveCheckEpoch.isCurrent(epoch)) return;
-    if (this._formatBusy) { this.log('check.live.skipped-format', { seq, busy: this._formatBusy }); return; }
-    const text = model.getValue();
-    const filePath = this.activeFile; // keep diagnostics tied to their file
-    this.log('check.live.start', { seq, length: text.length, filePath });
-    let r;
-    try { r = await this.documentServices.request(filePath, 'document.analyse'); }
-    catch (error) {
-      if (!this._liveCheckEpoch.isCurrent(epoch) || this.editor.getModel() !== model || model.isDisposed?.() || model.getValue() !== text) return;
-      throw error;
-    }
-    if (!r || !Array.isArray(r.diagnostics)) { this.log('check.live.failed', { seq, reason: r?.reason }); return; }
-    const m = this.editor.getModel();
-    if (!this._liveCheckEpoch.isCurrent(epoch) || this._formatBusy || !m || m !== model) { this.log('check.live.stale', { seq }); return; }
-    if (m.getValue() !== text) { this.log('check.live.stale-edit', { seq }); return; } // stale
-    r.diagnostics.forEach((d) => { d.file = d.sourceFilePath || filePath; d.col = d.column; });
-    // Ошибки исполнения относятся к тому же неизменённому снимку: фоновая
-    // проверка, поставленная в очередь до запуска, не должна их стирать.
-    // Действующая ошибка сохраняется независимо от файла происхождения: снимок
-    // проверяется по документу самой диагностики, а не по активному файлу.
-    const runtime = (this._lastDiagnostics || []).filter((d) =>
-      d.executionSnapshot && this.diagnosticMatchesSnapshot(d));
-    const diagnostics = runtime.length ? [...r.diagnostics, ...runtime] : r.diagnostics;
-    this.applyDiagnostics(diagnostics, true);
-    this.log('check.live.applied', { seq, diagnostics: diagnostics.length, runtime: runtime.length });
-  }
+  runLiveCheck(...args) { return window.AxiomEditorBackground.runLiveCheck.apply(this, args); }
 
-  // Outline panel — the current file's top-level declarations (SUB / FUNCTION / TYPE)
-  // using DesktopHost syntax structure, with an immediate local preview. Clicking an item jumps to
-  // its line. The panel is rebuilt on content change (debounced) and when switching tabs.
-  rebuildOutline() {
-    if (this._formatBusy && this.editor.getModel()) { this.log('outline.skipped-format', { busy: this._formatBusy }); return; }
-    if (!this.outlinePanel) this.outlinePanel = new window.OutlinePanel(this);
-    this.studio?.compactOutline();
-    this.outlinePanel.rebuild();
-  }
+  rebuildOutline(...args) { return window.AxiomEditorBackground.rebuildOutline.apply(this, args); }
 
-  scheduleOutlineRebuild() {
-    clearTimeout(this._outlineTimer);
-    const epoch = this._outlineEpoch.next();
-    const seq = epoch.id;
-    this._outlineTimer = setTimeout(() => {
-      if (!this._outlineEpoch.isCurrent(epoch)) return;
-      this.log('outline.rebuild.start', { seq });
-      this.rebuildOutline();
-      this.log('outline.rebuild.end', { seq });
-    }, 200);
-  }
+  scheduleOutlineRebuild(...args) { return window.AxiomEditorBackground.scheduleOutlineRebuild.apply(this, args); }
 
   // ================= run / check / format / stop =================
 
@@ -1288,37 +375,7 @@ class AxiomIDE {
     return this.projectSession?.target() ?? (this.projectDir ? null : this.activeFile);
   }
 
-  async check(explicit = false) {
-    if(this.projectSession?.descriptor)return window.ProjectView.check(this,explicit);
-    const target = this.activeFile;
-    if (!target) return;
-    const startedAt = performance.now();
-    try {
-      const r = await this.documentServices.request(target, 'document.compile');
-      if (!r || target !== this.activeFile) return;
-      r.diagnostics.forEach(d => { d.file = d.sourceFilePath || target; d.col = d.column; });
-      if (r.status === 'BackendFailure' && !r.diagnostics.length) throw new Error('Компилятор не подготовил байт-код.');
-      this.applyDiagnostics(r.diagnostics, true);
-      if (explicit) {
-        const elapsed = Math.round(performance.now() - startedAt);
-        const failed = (r.diagnostics || []).some((d) => String(d.severity || '').toLowerCase() === 'error');
-        I18N.setText(document.getElementById('status-execution-time'), 'status.compileTimeElapsed', elapsed);
-        if (failed) this.setStatus(I18N.t('status.error'));
-      }
-    } catch (e) {
-      if (target !== this.activeFile) return;
-      this.showIdeProblem('status.checkFailed', e && e.message ? e.message : String(e));
-      const elapsed = Math.round(performance.now() - startedAt);
-      if (explicit) {
-        I18N.setText(document.getElementById('status-execution-time'), 'status.compileTimeElapsed', elapsed);
-        this.setStatus(I18N.t('status.error'));
-      }
-    }
-    // An explicit check always surfaces the Problems panel — both to show errors and to
-    // visibly confirm "Проблем нет" on success.
-    if (explicit) this.switchPanel('diagnostics');
-    if (explicit) this.focusEditor();
-  }
+  check(...args) { return window.AxiomEditorBackground.check.apply(this, args); }
 
   async run(launchKind = 'run', stopFirst = true, currentFile = false) {
     if (this.running) return;
@@ -1358,280 +415,27 @@ class AxiomIDE {
 
   // ================= integrated console =================
 
-  // The xterm palette is described once in themes.js; surface colours (background,
-  // text, cursor, selection) still come from the shared CSS variables.
-  consoleTheme() {
-    return window.AxiomThemes.consoleTheme(this.settings.theme);
-  }
+  consoleTheme(...args) { return window.AxiomConsoleView.consoleTheme.apply(this, args); }
 
-  // Lazy xterm.js setup: the Terminal exists only after the first console run (or tab
-  // switch), so startup stays cheap.
-  ensureConsole() {
-    if (this.term) return true;
-    if (!window.Terminal || !window.FitAddon) {
-      this.showIdeProblem('console.unavailable');
-      this.setStatus(I18N.t('status.error'));
-      return false;
-    }
-    this.term = new window.Terminal({
-      convertEol: false, // ConPTY supplies real CR/LF — converting would double-break
-      cursorBlink: true,
-      fontSize: 13,
-      fontFamily: 'Consolas, "Cascadia Mono", "Courier New", monospace',
-      theme: this.consoleTheme(),
-    });
-    this.fitAddon = new window.FitAddon.FitAddon();
-    this.term.loadAddon(this.fitAddon);
-    this.term.open(document.getElementById('terminal'));
-    this.log('terminal.created');
-    let consoleSelection = '';
-    const consoleMenu = UIControls.createContextMenu(document.getElementById('ax-console-context-menu'), {
-      translate: I18N.t, onClose: () => this.term.focus(), onAction: async action => {
-        if (action === 'copy' && consoleSelection) await API.writeClipboardText(consoleSelection);
-        if (action === 'clear') {
-          if (this.execution) this.execution.clearConsole();
-          else this.term.reset();
-        }
-      },
-    });
-    document.getElementById('terminal').addEventListener('contextmenu', event => {
-      event.preventDefault();
-      event.stopPropagation();
-      consoleSelection = this.term.getSelection();
-      consoleMenu.show([
-        {id: 'copy', translation: 'menu.edit.copy', icon: 'codicon-copy', enabled: !!consoleSelection},
-        {separator: true}, {id: 'clear', translation: 'console.clear', icon: 'codicon-clear-all'},
-      ], event.clientX, event.clientY);
-    });
-    this.fitConsole();
-    this.term.onData((d) => this.consoleInput(d)); // keystrokes go through the type-ahead hold
-    // INKEY, KEYPRESS, KEYDOWN и SLEEP должны видеть клавиши консоли и отпускание модификаторов.
-    const heldProgramKeys = new Map();
-    const sendProgramKey = data => {
-      const session = this.execution?.sessionId;
-      if (!session) return;
-      this._programKeyWrites = (this._programKeyWrites || Promise.resolve())
-        .then(() => API.programKey(session, data)).catch(() => {});
-    };
-    this.term.textarea.addEventListener('keydown', event => {
-      if (!this.running) return;
-      const data = programKey(event);
-      if (!data) return;
-      heldProgramKeys.set(event.code, data.key);
-      sendProgramKey({ action: 'down', ...data });
-    }, true);
-    window.addEventListener('keyup', event => {
-      const key = heldProgramKeys.get(event.code);
-      heldProgramKeys.delete(event.code);
-      if (key && ![...heldProgramKeys.values()].includes(key)) sendProgramKey({ action: 'up', key });
-    }, true);
-    window.addEventListener('blur', () => { heldProgramKeys.clear(); sendProgramKey({ action: 'clear' }); });
-    // Paste guard: any DOM paste into the terminal (Ctrl+V, context menu, Shift+Insert)
-    // goes through the sanitizer — control characters in raw clipboard data once
-    // terminated the program through ConPTY.
-    this.term.textarea.addEventListener('paste', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
-      this.queueConsoleWrite(() => this.writeConsolePaste(text));
-    }, true);
-    if (this._consoleResizeObs) this._consoleResizeObs.disconnect();
-    this._consoleResizeObs = new ResizeObserver(() => this.fitConsole());
-    this._consoleResizeObs.observe(document.getElementById('terminal'));
-    return true;
-  }
+  ensureConsole(...args) { return window.AxiomConsoleView.ensureConsole.apply(this, args); }
 
-  // Console input path with silent type-ahead. While the program is starting (the dotnet
-  // spawn takes a second or two) ConPTY echoes typed keys onto the empty screen, so the
-  // first prompt appeared a few rows below the tabs and looked like a broken layout.
-  // Input typed before the first program output is held here (no echo) and flushed when
-  // that output arrives, or after 2s for programs that print nothing before reading.
-  consoleInput(d) {
-    if (this.execution) { this.queueConsoleWrite(() => this.execution.input(d)); return; }
-    this.log('terminal.input', { length: String(d ?? '').length, control: /[\u0000-\u001f\u007f]/.test(String(d ?? '')) });
-    if (this._consoleHold) {
-      if (d === '\u0003') { this.queueConsoleWrite(() => API.ptyWrite(d)); return; }
-      this._consoleHold.chunks.push(d);
-      if (this._consoleHold.chunks.length === 1) {
-        this._consoleHold.timer = setTimeout(() => this.flushConsoleHold(), 2000);
-      }
-      return;
-    }
-    this.queueConsoleWrite(() => API.ptyWrite(d));
-  }
+  consoleInput(...args) { return window.AxiomConsoleView.consoleInput.apply(this, args); }
 
-  flushConsoleHold() {
-    const hold = this._consoleHold;
-    if (!hold) return;
-    this._consoleHold = null;
-    clearTimeout(hold.timer);
-    for (const chunk of hold.chunks) this.queueConsoleWrite(() => API.ptyWrite(chunk));
-  }
+  flushConsoleHold(...args) { return window.AxiomConsoleView.flushConsoleHold.apply(this, args); }
 
-  // All console input writes go through one promise chain. A paste resolves its clipboard
-  // read asynchronously; without the chain an Enter pressed right after Ctrl+V would
-  // overtake the pasted text and reach the program as an empty line first.
-  queueConsoleWrite(write) {
-    this._consoleWriteChain = (this._consoleWriteChain || Promise.resolve()).then(write).catch(() => {});
-  }
+  queueConsoleWrite(...args) { return window.AxiomConsoleView.queueConsoleWrite.apply(this, args); }
 
-  // Only sanitized plain text ever reaches the pty: control characters and escape
-  // sequences are stripped, newlines become Enter; an image-only clipboard pastes
-  // nothing and says so.
-  writeConsolePaste(text) {
-    if (!this.term) return;
-    const clean = String(text ?? '')
-      .replace(/\r\n?/g, '\r')
-      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-      .slice(0, 100000);
-    if (clean) { return this.execution.input(clean); }
-    this.setStatus(I18N.t('console.pasteNoText'));
-  }
+  writeConsolePaste(...args) { return window.AxiomConsoleView.writeConsolePaste.apply(this, args); }
 
-  fitConsole() {
-    if (!this.term || !this.fitAddon) return;
-    const panel = document.getElementById('console-content');
-    if (!panel || panel.offsetParent === null) return; // hidden tab — nothing to fit yet
-    try {
-      this.fitAddon.fit();
-      API.ptyResize(this.term.cols, this.term.rows);
-      this.log('terminal.resize', { cols: this.term.cols, rows: this.term.rows });
-    } catch {}
-  }
+  fitConsole(...args) { return window.AxiomConsoleView.fitConsole.apply(this, args); }
 
-  async runInConsole() {
-    this.running = true;
-    this._stopRequested = false;
-    this.clearDiagnostics();
-    this.showPanel();
-    this.switchPanel('console');
-    this.setStatus(I18N.t('status.running'));
-    if (!this.ensureConsole()) {
-      this.running = false;
-      return;
-    }
-    this.term.reset();
-    this._consoleHold = { chunks: [], timer: null }; // silent type-ahead until first output
-    const t0 = performance.now();
-    const r = await API.runConsole(this._runFile || this.activeFile);
-    if (!r || !r.ok) {
-      const why = r && r.reason === 'axiom-not-found'
-        ? I18N.t('console.axiomNotFound')
-        : I18N.t('console.failed') + (r && r.detail ? ` (${r.detail})` : r && r.reason ? ` (${r.reason})` : '');
-      this.term.write('\x1b[31m' + why + '\x1b[0m\r\n');
-      this.setStatus(I18N.t('status.error'));
-      this.running = false;
-      return;
-    }
-    this.fitConsole();
-    this.term.focus();
-    // The exit event (wired once in setupConsoleEvents) finalizes status/time/running.
-    this._consoleT0 = t0;
-  }
+  runInConsole(...args) { return window.AxiomConsoleView.runInConsole.apply(this, args); }
 
-  // Wired once: pty data streams into the terminal; the exit event finalizes the run
-  // (status, execution time) and releases the Run button.
-  setupConsoleEvents() {
-    API.onPtyData((d) => {
-      if (!this.term || !this.running) return;
-      this.flushConsoleHold(); // typed-ahead input flushes on the first program output
-      this.term.write(d);
-    });
-    API.onPtyExit(({ exitCode, diagnostics }) => {
-      if (!this.running) return;
-      this.running = false;
-      this._consoleHold = null; // the program is gone — held type-ahead is meaningless now
-      const hasDiagnostics = Array.isArray(diagnostics) && diagnostics.length > 0;
-      if (this.term && !hasDiagnostics) {
-        this.term.write(`\r\n\x1b[2m[${exitCode === 0 ? I18N.t('status.finished') : I18N.t('status.exited') + ' ' + exitCode}]\x1b[0m\r\n`);
-      }
-      if (this._stopRequested) {
-        this.setStatus(I18N.t('status.stopped'));
-        this._stopRequested = false;
-      } else if (exitCode === 0) {
-        this.setStatus(I18N.t('status.finished'));
-      } else {
-        this.setStatus(`${I18N.t('status.exited')} ${exitCode}`);
-      }
-      if (hasDiagnostics) {
-        // Diagnostics never enter xterm. Preserve program output preceding a runtime
-        // diagnostic; compile failures naturally leave the console empty.
-        this.applyDiagnostics(diagnostics, true);
-        this.switchPanel('diagnostics');
-      }
-      if (this._consoleT0) {
-        I18N.setText(document.getElementById('status-execution-time'), 'status.totalTimeElapsed', Math.round(performance.now() - this._consoleT0));
-        this._consoleT0 = null;
-      }
-      this.focusEditor();
-    });
-  }
+  setupConsoleEvents(...args) { return window.AxiomConsoleView.setupConsoleEvents.apply(this, args); }
 
-  async formatDocument() {
-    if (!this.activeFile) return;
-    if (await this.formatWholeDocument('ax-format-command')) this.setStatus(I18N.t('status.formatted'));
-    this.focusEditor();
-  }
+  formatDocument(...args) { return window.AxiomEditorFormatting.formatDocument.apply(this, args); }
 
-  async editLineTransition(model, previousLineNumber, position) {
-    if(this.editor.getContribution('snippetController2')?.isInSnippet())return;
-    if (this.running && this.openFiles.get(this._runFile)?.model === model) return;
-    if (this._autoFormatting || this._formatBusy || !this.activeFile || model !== this.editor.getModel()) return;
-    const document = this.openFiles.get(this.activeFile);
-    if (!document || document.readonly || model.getLanguageId() !== 'axiom') return;
-    const caretOffset = model.getOffsetAt(position);
-    const smartIdentifierEnabled = !!this.settings.smartIdentifierEnabled;
-    const indentMode=this.settings.editorPreferences?.autoIndent || window.EditorPreferences.defaults(this.monaco).autoIndent;
-    const nativeIndent=/^[ \t]*/.exec(model.getLineContent(position.lineNumber))[0];
-    const path = this.activeFile, text = model.getValue();
-    const formattingStyle = this.settings.formattingStyle || 'Classic';
-    const token = {};
-    this._structuralRequests ||= new WeakMap();
-    this._structuralRequests.set(model, token);
-    const current = () => this._structuralRequests.get(model) === token && this.activeFile === path &&
-      this.openFiles.get(path) === document && !model.isDisposed?.() && this.editor.getModel() === model &&
-      model.getValue() === text && smartIdentifierEnabled === !!this.settings.smartIdentifierEnabled &&
-      formattingStyle === (this.settings.formattingStyle || 'Classic') &&
-      indentMode === (this.settings.editorPreferences?.autoIndent || window.EditorPreferences.defaults(this.monaco).autoIndent) &&
-      !this.editor.getContribution('snippetController2')?.isInSnippet() &&
-      !(this.running && this.openFiles.get(this._runFile)?.model === model) &&
-      model.getOffsetAt(this.editor.getPosition()) === caretOffset;
-    let applying = false;
-    try {
-      const result = await this.documentServices.request(this.activeFile, 'document.editTransition', {
-        previousLineNumber, currentLineNumber: position.lineNumber, caretOffset,
-        formattingStyle, smartIdentifierEnabled });
-      if (!result || !current()) return;
-      this.editedLines.consume(model,previousLineNumber);
-      if (!result.edits.length) return;
-      const edits = result.edits.map(e => {
-        if (!Number.isInteger(e.start) || !Number.isInteger(e.length) || e.start < 0 || e.length < 0 ||
-            e.start + e.length > model.getValueLength()) throw new Error('Некорректный диапазон правки.');
-        const start=model.getPositionAt(e.start),end=model.getPositionAt(e.start+e.length);
-        return {range:new this.monaco.Range(start.lineNumber,start.column,end.lineNumber,end.column),text:e.newText};
-      });
-      applying = true;
-      this.editor.pushUndoStop();this._autoFormatting=true;
-      try {
-        this.editor.executeEdits('axiom-block-edit',edits);
-        let caret=model.getPositionAt(result.newCaretOffset);
-        // Простые режимы сохраняют отступ, который уже выбрал Monaco.
-        // Структурный алгоритм Axiom задаёт отступы только в расширенных режимах.
-        if(['none','keep','brackets'].includes(indentMode)){
-          const actualIndent=/^[ \t]*/.exec(model.getLineContent(caret.lineNumber))[0];
-          if(actualIndent!==nativeIndent){
-            this.editor.executeEdits('axiom-native-indent',[{range:new this.monaco.Range(caret.lineNumber,1,caret.lineNumber,actualIndent.length+1),text:nativeIndent}]);
-            caret={lineNumber:caret.lineNumber,column:Math.max(1,caret.column-actualIndent.length+nativeIndent.length)};
-          }
-        }
-        this.editor.setPosition(caret);
-      }
-      finally {this._autoFormatting=false;}
-      this.editor.pushUndoStop();
-    } catch(e) {
-      if (applying || current()) this.showIdeProblem('status.fmtFailed', e?.message || String(e));
-    }
-  }
+  editLineTransition(...args) { return window.AxiomEditorFormatting.editLineTransition.apply(this, args); }
 
   // ================= external file changes (watcher) =================
 
@@ -1639,398 +443,65 @@ class AxiomIDE {
 
   // ================= diagnostics =================
 
-  findModelForFile(file) {
-    if (!file) return this.activeFile ? this.openFiles.get(this.activeFile)?.model : null;
-    const name = file.split(/[/\\]/).pop();
-    for (const [p, { model }] of this.openFiles) {
-      if (p === file || p.endsWith(file) || file.endsWith(p)) return model;
-    }
-    for (const [p, { model }] of this.openFiles) {
-      if (p.split(/[/\\]/).pop() === name) return model;
-    }
-    return null;
-  }
+  findModelForFile(...args) { return window.AxiomDiagnosticsPanel.findModelForFile.apply(this, args); }
 
-  clearDiagnostics() {
-    this.log('diagnostics.clear');
-    document.getElementById('diagnostics-content').innerHTML = '';
-    this._lastDiagnostics = [];
-    this.updateDiagnosticFilters();
-  }
+  clearDiagnostics(...args) { return window.AxiomDiagnosticsPanel.clearDiagnostics.apply(this, args); }
 
-  diagnosticCategory(d) {
-    return d.severity === 'error' ? 'error' : d.code === 'MB2047' ? 'advice' : 'warning';
-  }
+  diagnosticCategory(...args) { return window.AxiomDiagnosticsPanel.diagnosticCategory.apply(this, args); }
 
-  updateDiagnosticFilters() {
-    const diags = this._lastDiagnostics || [];
-    for (const button of document.querySelectorAll('[data-diagnostic-filter]')) {
-      const category = button.dataset.diagnosticFilter;
-      const count = category === 'all' ? diags.length : diags.filter(d => this.diagnosticCategory(d) === category).length;
-      button.textContent = I18N.t('problems.' + category) + ' (' + count + ')';
-      UIControls.setPressed(button, category === this._diagnosticFilter);
-    }
-    const content = document.getElementById('diagnostics-content');
-    content.querySelector('#diagnostic-empty')?.remove();
-    const items = [...content.querySelectorAll('.diagnostic-item')];
-    for (const item of items) item.hidden = this._diagnosticFilter !== 'all' && item.dataset.category !== this._diagnosticFilter;
-    if (!items.some(item => !item.hidden)) {
-      const empty = document.createElement('div'); empty.id = 'diagnostic-empty'; empty.className = 'recent-empty';
-      empty.textContent = I18N.t(diags.length ? 'problems.filteredEmpty' : 'problems.empty');
-      content.appendChild(empty);
-    }
-  }
+  updateDiagnosticFilters(...args) { return window.AxiomDiagnosticsPanel.updateDiagnosticFilters.apply(this, args); }
 
-  clearUsageAdvice() {
-    const model = this.editor.getModel();
-    if (!model || !this._lastDiagnostics?.some(d => d.code === 'MB2047' && d.file === this.activeFile)) return;
-    const markers = this.monaco.editor.getModelMarkers({ owner: 'axiom', resource: model.uri });
-    this.monaco.editor.setModelMarkers(model, 'axiom', markers.filter(m => m.code !== 'MB2047'));
-    this.reconcileDiagnosticPeek(new Map([[model, markers.filter(m => m.code !== 'MB2047')]]));
-    this._lastDiagnostics = this._lastDiagnostics.filter(d => d.code !== 'MB2047' || d.file !== this.activeFile);
-    document.querySelectorAll('#diagnostics-content .diagnostic-item').forEach(item => {
-      if (item.dataset.code === 'MB2047' && item.dataset.file === this.activeFile) item.remove();
-    });
-    this.updateDiagnosticFilters();
-  }
+  clearUsageAdvice(...args) { return window.AxiomDiagnosticsPanel.clearUsageAdvice.apply(this, args); }
 
-  refreshExecutionDiagnostics(model) {
-    if (this._lastDiagnostics?.some(d => d.executionSnapshot && this.openFiles.get(d.file)?.model === model))
-      this.applyDiagnostics(this._lastDiagnostics, this._lastDiagnosticsOnlyActive, this._lastDiagnosticsTargetFile);
-  }
+  refreshExecutionDiagnostics(...args) { return window.AxiomDiagnosticsPanel.refreshExecutionDiagnostics.apply(this, args); }
 
-  diagnosticMatchesSnapshot(d) {
-    if (!d.executionSnapshot) return true;
-    const entry = this.openFiles.get(d.file);
-    return !!entry && (d.executionSnapshot.documentId==null || entry.documentId === d.executionSnapshot.documentId) && !entry.model.isDisposed?.() &&
-      entry.model.getValue() === d.executionSnapshot.sourceText;
-  }
+  diagnosticMatchesSnapshot(...args) { return window.AxiomDiagnosticsPanel.diagnosticMatchesSnapshot.apply(this, args); }
 
-  reconcileDiagnosticPeek(byModel) {
-    const model=this.editor?.getModel();
-    if(!model||!byModel.has(model))return;
-    const controller=this.editor.getContribution?.('editor.contrib.markerController');
-    if(!controller?._widget)return;
-    const position=controller._widget.position;
-    if(!position){controller.close(false);return;}
-    const markers=byModel.get(model);
-    const present=markers.some(m=>(position.lineNumber>m.startLineNumber||position.lineNumber===m.startLineNumber&&position.column>=m.startColumn)&&
-      (position.lineNumber<m.endLineNumber||position.lineNumber===m.endLineNumber&&position.column<=m.endColumn));
-    if(!present)controller.close(false);
-  }
+  reconcileDiagnosticPeek(...args) { return window.AxiomDiagnosticsPanel.reconcileDiagnosticPeek.apply(this, args); }
 
-  applyDiagnostics(diags, onlyActive = false, targetFile = null) {
-    this.log('diagnostics.apply.start', { count: Array.isArray(diags) ? diags.length : 0, onlyActive, focus: this.focusState() });
-    const monaco = this.monaco;
-    const byModel = new Map();
-    if (targetFile) {
-      const target = this.openFiles.get(targetFile);
-      if (target) byModel.set(target.model, []);
-    } else if (onlyActive) {
-      const active = this.activeFile ? this.openFiles.get(this.activeFile) : null;
-      if (active) byModel.set(active.model, []);
-    } else {
-      for (const { model } of this.openFiles.values()) byModel.set(model, []);
-    }
+  applyDiagnostics(...args) { return window.AxiomDiagnosticsPanel.applyDiagnostics.apply(this, args); }
 
-    for (const diagnostic of diags) {
-      const entry = this.openFiles.get(diagnostic.file);
-      if (entry && !byModel.has(entry.model)) byModel.set(entry.model, []);
-    }
+  jumpTo(...args) { return window.AxiomDiagnosticsPanel.jumpTo.apply(this, args); }
 
-    this.assistant?.acceptDiagnostics(byModel.keys());
-    const el = document.getElementById('diagnostics-content');
-    el.innerHTML = '';
-    this._lastDiagnostics = diags;
-    this.studio?.updateDiagnostics();
-    this._lastDiagnosticsOnlyActive = onlyActive;
-    this._lastDiagnosticsTargetFile = targetFile;
+  localizedDiagText(...args) { return window.AxiomDiagnosticsPanel.localizedDiagText.apply(this, args); }
 
-    if (!diags.length) {
-      for (const model of byModel.keys()) monaco.editor.setModelMarkers(model, 'axiom', []);
-      this.reconcileDiagnosticPeek(byModel);
-      this.updateDiagnosticFilters();
-      this.log('diagnostics.apply.end', { count: 0, focus: this.focusState() });
-      return;
-    }
+  findMarkerAt(...args) { return window.AxiomDiagnosticsPanel.findMarkerAt.apply(this, args); }
 
-    for (const d of diags) {
-      const category = this.diagnosticCategory(d);
-      const sev = category === 'advice' ? monaco.MarkerSeverity.Hint : d.severity === 'error' ? monaco.MarkerSeverity.Error : monaco.MarkerSeverity.Warning;
-      const line = Math.max(1, d.line || 1);
-      const col = Math.max(1, d.col || 1);
-      const len = Math.max(1, d.length || 1);
+  showMarkerPeekAtCaret(...args) { return window.AxiomDiagnosticsPanel.showMarkerPeekAtCaret.apply(this, args); }
 
-      const model = this.findModelForFile(d.file);
-      if (model && byModel.has(model) && this.diagnosticMatchesSnapshot(d)) {
-        byModel.get(model).push({
-          startLineNumber: line, startColumn: col,
-          endLineNumber: line, endColumn: col + len,
-          message: this.localizedDiagText(d),
-          severity: sev,
-          code: d.code,
-          ...(category === 'advice' ? { tags: [monaco.MarkerTag.Unnecessary] } : {}),
-        });
-      }
+  showErrorDetailsForMarker(...args) { return window.AxiomDiagnosticsPanel.showErrorDetailsForMarker.apply(this, args); }
 
-      const item = document.createElement('div');
-      item.className = 'diagnostic-item';
-      item.dataset.category = category;
-      item.dataset.code = d.code;
-      const icon = document.createElement('span');
-      icon.className = 'diagnostic-icon ' + category + (category === 'advice' ? ' codicon codicon-lightbulb' : '');
-      icon.textContent = category === 'advice' ? '' : d.severity === 'error' ? '\u2716' : '\u26A0\uFE0E';
-      const message = document.createElement('span');
-      message.className = 'diagnostic-message';
-      message.textContent = this.localizedDiagText(d);
-      const location = document.createElement('span');
-      location.className = 'diagnostic-location';
-      location.textContent = `${d.file ? d.file.split(/[/\\]/).pop() : ''}:${line}:${col}`;
-      item.dataset.file = d.file || ''; // lets closeFile prune stale rows
-      item.appendChild(icon);
-      item.appendChild(message);
-      item.appendChild(location);
-      item.addEventListener('click', () => this.jumpToDiagnostic(d));
-      el.appendChild(item);
-    }
-
-    for (const [model, markers] of byModel) monaco.editor.setModelMarkers(model, 'axiom', markers);
-    this.reconcileDiagnosticPeek(byModel);
-    if ([...byModel.values()].some(markers => markers.some(marker => marker.severity === monaco.MarkerSeverity.Error))) {
-      // Показываем ошибки сразу, даже если панель скрыта или выбран другой фильтр.
-      // Фокус редактора сохраняется, чтобы пользователь мог продолжить набор.
-      this._diagnosticFilter = 'all';
-      this.showPanel();
-      this.switchPanel('diagnostics');
-    }
-    this.updateDiagnosticFilters();
-    this.log('diagnostics.apply.end', { count: diags.length, focus: this.focusState() });
-  }
-
-  jumpTo(file, line, col) {
-    if(this.assistant){
-      const target=this.findModelForFile(file);
-      const entry=[...this.openFiles].find(([,doc])=>doc.model===target);
-      if(entry)this.assistant.navigate(entry[0],line,col);
-      return;
-    }
-    const model = this.findModelForFile(file);
-    if (!model) return; // the file's editor is gone — do NOT move the caret of whatever is active
-    for (const [p, f] of this.openFiles) {
-      if (f.model === model && p !== this.activeFile) { this.switchToFile(p); break; }
-    }
-    if (!this.activeFile) return;
-    this.editor.setPosition({ lineNumber: line, column: col });
-    this.editor.revealLineInCenter(line);
-    this.editor.focus();
-  }
-
-  localizedDiagText(d) {
-    const text = window.DiagnosticLanguage.text(d, this.settings.language);
-    if (this.diagnosticMatchesSnapshot(d)) return text;
-    return text + (this.settings.language === 'en'
-      ? ' [Error in the executed version; the current document has changed or was closed.]'
-      : ' [Ошибка запущенной версии; текущий документ изменён или был закрыт.]');
-  }
-
-  findMarkerAt(pos) {
-    const model = this.editor.getModel();
-    if (!model || !pos) return null;
-    const markers = this.monaco.editor.getModelMarkers({ owner: 'axiom', resource: model.uri });
-    return markers.find((m) => m.startLineNumber <= pos.lineNumber && pos.lineNumber <= m.endLineNumber
-      && m.startColumn <= pos.column && pos.column <= m.endColumn) || null;
-  }
-
-  // Alt+F8 entry point: the marker at the caret wins, then the next marker after the caret
-  // (wrapping to the first), then the first marker. No-op when the file has no problems.
-  showMarkerPeekAtCaret() {
-    const model = this.editor.getModel();
-    if (!model) return;
-    const markers = this.monaco.editor.getModelMarkers({ owner: 'axiom', resource: model.uri });
-    if (!markers.length) return;
-    const sorted = markers.slice().sort((a, b) => (b.severity - a.severity)
-      || (a.startLineNumber - b.startLineNumber) || (a.startColumn - b.startColumn));
-    const pos = this.editor.getPosition();
-    const at = pos && sorted.find((m) => m.startLineNumber <= pos.lineNumber && pos.lineNumber <= m.endLineNumber
-      && m.startColumn <= pos.column && pos.column <= m.endColumn);
-    const after = pos && sorted.find((m) => m.startLineNumber > pos.lineNumber
-      || (m.startLineNumber === pos.lineNumber && m.startColumn > pos.column));
-    this.showErrorDetailsForMarker(at || after || sorted[0]);
-  }
-
-  // Opens the same Monaco marker peek view as Alt+F8, anchored at the given marker.
-  showErrorDetailsForMarker(marker) {
-    const controller = this.editor.getContribution('editor.contrib.markerController');
-    if (!controller || typeof controller.showAtMarker !== 'function') return;
-    // Opening the error details also surfaces the Problems tab: the panel becomes
-    // visible (if hidden) and "Проблемы" becomes its active tab.
-    this.showPanel();
-    this.switchPanel('diagnostics');
-    this.editor.setPosition({ lineNumber: marker.startLineNumber, column: marker.startColumn });
-    // Monaco's showAtMarker walks a severity-sorted marker list: with an error elsewhere
-    // a WARNING click lands on the ERROR. Bootstrap the lazy peek widget, then show the
-    // EXACT clicked marker through the widget with its own 1-based index in that same
-    // sorted list — the clicked problem is always the one displayed.
-    controller.showAtMarker(marker);
-    const model = this.editor.getModel();
-    const sorted = this.monaco.editor.getModelMarkers({ owner: 'axiom', resource: model ? model.uri : undefined })
-      .slice()
-      .sort((a, b) => (b.severity - a.severity) || (a.startLineNumber - b.startLineNumber) || (a.startColumn - b.startColumn) || a.message.localeCompare(b.message));
-    const idx = sorted.findIndex((m) => m.startLineNumber === marker.startLineNumber && m.startColumn === marker.startColumn
-      && m.endLineNumber === marker.endLineNumber && m.endColumn === marker.endColumn && m.message === marker.message);
-    if (controller._widget && typeof controller._widget.showAtMarker === 'function' && idx >= 0) {
-      controller._widget.showAtMarker(sorted[idx], idx + 1, sorted.length);
-    }
-    // The peek grabs focus asynchronously on show; make sure the editor wins the race.
-    this.editor.focus();
-    setTimeout(() => { if (!this.editor.hasTextFocus()) this.editor.focus(); }, 0);
-  }
-
-  // Problems panel: a click navigates AND opens the extended error details in the editor.
-  jumpToDiagnostic(d) {
-    if(d.file && !this.openFiles.has(d.file) && this.openFile && (!d.executionSnapshot || d.executionSnapshot.documentId==null)) {
-      return this.openFile(d.file).then(()=>{
-        if(this.openFiles.has(d.file)) {
-          this.applyDiagnostics(this._lastDiagnostics || [d],this._lastDiagnosticsOnlyActive,this._lastDiagnosticsTargetFile);
-          this.jumpToDiagnostic(d);
-        }
-      }).catch(error=>this.log('diagnostics.document.failed',{message:error.message}));
-    }
-    if (!this.diagnosticMatchesSnapshot(d)) { this.setStatus(this.localizedDiagText(d)); return; }
-    const line = Math.max(1, d.line || 1);
-    const col = Math.max(1, d.col || 1);
-    this.jumpTo(d.file, line, col);
-    const marker = this.findMarkerAt({ lineNumber: line, column: col });
-    if (marker) this.showErrorDetailsForMarker(marker);
-  }
+  jumpToDiagnostic(...args) { return window.AxiomDiagnosticsPanel.jumpToDiagnostic.apply(this, args); }
 
   // ================= panels =================
 
-  // IDE-level failure (an IPC invoke threw / xterm.js failed to load): surface it as a
-  // synthetic problem row in Problems. line/col 0 keep the row out of the editor
-  // squiggles; the text carries the explanation.
-  showIdeProblem(messageKey, detail) {
-    const msg = I18N.t(messageKey) + (detail ? ' ' + detail : '');
-    this.applyDiagnostics([{
-      file: this.activeFile || '', line: 0, col: 0, severity: 'error', code: 'AXIOM-IDE',
-      message: msg,
-    }], true);
-    this.showPanel();
-    this.switchPanel('diagnostics');
-  }
+  showIdeProblem(...args) { return window.AxiomDiagnosticsPanel.showIdeProblem.apply(this, args); }
 
-  switchPanel(name) {
-    if(name==='structure'&&this.studio){this.studio.select('outline');return;}
-    document.getElementById('diagnostic-filters').hidden = name !== 'diagnostics';
-    this.log('panel.switch', { name, focus: this.focusState() });
-    document.querySelectorAll('.panel-tab').forEach((t) => {
-      t.classList.toggle('active', t.dataset.tab === name);
-    });
-    document.querySelectorAll('.tab-content').forEach((c) => {
-      c.classList.toggle('active', c.id === `${name}-content`);
-    });
-    // The terminal measures itself against a visible container: after the tab becomes
-    // visible, refit so xterm and the pty agree on cols/rows.
-    if (name === 'console') setTimeout(() => this.fitConsole(), 0);
-    this.saveSettings({bottomPanelTab:name});
-    this.studio?.updateBottomTabs(name);
-  }
+  switchPanel(...args) { return window.AxiomShellChrome.switchPanel.apply(this, args); }
 
   togglePanel() { this.setBottomPanelVisible(document.getElementById('bottom-panel').style.display === 'none'); }
 
-  setBottomPanelVisible(visible) {
-    this.bottomSplitter?.cancel();
-    document.getElementById('bottom-panel').style.display = visible ? 'flex' : 'none';
-    document.getElementById('panel-resizer').hidden = !visible;
-    this.saveSettings({bottomPanelVisible: visible});
-    this.bottomSplitter?.layout(); this.updateOutputMenuCheck();
-    if(!visible&&document.getElementById('bottom-panel').contains(document.activeElement))this.focusEditor();
-  }
+  setBottomPanelVisible(...args) { return window.AxiomShellChrome.setBottomPanelVisible.apply(this, args); }
 
   showPanel() { this.setBottomPanelVisible(true); }
 
-  // View menu affordance: "Нижняя панель" shows its ✓ exactly when the panel is visible.
-  updateOutputMenuCheck() {
-    const visible = document.getElementById('bottom-panel').style.display !== 'none';
-    UIControls.setPressed(document.getElementById('tb-toggle-output'), visible);
-    const check = document.querySelector('.menu-check[data-check="outputPanel"]');
-    UIControls.setMenuChecked(check, visible);
-    this.studio?.bottomVisible(visible);
-  }
+  updateOutputMenuCheck(...args) { return window.AxiomShellChrome.updateOutputMenuCheck.apply(this, args); }
 
   // ================= theme / language =================
 
-  // Applies both the CSS theme attribute and the classic/modern chrome marker so the
-  // stylesheet can target a theme family instead of listing every theme id.
-  applyDocumentTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    document.documentElement.setAttribute('data-chrome', window.AxiomThemes.kind(theme));
-  }
+  applyDocumentTheme(...args) { return window.AxiomShellChrome.applyDocumentTheme.apply(this, args); }
 
-  updateThemeMenuChecks() {
-    for (const def of window.AxiomThemes.list) {
-      UIControls.setMenuChecked(document.querySelector(`.menu-check[data-check="theme-${def.id}"]`), this.settings.theme === def.id);
-    }
-  }
+  updateThemeMenuChecks(...args) { return window.AxiomShellChrome.updateThemeMenuChecks.apply(this, args); }
 
-  setTheme(theme) {
-    if (!window.AxiomThemes.has(theme)) return;
-    this.saveSettings({ theme });
-    this.applyDocumentTheme(theme);
-    this.monaco?.editor.setTheme('axiom-' + theme);
-    if (this.term) this.term.options.theme = this.consoleTheme();
-    this.updateThemeMenuChecks();
-  }
+  setTheme(...args) { return window.AxiomShellChrome.setTheme.apply(this, args); }
 
-  setLanguage(lang) {
-    this.saveSettings({ language: lang });
-    I18N.setLocale(lang);
-    this.applyLocale();
-    // Diagnostic texts (markers, Problems, error details) are re-inked immediately:
-    // re-render the last diagnostics list and re-check the active buffer so the switch
-    // is visible without any restart.
-    if (this._lastDiagnostics) this.applyDiagnostics(this._lastDiagnostics, this._lastDiagnosticsOnlyActive, this._lastDiagnosticsTargetFile);
-    this.scheduleLiveCheck();
-  }
+  setLanguage(...args) { return window.AxiomShellChrome.setLanguage.apply(this, args); }
 
-  applyLocale() {
-    I18N.apply();
-    this.refreshDirtyIndicators();
-    this.projectSession?.render();
-    this.assistant?.localize();
-    UIControls.setLabel(document.getElementById('menu-settings'), I18N.t('menu.settings'));
-    this.applyMenuMnemonics();
-    document.querySelectorAll('.xs-context-menu [data-translation]').forEach(row => {
-      UIControls.setLabel(row, I18N.t(row.dataset.translation), { tooltip: false });
-    });
-    for (const direction of ['left', 'right']) {
-      const button = document.getElementById('tabs-scroll-' + direction);
-      const label = this.settings.language === 'en'
-        ? 'Scroll tabs ' + direction
-        : 'Прокрутить вкладки ' + (direction === 'left' ? 'влево' : 'вправо');
-      UIControls.setLabel(button, label);
-    }
-    this.rebuildOutline();
-    if(this.studio)this.studio.render();else this.setProjectExplorerVisible(this.settings.projectExplorer !== false);
-    this.setStatusBarVisible(this.settings.statusBarVisible !== false);
-  }
+  applyLocale(...args) { return window.AxiomShellChrome.applyLocale.apply(this, args); }
 
   setStatus(t) { document.getElementById('status-text').textContent = t; }
 
-  setDebugCurrentElement(item) {
-    const element = document.getElementById('status-current-element');
-    if (!element) return;
-    if (!item) {
-      element.textContent = '';
-      element.title = '';
-      element.hidden = true;
-      return;
-    }
-    const summary = I18N.t('trace.currentElement', item.name, item.type, item.value);
-    element.textContent = summary;
-    element.title = summary;
-    element.hidden = false;
-  }
+  setDebugCurrentElement(...args) { return window.AxiomShellChrome.setDebugCurrentElement.apply(this, args); }
 
   focusEditor() {
     this.editor?.focus();
@@ -2038,50 +509,9 @@ class AxiomIDE {
 
   // ================= recent files / about =================
 
-  applyMenuMnemonics() {
-    document.querySelectorAll('.menu-label, .menu-dropdown-item .menu-text, .recent-item .recent-name').forEach(element => {
-      if (element.querySelector('.menu-mnemonic')) return;
-      const text = element.textContent;
-      if (!text) return;
-      const letter = document.createElement('span');
-      letter.className = 'menu-mnemonic';
-      letter.textContent = Array.from(text)[0];
-      element.replaceChildren(letter, document.createTextNode(text.slice(letter.textContent.length)));
-    });
-  }
+  applyMenuMnemonics(...args) { return window.AxiomShellChrome.applyMenuMnemonics.apply(this, args); }
 
-  renderRecentFiles() {
-    const container = document.getElementById('recent-files-list');
-    container.innerHTML = '';
-    if (!this.settings.recentFiles || !this.settings.recentFiles.length) {
-      const empty = document.createElement('div');
-      empty.className = 'recent-empty';
-      empty.textContent = I18N.t('recent.empty');
-      container.appendChild(empty);
-      return;
-    }
-    for (const p of this.settings.recentFiles.slice(0, 12)) {
-      if (typeof p !== 'string' || !p) continue; // skip corrupted entries
-      const item = document.createElement('div');
-      item.className = 'recent-item';
-      const icon = document.createElement('span');
-      icon.className = 'recent-icon codicon codicon-history';
-      const name = document.createElement('span');
-      name.className = 'recent-name';
-      name.textContent = p.split(/[/\\]/).pop() || p;
-      const dir = document.createElement('span');
-      dir.className = 'recent-path';
-      const parts = p.split(/[/\\]/);
-      parts.pop();
-      dir.textContent = parts.join('\\');
-      item.appendChild(icon);
-      item.appendChild(name);
-      item.appendChild(dir);
-      item.addEventListener('click', () => this.openFile(p));
-      container.appendChild(item);
-    }
-    this.applyMenuMnemonics();
-  }
+  renderRecentFiles(...args) { return window.AxiomDocumentCommands.renderRecentFiles.apply(this, args); }
 
   async showAbout() {
     let info = {};
@@ -2119,128 +549,17 @@ class AxiomIDE {
     overlay.onclick = (e) => { if (e.target === overlay) overlay.remove(); };
   }
 
-  openEventLog() {
-    this.eventLogDialog ||= new window.EventLogDialog(this);
-    this.eventLogDialog.show();
-  }
+  openEventLog(...args) { return window.AxiomShellChrome.openEventLog.apply(this, args); }
 
-  async openLogFolder() {
-    this.log('logs.open.request');
-    try {
-      const result = await API.openLogFolder?.();
-      if (!result || !result.ok) {
-        this.log('logs.open.failed', { error: result?.error || 'unknown' }, 'error');
-        this.setStatus(I18N.t('status.error'));
-        return;
-      }
-      this.log('logs.opened', { directory: result.directory });
-    } catch (e) {
-      this.log('logs.open.exception', { message: e?.message || String(e) }, 'error');
-      this.setStatus(I18N.t('status.error'));
-    }
-  }
+  openLogFolder(...args) { return window.AxiomShellChrome.openLogFolder.apply(this, args); }
 
   // ================= persistence =================
 
-  persistRecovery(excluded = null) {
-    if (!this._recoveryEnabled) return true;
-    const state = [];
-    for (const [p, f] of this.openFiles) {
-      if (excluded?.has(f)) continue;
-      const discarded = !!this._discardedOnExit?.has(f);
-      if (discarded && p.startsWith('untitled')) continue;
-      state.push([f, p, f.documentId, f.revision, f.savedText, !!f.missing, !!f.readonly, p === this.activeFile, discarded]);
-    }
-    const previous = this._recoverySnapshotState;
-    if (!this._recoveryFailed && previous?.length === state.length &&
-        state.every((row, index) => row.every((value, column) => value === previous[index][column]))) return true;
-    const tabs = [];
-    for (const [p, f] of this.openFiles) {
-      if (excluded?.has(f)) continue;
-      const discarded = this._discardedOnExit?.has(f);
-      if (discarded && p.startsWith('untitled')) continue;
-      tabs.push({ path: p, isActive: p === this.activeFile, content: discarded ? f.savedText : f.model.getValue(),
-        savedText: f.savedText, isDirty: !discarded && (p.startsWith('untitled') ? f.model.getValue().length > 0 : this.openFiles.isDirty(p)),
-        missing: !!f.missing, readonly: !!f.readonly });
-    }
-    let result;
-    try { result = API.saveRecoverySync(tabs); }
-    catch (error) { result = { ok: false, message: error.message }; }
-    if (!result?.ok) { this._recoveryFailed = true; this.setStatus('Не удалось сохранить данные восстановления: ' + (result?.message || 'Нет ответа')); }
-    else { this._recoveryFailed = false; this._recoverySnapshotState = state; }
-    return !!result?.ok;
-  }
+  persistRecovery(...args) { return window.AxiomSessionRecovery.persistRecovery.apply(this, args); }
 
-  saveOpenTabs(useSync = false) {
-    const active = this.openFiles.get(this.activeFile);
-    if (active && this.editor.getModel() === active.model) active.viewState = this.editor.saveViewState();
-    this.persistRecovery();
-    const tabs = [];
-    for (const [p, f] of this.openFiles) {
-      const discarded = this._discardedOnExit?.has(f);
-      if (discarded && p.startsWith("untitled")) continue;
-      const isDirty = !discarded && this.dirty.has(p);
-      tabs.push({ path: p, isActive: p === this.activeFile, content: isDirty ? f.model.getValue() : undefined, viewState: f.viewState });
-    }
-    // On window teardown the async invoke loses the race with the renderer being
-    // destroyed; the synchronous send guarantees the final openTabs snapshot reaches
-    // the main process.
-    const patch = { openTabs: tabs,
-      lastProjectDir: this.projectDir || this.settings.lastProjectDir || null,
-      lastProjectFile: this.projectSession.descriptor?.projectFilePath || this.settings.lastProjectFile || null };
-    if (useSync && API.saveSettingsSync) API.saveSettingsSync(patch);
-    else this.saveSettings(patch);
-  }
+  saveOpenTabs(...args) { return window.AxiomSessionRecovery.saveOpenTabs.apply(this, args); }
 
-  async restoreTabs() {
-    const state = await API.getRecovery();
-    const recovery = state.tabs;
-    this._recoveryDamaged = state.damaged;
-    const tabs = recovery ?? this.settings.openTabs;
-    const views = new Map((this.settings.openTabs || []).map(tab => [tab.path, tab.viewState]));
-    if (Array.isArray(tabs) && tabs.length) {
-      for (const tab of tabs) {
-        if (tab.path && !tab.path.startsWith('untitled')) {
-          try {
-            const disk = await API.readFileContent(tab.path);
-            const restored = typeof tab.content === 'string' && (recovery ? tab.isDirty : tab.content !== disk);
-            const model = this.monaco.editor.createModel(restored ? tab.content : disk.replace(/^\uFEFF/, ''), /\.axm$/i.test(tab.path) ? 'axiom' : 'plaintext', this.monaco.Uri.file(tab.path));
-            this.openFiles.set(tab.path, { model, viewState: views.get(tab.path) || null, readonly: !!tab.readonly });
-            this.openFiles.get(tab.path).savedText = restored ? (tab.savedText ?? disk.replace(/^\uFEFF/, '').replace(/\r\n?/g, model.getEOL())) : model.getValue();
-            this.openFiles.get(tab.path).missing = !!(restored && tab.missing);
-            this.createTab(tab.path);
-            if (restored) this.markDirty(tab.path, true);
-            if (tab.isActive) this.switchToFile(tab.path);
-          } catch {
-            if (typeof tab.content !== 'string') continue;
-            const model = this.monaco.editor.createModel(tab.content, /\.axm$/i.test(tab.path) ? 'axiom' : 'plaintext', this.monaco.Uri.file(tab.path));
-            this.openFiles.set(tab.path, { model, viewState: views.get(tab.path) || null, readonly: !!tab.readonly });
-            const entry = this.openFiles.get(tab.path); entry.savedText = tab.savedText ?? tab.content; entry.missing = true;
-            this.createTab(tab.path); this.markDirty(tab.path, true);
-            if (tab.isActive) this.switchToFile(tab.path);
-          }
-          API.watchFile(tab.path).catch(() => {});
-        } else if (tab.path && typeof tab.content === 'string') {
-          const model = this.monaco.editor.createModel(tab.content, 'axiom');
-          this.openFiles.set(tab.path, { model, viewState: views.get(tab.path) || null });
-          this.openFiles.get(tab.path).savedText = tab.savedText ?? '';
-          this.createTab(tab.path);
-          this.markDirty(tab.path, true);
-          if (tab.isActive) this.switchToFile(tab.path);
-          const m = tab.path.match(/^untitled(\d+)\.axm$/);
-          if (m) this.untitled = Math.max(this.untitled, parseInt(m[1], 10));
-        }
-      }
-      if (!this.activeFile && this.openFiles.size) this.switchToFile([...this.openFiles.keys()][0]);
-      if (this.settings.smartIdentifierEnabled) {
-        for (const path of this.openFiles.keys()) await this.formatWholeDocument('ax-smart-restore', path, 'document.normalizeIdentifiers');
-      }
-      // The restored buffer must be re-checked so the diagnostics (markers + Problems)
-      // reappear right away.
-      if (this.activeFile) this.scheduleLiveCheck();
-      if (this.openFiles.size) return;
-    }
-  }
+  restoreTabs(...args) { return window.AxiomSessionRecovery.restoreTabs.apply(this, args); }
 }
 
 window.__ide = new AxiomIDE();
