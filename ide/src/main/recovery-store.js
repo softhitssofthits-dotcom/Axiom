@@ -23,35 +23,76 @@ class RecoveryStore {
       } catch { return 'missing'; }
     }).join('|');
   }
-  load() {
-    let latest = null;
+  readSlots() {
+    const snapshots = [];
     for (const slot of [0, 1]) {
       try {
         const data = JSON.parse(fs.readFileSync(path.join(this.directory, 'documents-recovery-' + slot + '.json'), 'utf8'));
         if (data.version !== 1 || !Number.isSafeInteger(data.sequence) || data.sequence <= 0 ||
             !validTabs(data.tabs) || data.checksum !== checksum({ version: data.version, sequence: data.sequence, tabs: data.tabs })) continue;
-        if (!latest || data.sequence > latest.sequence) latest = data;
+        snapshots.push(data);
       } catch { /* Другой слот сохраняет последний целый снимок. */ }
     }
-    return latest;
+    return snapshots.sort((a, b) => b.sequence - a.sequence);
+  }
+  load() { return this.readSlots()[0] || null; }
+  startupState() {
+    const latest = this.load();
+    if (latest) return { tabs: latest.tabs, damaged: false };
+    const damaged = [0, 1].some(slot => {
+      try { fs.lstatSync(path.join(this.directory, 'documents-recovery-' + slot + '.json')); return true; }
+      catch (error) { return error.code !== 'ENOENT'; }
+    });
+    return { tabs: null, damaged };
+  }
+  preserveDamagedSlots() {
+    // Без целого снимка не перезаписываем даже повреждённые байты:
+    // они могут понадобиться для ручного восстановления.
+    for (const slot of [0, 1]) {
+      const source = path.join(this.directory, 'documents-recovery-' + slot + '.json');
+      let bytes;
+      try { bytes = fs.readFileSync(source); }
+      catch (error) { if (error.code === 'ENOENT') continue; throw error; }
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      const target = path.join(this.directory, 'documents-recovery-invalid-' + slot + '-' + hash + '.json');
+      let fd;
+      try { fd = fs.openSync(target, 'wx'); }
+      catch (error) {
+        if (error.code !== 'EEXIST' || !fs.readFileSync(target).equals(bytes)) throw error;
+        continue;
+      }
+      try {
+        try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); }
+        finally { fs.closeSync(fd); }
+      } catch (error) {
+        try { fs.unlinkSync(target); } catch { /* Не заменяем исходный слот при отказе. */ }
+        throw error;
+      }
+    }
   }
   save(tabs) {
     if (!validTabs(tabs)) throw new Error('Неверный снимок восстановления документов.');
     const signature = this.slotSignature();
     let previous = this.cachedSignature === signature ? this.cached : null;
+    let alternate = null;
     if (!previous) {
-      const loaded = this.load();
+      const [loaded, older] = this.readSlots();
       if (loaded) previous = { sequence: loaded.sequence, tabs: loaded.tabs, tabsHash: checksum(loaded.tabs) };
+      alternate = older || null;
     }
     const tabsJson = JSON.stringify(tabs);
     const tabsHash = createHash('sha256').update(tabsJson).digest('hex');
-    if (previous && previous.tabsHash === tabsHash) return previous.sequence;
+    const key = p => p.replace(/\//g, '\\').toLowerCase();
+    const current = new Map(tabs.map(t => [key(t.path), t]));
+    const forgetsFrom = snapshot => snapshot?.tabs.some(t => !current.has(key(t.path)) || (t.isDirty && !current.get(key(t.path)).isDirty));
+    // После отказа второго слота предыдущая версия уже может совпадать с входом.
+    // Если резервный слот ещё содержит отвергнутый текст, повтор обязан его заменить.
+    if (previous && previous.tabsHash === tabsHash && !forgetsFrom(alternate)) return previous.sequence;
     const sequence = (previous?.sequence || 0) + 1;
     if (!Number.isSafeInteger(sequence)) throw new Error('Исчерпан счётчик восстановления.');
     fs.mkdirSync(this.directory, { recursive: true });
-    const key = p => p.replace(/\//g, '\\').toLowerCase();
-    const current = new Map(tabs.map(t => [key(t.path), t]));
-    const forgets = previous?.tabs.some(t => !current.has(key(t.path)) || (t.isDirty && !current.get(key(t.path)).isDirty));
+    if (!previous) this.preserveDamagedSlots();
+    const forgets = forgetsFrom(previous);
     const last = forgets ? sequence + 1 : sequence;
     if (!Number.isSafeInteger(last)) throw new Error('Исчерпан счётчик восстановления.');
     // Завершённый отказ от текста или закрытие не должны возвращаться из резервного слота.

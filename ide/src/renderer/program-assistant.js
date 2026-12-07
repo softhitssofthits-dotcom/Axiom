@@ -22,6 +22,35 @@ class ProgramAssistant {
     this.menu = document.createElement('div'); this.menu.id = 'outline-context-menu'; this.menu.className = 'xs-context-menu';
     this.menu.hidden = true; this.menu.setAttribute('role','menu'); document.body.append(this.menu);
     this.popup = UIControls.createContextMenu(this.menu,{translate:I18N.t,onClose:()=>this.contextElement?.focus(),onAction:id=>this.contextAction(id)});
+    // Маршрутизируем щелчок по имени в тот же семантический переход, что и F12.
+    // Monaco не имеет провайдера определений Axiom. Прокрутка средней кнопкой
+    // при её явном включении сохраняет приоритет.
+    let middlePress=null;
+    const editor=ide.editor, option=ide.monaco.editor.EditorOption;
+    const symbolAt=e=>{
+      if(e.target.type!==ide.monaco.editor.MouseTargetType.CONTENT_TEXT||!e.target.position)return null;
+      const model=editor.getModel(),position=e.target.position;
+      const word=model?.getWordAtPosition(position);
+      return word?{model,version:model.getVersionId(),position,start:word.startColumn,end:word.endColumn}:null;
+    };
+    const enabled=()=>editor.getOption(option.mouseMiddleClickAction)==='ctrlLeftClick'&&!editor.getOption(option.scrollOnMiddleClick);
+    const same=(a,b)=>a&&b&&a.model===b.model&&a.version===b.version&&a.position.lineNumber===b.position.lineNumber&&a.start===b.start&&a.end===b.end;
+    editor.onMouseDown(e=>{
+      middlePress=e.event.middleButton&&enabled()?symbolAt(e):null;
+    });
+    editor.onMouseDrag(()=>{middlePress=null;});
+    editor.onDidScrollChange(e=>{if(e.scrollTopChanged||e.scrollLeftChanged)middlePress=null;});
+    editor.onDidChangeModel(()=>{middlePress=null;});
+    editor.onDidChangeModelContent(()=>{middlePress=null;});
+    editor.onDidBlurEditorWidget(()=>{middlePress=null;});
+    editor.onMouseUp(e=>{
+      const press=middlePress;middlePress=null;
+      if(!e.event.middleButton||!enabled()||!press)return;
+      const target=symbolAt(e);
+      if(!same(press,target))return;
+      editor.setPosition(target.position);
+      void this.symbols(true);
+    });
     ide.editor.onDidChangeModelContent(()=>this.invalidate());
     ide.editor.onDidChangeModel(()=>{
       const pending=this.pendingNavigation;

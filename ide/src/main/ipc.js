@@ -603,7 +603,7 @@ function setupIpc(logger, options = {}) {
   });
 
   const recovery = new (require('./recovery-store').RecoveryStore)(app.getPath('userData'));
-  ipcMain.handle('get-recovery', () => recovery.load()?.tabs ?? null);
+  ipcMain.handle('get-recovery', () => recovery.startupState());
   ipcMain.on('save-recovery-sync', (event, tabs) => {
     try { event.returnValue = { ok: true, sequence: recovery.save(tabs) }; }
     catch (error) { event.returnValue = { ok: false, message: error.message }; }

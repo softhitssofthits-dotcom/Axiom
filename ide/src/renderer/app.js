@@ -114,6 +114,10 @@ class AxiomIDE {
       API.onFileChanged((ev) => this.handleExternalChange(ev));
       document.getElementById('app')?.classList.add('ready');
       this.focusEditor();
+      if (this._recoveryDamaged) {
+        this.setStatus(I18N.t(this._recoveryFailed ? 'status.recoveryBackupFailed' : 'status.recoveryDamaged'));
+        this.log('recovery.damaged', { fallback: 'settings', journalSaved: !this._recoveryFailed }, 'warn');
+      }
       this.log('init.ready', { activeFile: this.activeFile });
     } catch (e) {
       this.log('init.failed', { message: e?.message || String(e) }, 'error');
@@ -2189,7 +2193,9 @@ class AxiomIDE {
   }
 
   async restoreTabs() {
-    const recovery = await API.getRecovery();
+    const state = await API.getRecovery();
+    const recovery = state.tabs;
+    this._recoveryDamaged = state.damaged;
     const tabs = recovery ?? this.settings.openTabs;
     const views = new Map((this.settings.openTabs || []).map(tab => [tab.path, tab.viewState]));
     if (Array.isArray(tabs) && tabs.length) {
