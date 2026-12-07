@@ -8,44 +8,61 @@
   root.AxiomSemanticColors = api;
 })(typeof window === 'undefined' ? globalThis : window, function(scan) {
   if (!scan) throw new Error('source-scan.js должен быть подключён раньше semantic-colors.js');
-  const { arrayType, declaration, declarationLine, nameBracket, splitTopLevel } = scan;
+  const { routineScopes, scopeChain, arrayType, declaration, declarationLine, nameBracket, splitTopLevel, parseParams, parseVariables } = scan;
   const legend = { tokenTypes: ['variable', 'function', 'type', 'array', 'keyword'], tokenModifiers: ['readonly'] };
   // Категория имени в объявлении: массив — по скобке после имени или по типу.
-  function declaredCategory(text) {
-    const item = declaration(text);
+  function declaredCategory(item) {
     if (!item) return null;
-    return {name: item.name.toUpperCase(), category: [nameBracket(text) || arrayType(item.type) ? 3 : 0, 0]};
+    return {name: item.name.toUpperCase(), category: [nameBracket(item.label || item.name) || arrayType(item.type) ? 3 : 0, 0]};
   }
   function classify(source, tokenLines, symbols = []) {
     const lines = source.split(/\r\n|\r|\n/);
-    const scopes = [new Map()];
-    const scopeAt = []; const globals = scopes[0];
     const codeLines = lines.map((line, n) => {
       const tokens = tokenLines[n] || [];
       return tokens.map((t, k) => /^(comment|string)/.test(t.type) ? ' '.repeat((tokens[k + 1]?.offset || line.length) - t.offset) : line.slice(t.offset, tokens[k + 1]?.offset || line.length)).join('');
     });
-    let scope = globals;
+    const {root, at} = routineScopes(codeLines);
+    const records = new Map();
+    const record = frame => {
+      if (!records.has(frame)) records.set(frame, {variables: new Map(), names: new Map()});
+      return records.get(frame);
+    };
+    const declare = (frame, entry, lineNo, readonly = 0) => {
+      const item = declaredCategory(entry);
+      if (!item) return;
+      const map = record(frame).variables;
+      if (!map.has(item.name)) map.set(item.name, []);
+      map.get(item.name).push({lineNo, category: [item.category[0], readonly]});
+    };
+    for (const frame of new Set(at)) if (frame.implicit) declare(frame,frame.implicit,frame.lineNo,frame.implicit.readonly ? 1 : 0);
     codeLines.forEach((line, n) => {
-      const found = declarationLine(line);
-      const proc = found?.routine;
-      if (proc) {
-        globals.set(proc.name.toUpperCase(), [1, 0]); scope = new Map(); scopes.push(scope);
-        for (const segment of splitTopLevel(proc.paramText || '')) {
-          const item = declaredCategory(segment);
-          if (item) scope.set(item.name, item.category);
-        }
+      const found = declarationLine(line), frame = at[n];
+      if (!found) return;
+      if (found.routine) {
+        record(frame.parent || root).names.set(found.routine.name.toUpperCase(), [1, 0]);
+        for (const parameter of parseParams(found.routine.paramText)) declare(frame, parameter, n + 1);
       }
-      scopeAt[n] = scope;
-      const variable = found?.variable;
-      if (variable) {
-        for (const segment of splitTopLevel(variable.text)) {
-          const item = declaredCategory(segment);
-          if (item) scope.set(item.name, [item.category[0], variable.kind === 'CONST' ? 1 : 0]);
-        }
+      if (found.variable) {
+        const variable = found.variable;
+        const entries = variable.kind === 'DIM' ? parseVariables(variable.text)
+          : splitTopLevel(variable.text).map(declaration).filter(Boolean);
+        for (const entry of entries) declare(frame, entry, n + 1, variable.kind === 'CONST' ? 1 : 0);
       }
-      const type = found?.type; if (type) globals.set(type.toUpperCase(), [2, 0]);
-      if (/^\s*END\s+(SUB|FUNCTION)\b/i.test(line)) scope = globals;
+      if (found.type) record(root).names.set(found.type.toUpperCase(), [2, 0]);
     });
+    const chains = at.map((frame, n) => scopeChain(frame, n + 1));
+    function categoryAt(name, n) {
+      const frame = at[n];
+      if (frame && frame.lineNo === n + 1 && frame.kind !== 'TYPE' && frame.name.toUpperCase() === name) return [1, 0];
+      for (const {frame: owner, before} of chains[n] || []) {
+        const entries = records.get(owner);
+        if (!entries) continue;
+        const variable = entries.variables.get(name)?.findLast(item => item.lineNo <= before);
+        if (variable) return variable.category;
+        if (entries.names.has(name)) return entries.names.get(name);
+      }
+      return [0, 0];
+    }
     const semanticSymbols = new Map(symbols.map(symbol => [symbol.start, symbol]));
     const lineStarts = []; let absolute = 0;
     for (const line of source.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
@@ -59,7 +76,7 @@
       if (tokenKind < 0) return;
       for (const match of lines[n].slice(start, end).matchAll(/[A-Za-z_]\w*/g)) {
         const offset = start + match.index;
-        let category = scopeAt[n]?.get(match[0].toUpperCase()) || globals.get(match[0].toUpperCase()) || [0, 0];
+        let category = categoryAt(match[0].toUpperCase(), n);
         const symbol = semanticSymbols.get((lineStarts[n] || 0) + offset);
         if (symbol && symbol.length === match[0].length) {
           const kind = symbol.kind;

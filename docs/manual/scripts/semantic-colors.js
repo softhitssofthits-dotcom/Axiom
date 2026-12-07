@@ -253,22 +253,41 @@
       label, initializer: splitTopLevel(rest, '=')[1]?.trim() || null};
   }
 
-  // 'a AS INTEGER, b AS STRING' -> [{name, type}]
-  function parseParams(paramText) {
-    const params = [];
-    for (const seg of splitTopLevel(String(paramText || ''))) {
-      const t = seg.trim();
-      if (!t) continue;
-      params.push(declaration(t) || { name: t, type: '', label: t });
+  // DIM и параметры используют общую часть AS после группы имён.
+  // DIM допускает ещё общий инициализатор; параметр — нет. Не переносим
+  // тип через завершённую группу и не выдумываем его для незакрытых скобок.
+  function declarationGroups(text, variables) {
+    const items = [], pending = [];
+    for (const segment of splitTopLevel(String(text || ''))) {
+      const label = segment.trim();
+      if (!label) continue;
+      const item = declaration(label);
+      if (!item) {
+        pending.length = 0;
+        if (!variables) items.push({name: label, type: '', label});
+        continue;
+      }
+      items.push(item);
+      if (item.arraySuffix === undefined) { pending.length = 0; continue; }
+      const hasInitializer = variables && splitTopLevel(label, '=').length > 1;
+      if (!item.type && !hasInitializer) { pending.push(item); continue; }
+      const sharedType = item.type && (item.arraySuffix
+        ? item.type.slice(0, -item.arraySuffix.length) : item.type);
+      for (const earlier of pending.splice(0)) {
+        if (sharedType) {
+          earlier.type = sharedType + earlier.arraySuffix;
+          const suffix = arraySuffix(earlier.type);
+          earlier.arrayRank = earlier.arrayRank || suffix?.rank || 0;
+          earlier.squareArray = earlier.squareArray || (!earlier.arraySuffix && suffix?.square === true);
+        }
+        if (hasInitializer) earlier.initializer = item.initializer;
+      }
     }
-    let inherited = null;
-    for (let i = params.length - 1; i >= 0; i--) {
-      if (params[i].type) inherited = params[i].arraySuffix
-        ? params[i].type.slice(0, -params[i].arraySuffix.length) : params[i].type;
-      else if (inherited) params[i].type = inherited + (params[i].arraySuffix || '');
-    }
-    return params;
+    return items;
   }
+
+  function parseParams(text) { return declarationGroups(text, false); }
+  function parseVariables(text) { return declarationGroups(text, true); }
 
   // Тип кортежа сохраняет порядок и общий AS у группы имён.
   function tupleFields(type) {
@@ -316,7 +335,72 @@
     return null;
   }
 
-  return { codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, nameBracket, withoutModifier, parseParams, tupleFields, declarationLine };
+
+  // Общие лексические границы подпрограмм и блоков. Это терпимый
+  // предварительный анализ, а не проверка допустимости исходника.
+  function routineScopes(lines) {
+    const root = {kind: 'ROOT', name: '', lineNo: 0, parent: null};
+    const at = [];
+    let frame = root;
+    const enter = (kind, name, lineNo, implicit = null) => {
+      frame = {kind, name, lineNo, endLineNo: null, parent: frame, implicit};
+    };
+    const close = (kind, lineNo) => {
+      if (frame.kind !== kind) return false;
+      frame.endLineNo = lineNo;
+      frame = frame.parent;
+      return true;
+    };
+    for (const [index, raw] of lines.entries()) {
+      const lineNo = index + 1, code = withoutModifier(raw);
+      const start = /^(SUB|FUNCTION|TYPE)\s+([A-Za-z_]\w*)/i.exec(code);
+      const end = /^END\s+(SUB|FUNCTION|TYPE|IF|WHILE|TRY|SELECT)\b/i.exec(code);
+      if (start) enter(start[1].toUpperCase(), start[2], lineNo);
+      else if (/^IF\b.*\bTHEN\s*$/i.test(code)) enter('IF', '', lineNo);
+      else if (/^(ELSEIF\b.*\bTHEN\s*$|ELSE\s*$)/i.test(code)) {
+        if (close('IF', lineNo - 1)) enter('IF', '', lineNo);
+      } else if (/^WHILE\b/i.test(code)) enter('WHILE', '', lineNo);
+      else if (/^DO(?:\s+(?:WHILE|UNTIL)\b.*)?\s*$/i.test(code)) enter('DO', '', lineNo);
+      else if (/^FOR\b/i.test(code)) {
+        const name = /^FOR\s+(?:EACH\s+(?:BYREF\s+|BYVAL\s+)?)?([A-Za-z_]\w*)(?:\s+IN\b|\s*=)/i.exec(code)?.[1];
+        enter('FOR', '', lineNo, name ? {name, type:null} : null);
+      } else if (/^TRY\s*$/i.test(code)) enter('TRY', '', lineNo);
+      else if (/^(CATCH\b|FINALLY\s*$)/i.test(code)) {
+        if (close('TRY', lineNo - 1)) {
+          const name = /^CATCH\s+([A-Za-z_]\w*)/i.exec(code)?.[1];
+          enter('TRY', '', lineNo, name ? {name,type:"ERROR",readonly:true} : null);
+        }
+      } else if (/^SELECT\s+CASE\b/i.test(code)) enter('SELECT', '', lineNo);
+      else if (/^CASE\b/i.test(code)) {
+        close('CASE', lineNo - 1);
+        if (frame.kind === 'SELECT') enter('CASE', '', lineNo);
+      }
+      at.push(frame);
+      if (end) {
+        const kind = end[1].toUpperCase();
+        if (kind === 'SELECT') close('CASE', lineNo);
+        close(kind, lineNo);
+      } else if (/^NEXT\b/i.test(code)) close('FOR', lineNo);
+      else if (/^LOOP\b/i.test(code)) close('DO', lineNo);
+    }
+    return {root, at};
+  }
+
+  // Binder связывает глобальные операторы до тел подпрограмм. Вложенное
+  // тело видит переменные родителя, объявленные до входа в это тело; имена
+  // соседней подпрограммы не входят в цепочку. TYPE не является замыканием.
+  function scopeChain(frame, lineNo) {
+    const chain = [];
+    let before = lineNo, inRoutine = false;
+    for (let current = frame; current; current = current.parent) {
+      if (current.kind === 'TYPE') continue;
+      if (current.kind === 'SUB' || current.kind === 'FUNCTION') inRoutine = true;
+      chain.push({frame: current, before: current.kind === 'ROOT' && inRoutine ? Infinity : before});
+      before = current.lineNo;
+    }
+    return chain;
+  }
+  return { routineScopes, scopeChain, codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, nameBracket, withoutModifier, parseParams, parseVariables, tupleFields, declarationLine };
 });
 // Axiom IDE — предварительная семантическая раскраска имён по форме объявления.
 // Разбор объявлений общий с lang-features.js: source-scan.js подключается раньше.
@@ -328,44 +412,61 @@
   root.AxiomSemanticColors = api;
 })(typeof window === 'undefined' ? globalThis : window, function(scan) {
   if (!scan) throw new Error('source-scan.js должен быть подключён раньше semantic-colors.js');
-  const { arrayType, declaration, declarationLine, nameBracket, splitTopLevel } = scan;
+  const { routineScopes, scopeChain, arrayType, declaration, declarationLine, nameBracket, splitTopLevel, parseParams, parseVariables } = scan;
   const legend = { tokenTypes: ['variable', 'function', 'type', 'array', 'keyword'], tokenModifiers: ['readonly'] };
   // Категория имени в объявлении: массив — по скобке после имени или по типу.
-  function declaredCategory(text) {
-    const item = declaration(text);
+  function declaredCategory(item) {
     if (!item) return null;
-    return {name: item.name.toUpperCase(), category: [nameBracket(text) || arrayType(item.type) ? 3 : 0, 0]};
+    return {name: item.name.toUpperCase(), category: [nameBracket(item.label || item.name) || arrayType(item.type) ? 3 : 0, 0]};
   }
   function classify(source, tokenLines, symbols = []) {
     const lines = source.split(/\r\n|\r|\n/);
-    const scopes = [new Map()];
-    const scopeAt = []; const globals = scopes[0];
     const codeLines = lines.map((line, n) => {
       const tokens = tokenLines[n] || [];
       return tokens.map((t, k) => /^(comment|string)/.test(t.type) ? ' '.repeat((tokens[k + 1]?.offset || line.length) - t.offset) : line.slice(t.offset, tokens[k + 1]?.offset || line.length)).join('');
     });
-    let scope = globals;
+    const {root, at} = routineScopes(codeLines);
+    const records = new Map();
+    const record = frame => {
+      if (!records.has(frame)) records.set(frame, {variables: new Map(), names: new Map()});
+      return records.get(frame);
+    };
+    const declare = (frame, entry, lineNo, readonly = 0) => {
+      const item = declaredCategory(entry);
+      if (!item) return;
+      const map = record(frame).variables;
+      if (!map.has(item.name)) map.set(item.name, []);
+      map.get(item.name).push({lineNo, category: [item.category[0], readonly]});
+    };
+    for (const frame of new Set(at)) if (frame.implicit) declare(frame,frame.implicit,frame.lineNo,frame.implicit.readonly ? 1 : 0);
     codeLines.forEach((line, n) => {
-      const found = declarationLine(line);
-      const proc = found?.routine;
-      if (proc) {
-        globals.set(proc.name.toUpperCase(), [1, 0]); scope = new Map(); scopes.push(scope);
-        for (const segment of splitTopLevel(proc.paramText || '')) {
-          const item = declaredCategory(segment);
-          if (item) scope.set(item.name, item.category);
-        }
+      const found = declarationLine(line), frame = at[n];
+      if (!found) return;
+      if (found.routine) {
+        record(frame.parent || root).names.set(found.routine.name.toUpperCase(), [1, 0]);
+        for (const parameter of parseParams(found.routine.paramText)) declare(frame, parameter, n + 1);
       }
-      scopeAt[n] = scope;
-      const variable = found?.variable;
-      if (variable) {
-        for (const segment of splitTopLevel(variable.text)) {
-          const item = declaredCategory(segment);
-          if (item) scope.set(item.name, [item.category[0], variable.kind === 'CONST' ? 1 : 0]);
-        }
+      if (found.variable) {
+        const variable = found.variable;
+        const entries = variable.kind === 'DIM' ? parseVariables(variable.text)
+          : splitTopLevel(variable.text).map(declaration).filter(Boolean);
+        for (const entry of entries) declare(frame, entry, n + 1, variable.kind === 'CONST' ? 1 : 0);
       }
-      const type = found?.type; if (type) globals.set(type.toUpperCase(), [2, 0]);
-      if (/^\s*END\s+(SUB|FUNCTION)\b/i.test(line)) scope = globals;
+      if (found.type) record(root).names.set(found.type.toUpperCase(), [2, 0]);
     });
+    const chains = at.map((frame, n) => scopeChain(frame, n + 1));
+    function categoryAt(name, n) {
+      const frame = at[n];
+      if (frame && frame.lineNo === n + 1 && frame.kind !== 'TYPE' && frame.name.toUpperCase() === name) return [1, 0];
+      for (const {frame: owner, before} of chains[n] || []) {
+        const entries = records.get(owner);
+        if (!entries) continue;
+        const variable = entries.variables.get(name)?.findLast(item => item.lineNo <= before);
+        if (variable) return variable.category;
+        if (entries.names.has(name)) return entries.names.get(name);
+      }
+      return [0, 0];
+    }
     const semanticSymbols = new Map(symbols.map(symbol => [symbol.start, symbol]));
     const lineStarts = []; let absolute = 0;
     for (const line of source.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/g)) {
@@ -379,7 +480,7 @@
       if (tokenKind < 0) return;
       for (const match of lines[n].slice(start, end).matchAll(/[A-Za-z_]\w*/g)) {
         const offset = start + match.index;
-        let category = scopeAt[n]?.get(match[0].toUpperCase()) || globals.get(match[0].toUpperCase()) || [0, 0];
+        let category = categoryAt(match[0].toUpperCase(), n);
         const symbol = semanticSymbols.get((lineStarts[n] || 0) + offset);
         if (symbol && symbol.length === match[0].length) {
           const kind = symbol.kind;

@@ -8,7 +8,7 @@ const LangFeatures = (() => {
 
   // Разбор строк и объявлений общий с семантической раскраской: source-scan.js.
   if (!window.AxiomSourceScan) throw new Error('source-scan.js должен быть подключён раньше lang-features.js');
-  const { codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
+  const { routineScopes, scopeChain, codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, parseVariables, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
 
   // Stable UI identity, shared by local preview and host-backed outline.
   function regionIdentity(parent, name, occurrences) {
@@ -19,11 +19,55 @@ const LangFeatures = (() => {
     return {id:JSON.stringify(path), path, parentId};
   }
 
+
+  const scopeIndexes = new WeakMap();
+  function indexScopes(doc, codeLines) {
+    const info = routineScopes(codeLines), records = new Map();
+    const record = frame => {
+      if (!records.has(frame)) records.set(frame, {vars: [], routines: []});
+      return records.get(frame);
+    };
+    for (const frame of new Set(info.at)) if (frame.implicit) record(frame).vars.push({...frame.implicit,lineNo:frame.lineNo});
+    for (const v of doc.vars) record(info.at[v.lineNo - 1] || info.root).vars.push(v);
+    for (const routine of [...doc.functions, ...doc.subs]) {
+      const frame = info.at[routine.lineNo - 1];
+      if (!frame) continue;
+      record(frame).vars.unshift(...routine.params.map(p => ({...p, lineNo: routine.lineNo})));
+      record(frame.parent || info.root).routines.push(routine);
+    }
+    scopeIndexes.set(doc, {...info, records});
+    return info;
+  }
+
+  function visibleSymbols(doc, lineNo, excluded = null) {
+    const info = scopeIndexes.get(doc);
+    const vars = [], functions = [], subs = [], variableNames = new Set(), routineNames = new Set();
+    if (!info) return {vars, functions, subs};
+    for (const {frame, before} of scopeChain(info.at[lineNo - 1] || info.root, lineNo)) {
+      const entries = info.records.get(frame);
+      if (!entries) continue;
+      for (const item of [...entries.vars].reverse()) {
+        if (item === excluded || item.lineNo > before) continue;
+        const key = item.name.toUpperCase();
+        if (!variableNames.has(key)) { variableNames.add(key); vars.push(item); }
+      }
+      for (const item of entries.routines) {
+        const key = item.name.toUpperCase();
+        if (!routineNames.has(key)) {
+          routineNames.add(key);
+          (Object.hasOwn(item, 'returnType') ? functions : subs).push(item);
+        }
+      }
+    }
+    return {vars, functions, subs};
+  }
+
   function scanDoc(model) {
     const res = { subs: [], functions: [], types: [], vars: [] };
     const lines = model.getValue().split(/\r\n|\r|\n/);
-    for (const [lineIndex, raw] of lines.entries()) {
-      const found = declarationLine(codeOf(raw));
+    const codeLines = lines.map(codeOf);
+    for (const [lineIndex, code] of codeLines.entries()) {
+      const found = declarationLine(code);
       if (!found) continue;
       if (found.routine) {
         const {kind, name, paramText, result} = found.routine;
@@ -38,7 +82,7 @@ const LangFeatures = (() => {
         const type = { name: found.type, fields: [], lineNo: lineIndex + 1 };
         // TYPE fields live on the following lines until END TYPE.
         for (let j = lineIndex + 1; j < lines.length; j++) {
-          const inner = codeOf(lines[j]).trim();
+          const inner = codeLines[j].trim();
           if (/^END\s+TYPE/i.test(inner)) break;
           const field = declaration(inner);
           if (field?.type) type.fields.push({name: field.name, type: field.type});
@@ -46,37 +90,29 @@ const LangFeatures = (() => {
         res.types.push(type);
         continue;
       }
-      for (const segment of splitTopLevel(found.variable.text)) {
-        const item = declaration(segment);
-        if (item) res.vars.push({...item, type: item.type || null, lineNo: lineIndex + 1});
-      }
+      const variables = found.variable.kind === 'DIM' ? parseVariables(found.variable.text)
+        : splitTopLevel(found.variable.text).map(declaration).filter(Boolean);
+      for (const item of variables) res.vars.push({...item, type: item.type || null, lineNo: lineIndex + 1});
     }
+    const declarations = [...res.subs.map(item => ({item, kind:'SUB'})), ...res.functions.map(item => ({item, kind:'FUNCTION'})), ...res.types.map(item => ({item, kind:'TYPE'}))].sort((a,b) => a.item.lineNo-b.item.lineNo);
+    const scopeInfo = indexScopes(res, codeLines);
     // Простое выведение результата именованной функции и копии переменной.
     for (const variable of res.vars) {
       if (variable.type || !variable.initializer) continue;
       const call = variable.initializer.match(/^([A-Za-z_]\w*)\s*\(/);
       const name = variable.initializer.match(/^([A-Za-z_]\w*)$/);
-      const routine = call && res.functions.find(f => f.name.toUpperCase() === call[1].toUpperCase());
-      const original = name && res.vars.find(v => v !== variable && v.lineNo <= variable.lineNo && v.name.toUpperCase() === name[1].toUpperCase());
+      if (!call && !name) continue;
+      const visible = visibleSymbols(res, variable.lineNo, variable);
+      const routine = call && visible.functions.find(f => f.name.toUpperCase() === call[1].toUpperCase());
+      const original = name && visible.vars.find(v => v.name.toUpperCase() === name[1].toUpperCase());
       const inferred = routine?.returnType || original?.type || null;
       if (tupleFields(inferred)) variable.type = inferred;
     }
-    const declarations = [...res.subs.map(item => ({item, kind:'SUB'})), ...res.functions.map(item => ({item, kind:'FUNCTION'})), ...res.types.map(item => ({item, kind:'TYPE'}))].sort((a,b) => a.item.lineNo-b.item.lineNo);
-    const codeLines=lines.map(raw=>withoutModifier(codeOf(raw)));
+
     for (let index=0; index<declarations.length; index++) {
-      const {item,kind}=declarations[index];
+      const {item}=declarations[index];
       const limit=(declarations[index+1]?.item.lineNo || lines.length+1)-1;
-      item.endLineNo=limit;
-      const nested=[kind];
-      for(let row=item.lineNo; row<lines.length; row++) {
-        const start=codeLines[row].match(/^(SUB|FUNCTION|TYPE)\s+[A-Za-z_]\w*/i);
-        if(start)nested.push(start[1].toUpperCase());
-        const end=codeLines[row].match(/^END\s+(SUB|FUNCTION|TYPE)\b/i);
-        if(end&&end[1].toUpperCase()===nested.at(-1)){
-          nested.pop();
-          if(!nested.length){item.endLineNo=row+1;break;}
-        }
-      }
+      item.endLineNo = scopeInfo.at[item.lineNo - 1]?.endLineNo ?? limit;
       const raw=lines[item.lineNo-1], comment=lexicalCode(raw).commentStart;
       item.description=raw.slice(comment).replace(/^(?:'|REM\s*)/i,'').trim();
     }
@@ -221,12 +257,37 @@ const LangFeatures = (() => {
     // и вызовов. Разбор идёт по маскированному коду, поэтому точки в строках и
     // комментариях не считаются обращением к члену.
     function receiverExpression(code) {
-      const text = code.replace(/\s+$/, '');
-      const dot = text.lastIndexOf('.');
-      if (dot < 0) return null;
-      const head = text.slice(0, dot).replace(/\s+$/, '');
-      const match = /([A-Za-z_]\w*(?:\s*(?:\[[^\[\]]*\]|\([^()]*\)|\.[A-Za-z_]\w*))*)$/.exec(head);
-      return match ? match[1] : null;
+      const dot = code.lastIndexOf('.');
+      if (dot < 0 || !/^\s*[A-Za-z_0-9]*\s*$/.test(code.slice(dot + 1))) return null;
+      let i = dot;
+      const skip = () => { while (i > 0 && /\s/.test(code[i - 1])) i--; };
+      function term() {
+        skip();
+        while (i > 0 && ')]'.includes(code[i - 1])) {
+          const stack = [];
+          do {
+            const ch = code[--i];
+            if (ch === ')' || ch === ']') stack.push(ch);
+            else if (ch === '(' || ch === '[') {
+              if (stack.pop() !== (ch === '(' ? ')' : ']')) return false;
+            }
+          } while (i > 0 && stack.length);
+          if (stack.length) return false;
+          skip();
+        }
+        const end = i;
+        while (i > 0 && /\w/.test(code[i - 1])) i--;
+        return /^[A-Za-z_]\w*$/.test(code.slice(i, end));
+      }
+      if (!term()) return null;
+      for (;;) {
+        const start = i;
+        skip();
+        if (i === 0 || code[i - 1] !== '.') { i = start; break; }
+        i--;
+        if (!term()) return null;
+      }
+      return {text:code.slice(i, dot).trimEnd(),start:i};
     }
 
     // Ближайшее объявление, содержащее строку: его параметры и поля задают тип
@@ -240,66 +301,72 @@ const LangFeatures = (() => {
       return routines.sort((a, b) => b.lineNo - a.lineNo)[0] || null;
     }
 
-    // Переменная модуля с учётом порядка объявлений: последнее объявление до
-    // строки использования перекрывает прежнее.
-    function declaredVariable(doc, upperName, lineNumber) {
-      const matches = doc.vars.filter((item) => item.name.toUpperCase() === upperName);
-      const before = matches.filter((item) => (item.lineNo || 0) <= lineNumber);
-      return (before.length ? before : matches).at(-1) || null;
-    }
-
     // Тип выражения-получателя по тем же правилам объявления, что и scanDoc:
     // параметр подпрограммы, поле записи, переменная, результат функции; далее
     // цепочка полей, индексов и вызова. Незнакомое выражение не получает тип,
     // поэтому ложные члены не появляются.
-    function receiverType(doc, receiver, lineNumber) {
+    function receiverType(doc, receiver, lineNumber, typeAt = () => null) {
       const base = /^[A-Za-z_]\w*/.exec(receiver);
       if (!base) return null;
       const name = base[0], upper = name.toUpperCase();
       const owner = enclosingDeclaration(doc, lineNumber);
-      let type = null, callable = false;
+      const visible = visibleSymbols(doc, lineNumber);
+      let type = typeAt(name, 0), callable = false;
 
-      if (upper === 'SELF') {
+      if (!type && upper === 'SELF') {
         // SELF относится к записи, внутри которой записан метод, а не к самой
         // подпрограмме метода: её объявление вложено в TYPE.
         const record = doc.types.filter((item) => item.lineNo <= lineNumber && (item.endLineNo || Infinity) >= lineNumber).at(-1);
         if (record) type = record.name;
       }
-      if (!type && owner && owner.kind !== 'TYPE') {
-        const parameter = owner.params?.find((item) => item.name.toUpperCase() === upper);
-        if (parameter?.type) type = parameter.type;
-      }
       if (!type && owner?.kind === 'TYPE') {
-        const field = owner.fields?.find((item) => item.name.toUpperCase() === upper);
-        if (field?.type) type = field.type;
+        const field = owner.fields?.find(item => item.name.toUpperCase() === upper);
+        if (field) type = field.type;
       }
       if (!type) {
-        const variable = declaredVariable(doc, upper, lineNumber);
-        if (variable?.type) type = variable.type;
-      }
-      if (!type) {
-        const routine = doc.functions.find((item) => item.name.toUpperCase() === upper);
-        if (routine?.returnType) { type = routine.returnType; callable = true; }
+        const variable = visible.vars.find(item => item.name.toUpperCase() === upper);
+        const routine = visible.functions.find(item => item.name.toUpperCase() === upper);
+        if (/^\s*\(/.test(receiver.slice(base[0].length)) && routine?.returnType) {
+          type = routine.returnType; callable = true;
+        } else if (variable) {
+          type = variable.type;
+        } else if (routine?.returnType) {
+          type = routine.returnType; callable = true;
+        }
       }
       if (!type) return null;
 
-      const segment = /\s*(?:\.\s*([A-Za-z_]\w*)|(\[[^\[\]]*\])|(\([^()]*\)))/y;
-      segment.lastIndex = base[0].length;
-      for (let match = segment.exec(receiver); match; match = segment.exec(receiver)) {
-        if (match[1]) {
-          const record = doc.types.find((item) => item.name.toUpperCase() === String(type).toUpperCase());
-          const field = tupleFields(type)?.find(item => item.name.toUpperCase() === match[1].toUpperCase()) ||
-            record?.fields.find((item) => item.name.toUpperCase() === match[1].toUpperCase());
-          if (!field?.type) return null;
-          type = field.type;
-        } else if (match[2]) {
-          const element = arrayType(type);
-          if (!element) return null;
-          type = element.elementType;
-        } else {
-          if (!callable) return null;
-          callable = false;
-        }
+      let cursor = base[0].length;
+      while (cursor < receiver.length) {
+        while (/\s/.test(receiver[cursor] || '') && cursor < receiver.length) cursor++;
+        const ch = receiver[cursor];
+        if (ch === '.') {
+          const fieldName = /^\.\s*([A-Za-z_]\w*)/.exec(receiver.slice(cursor));
+          if (!fieldName || callable) return null;
+          const record = doc.types.find(item => item.name.toUpperCase() === String(type).toUpperCase());
+          const field = tupleFields(type)?.find(item => item.name.toUpperCase() === fieldName[1].toUpperCase()) ||
+            record?.fields.find(item => item.name.toUpperCase() === fieldName[1].toUpperCase());
+          const actual = typeAt(fieldName[1], cursor + fieldName[0].lastIndexOf(fieldName[1]));
+          if (!actual && !field?.type) return null;
+          type = actual || field.type;
+          cursor += fieldName[0].length;
+        } else if (ch === '[' || ch === '(') {
+          const end = closingDelimiter(receiver, cursor);
+          if (end < 0) return null;
+          if (ch === '[') {
+            const element = arrayType(type);
+            if (!element || callable) return null;
+            const indices = receiver.slice(cursor + 1, end).trim();
+            if (indices) {
+              if (splitTopLevel(indices).length !== element.rank) return null;
+              type = element.elementType;
+            }
+          } else {
+            if (!callable) return null;
+            callable = false;
+          }
+          cursor = end + 1;
+        } else return null;
       }
       // Функция без скобок не даёт значения, поэтому членов у неё нет.
       return callable ? null : type;
@@ -307,12 +374,23 @@ const LangFeatures = (() => {
 
     // Общий получатель для словаря и множества: один разбор выражения перед
     // точкой, дальше тип сравнивается с DICTIONARY(...) или HASHSET(...).
-    function memberReceiver(model, position) {
+    function memberReceiver(model, position, doc = scanDoc(model)) {
       const lineText = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
-      const receiver = receiverExpression(lexicalCode(lineText).mask);
+      const lexical = lexicalCode(lineText);
+      if (lineText.length > lexical.commentStart) return null;
+      const dot = lexical.mask.lastIndexOf('.');
+      if (dot >= 0 && lexical.mask.slice(dot + 1) !== lineText.slice(dot + 1)) return null;
+      const receiver = receiverExpression(lexical.mask);
       if (!receiver) return null;
-      const type = receiverType(scanDoc(model), receiver, position.lineNumber);
-      return type ? { name: receiver, type } : null;
+      // Тип из Binder берётся только у точного токена текущего снимка.
+      // Индексы и вызовы по-прежнему проверяются, а не наследуют его вслепую.
+      const offset = model.getOffsetAt?.({lineNumber:position.lineNumber,column:receiver.start+1});
+      const symbols = currentHovers(model);
+      const typeAt = (name, relative) => symbols?.find(s =>
+        s.start === offset + relative && s.length === name.length && s.name.toUpperCase() === name.toUpperCase() &&
+        ['variable','parameter','constant','field','errorVariable'].includes(s.kind) && s.type)?.type || null;
+      const type = receiverType(doc, receiver.text, position.lineNumber, typeAt);
+      return type ? { name: receiver.text, type } : null;
     }
 
     // Члены получателя по его объявленному типу: словарь и множество
@@ -376,7 +454,7 @@ const LangFeatures = (() => {
         // Тип получателя определяется общим разбором выражения перед точкой,
         // поэтому параметры, поля, элементы массивов и результаты функций
         // обрабатываются тем же путём, что и переменная модуля.
-        const receiver = memberReceiver(model, position);
+        const receiver = memberReceiver(model, position, doc);
         const members = receiver && receiverMembers(receiver.type);
         if (members) {
           for (const member of members) {
@@ -395,9 +473,10 @@ const LangFeatures = (() => {
           add(b.name, 'Function', b.name + '($0)', true, families.size ? builtinSignature(b) : '', '0');
         }
         const suffixAtCursor = model.getLineContent(line).slice(range.replace.endColumn - 1);
-        for (const v of doc.vars) add(v.name, 'Variable', v.name + (v.squareArray && !/^\s*[[(]/.test(suffixAtCursor) ? '[]' : ''), false, v.type || '', '1');
-        for (const f of doc.functions) add(f.name, 'Function', f.name + '($0)', true, f.signature, '1');
-        for (const s of doc.subs) add(s.name, 'Function', s.name + ' $0', false, s.signature, '1');
+        const visible = visibleSymbols(doc, line);
+        for (const v of visible.vars) add(v.name, 'Variable', v.name + (v.squareArray && !/^\s*[[(]/.test(suffixAtCursor) ? '[]' : ''), false, v.type || '', '1');
+        for (const f of visible.functions) add(f.name, 'Function', f.name + '($0)', true, f.signature, '1');
+        for (const s of visible.subs) add(s.name, 'Function', s.name + ' $0', false, s.signature, '1');
         for (const t of doc.types) add(t.name, 'Struct', t.name, false, I18N.t('hover.userType'), '2');
         for (const t of (meta && meta.typeNames) || fallbackNames('typeNames')) add(t, 'Type', t, false, '', '2');
         for (const kw of (meta && meta.keywords) || fallbackNames('keywords')) add(kw, 'Keyword', kw, false, '', '3');
@@ -473,8 +552,9 @@ const LangFeatures = (() => {
         }, dispose() {} };
         if (ide.documentServices) return { value: empty, dispose() {} };
         const doc = scanDoc(model);
-        const user = doc.functions.find((f) => f.name.toUpperCase() === fnName.toUpperCase())
-          || doc.subs.find((s) => s.name.toUpperCase() === fnName.toUpperCase());
+        const visible = visibleSymbols(doc, position.lineNumber);
+        const user = visible.functions.find((f) => f.name.toUpperCase() === fnName.toUpperCase())
+          || visible.subs.find((s) => s.name.toUpperCase() === fnName.toUpperCase());
         if (user) {
           const paramLabels = user.params.map((p) => p.label || (p.type ? p.name + ' AS ' + p.type : p.name));
           return {
@@ -507,7 +587,8 @@ const LangFeatures = (() => {
       }
       try {
         const result = await cached.request;
-        if(cached.project && !cached.project.isCurrent()) return null;
+        if(model.isDisposed?.() || model.getVersionId() !== version || hoverCache.get(model) !== cached || ide.openFiles.get(file)?.model !== model || (cached.project && !cached.project.isCurrent())) return null;
+        cached.hovers = result?.hovers || null;
         if (!result && hoverCache.get(model) === cached) hoverCache.delete(model);
         return result?.hovers || null;
       } catch (error) {
@@ -516,7 +597,18 @@ const LangFeatures = (() => {
         return null;
       }
     }
+    function currentHovers(model) {
+      const entry = hoverCache.get(model);
+      if (!entry || model.isDisposed?.() || entry.version !== model.getVersionId?.() ||
+          ide.openFiles?.get(entry.file)?.model !== model || (entry.project && !entry.project.isCurrent())) return null;
+      return entry.hovers || null;
+    }
     LangFeatures.getSemanticHovers = semanticHovers;
+    // Единый заголовок всех языковых карточек; экранируем имена операторов.
+    function hoverCard(range, name, category, details = '') {
+      const title = name.replace(/[\\`*_<>&\[\]]/g, '\\$&');
+      return { range, contents: [{ value: '**' + title + '** — ' + category + (details ? '\n\n' + details : '') }] };
+    }
     const hoverProvider = {
       async provideHover(model, position, cancellation) {
         if (!isCodePosition(model, position)) return null;
@@ -565,7 +657,7 @@ const LangFeatures = (() => {
           if (symbol.signature) details = '`' + symbol.signature + '`';
           if (symbol.fields) details = I18N.t('hover.fields') + ': ' + (symbol.fields.join(', ') || I18N.t('hover.noFields'));
           const role = dictionary ? 'dictionary' : set ? 'set' : array ? 'array' : symbol.kind;
-          return { range, contents: [{ value: '**' + name + '** — ' + I18N.t('hover.' + role) + '\n\n' + details }] };
+          return hoverCard(range, name, I18N.t('hover.' + role), details);
         }
 
         // Член коллекции после точки. Категория и подсказка зависят от типа
@@ -583,7 +675,7 @@ const LangFeatures = (() => {
               : window.AxiomKeywordHints?.memberHint?.(name, I18N.current || 'ru');
             const role = I18N.t('hover.' + (isSet ? 'set' : 'dictionary') + (member.kind === 'Field' ? 'Property' : 'Method'));
             const value = '`' + member.detail + '`' + (hint ? '\n\n' + hint : '');
-            return { range, contents: [{ value: '**' + name + '** — ' + role + '\n\n' + value }] };
+            return hoverCard(range, name, role, value);
           }
         }
 
@@ -597,33 +689,34 @@ const LangFeatures = (() => {
           const typeHint = window.AxiomKeywordHints?.typeHint?.(name, I18N.current || 'ru');
           const after = model.getLineContent(position.lineNumber).slice(word.endColumn - 1);
           if (typeHint && !/^\s*\(/.test(after)) {
-            return { range, contents: [{ value: '`' + name + '` — ' + I18N.t('hover.type') + '\n\n' + typeHint }] };
+            return hoverCard(range, name, I18N.t('hover.type'), typeHint);
           }
           const returnsValue = family.some(b => String(b.returnType || '').toUpperCase() !== 'VOID');
           const category = window.AxiomBuiltinHints?.category?.(name, I18N.current || 'ru', returnsValue)
             || I18N.t(returnsValue ? 'hover.builtin' : 'hover.builtinProcedure');
-          return { range, contents: [{ value: '**' + name + '** — ' + category + (hint ? '\n\n' + hint : '') + '\n\n' + lines.join('\n\n') }] };
+          return hoverCard(range, name, category, [hint, ...lines].filter(Boolean).join('\n\n'));
         }
 
         // Offline fallback is limited to explicit declarations; never invent a type.
         const docScan = !ide.documentServices ? scanDoc(model) : { functions: [], subs: [], vars: [], types: [] };
+        const visible = visibleSymbols(docScan, position.lineNumber);
         // 2. User-defined FUNCTION.
-        const fn = docScan.functions.find((f) => f.name.toUpperCase() === name.toUpperCase());
+        const fn = visible.functions.find((f) => f.name.toUpperCase() === name.toUpperCase());
         if (fn) {
-          return { range, contents: [{ value: '**' + name + '** — ' + I18N.t('hover.function') + '\n\n`' + fn.signature + '`' }] };
+          return hoverCard(range, name, I18N.t('hover.function'), '`' + fn.signature + '`');
         }
 
         // 3. User-defined SUB.
-        const sub = docScan.subs.find((s) => s.name.toUpperCase() === name.toUpperCase());
+        const sub = visible.subs.find((s) => s.name.toUpperCase() === name.toUpperCase());
         if (sub) {
-          return { range, contents: [{ value: '**' + name + '** — ' + I18N.t('hover.sub') + '\n\n`' + sub.signature + '`' }] };
+          return hoverCard(range, name, I18N.t('hover.sub'), '`' + sub.signature + '`');
         }
 
         // 4. Variables (DIM/CONST).
-        const v = [...docScan.vars].reverse().find((x) => x.name.toUpperCase() === name.toUpperCase());
+        const v = visible.vars.find((x) => x.name.toUpperCase() === name.toUpperCase());
         if (v) {
           const type = v.type || I18N.t('hover.unknownType');
-          return { range, contents: [{ value: '**' + name + '** — ' + I18N.t('hover.variable') + '\n\n' + I18N.t('hover.typeLabel') + ': `' + type + '`' }] };
+          return hoverCard(range, name, I18N.t('hover.variable'), I18N.t('hover.typeLabel') + ': `' + type + '`');
         }
 
         // 5. User-defined TYPE.
@@ -632,7 +725,7 @@ const LangFeatures = (() => {
           const fields = type.fields.length
             ? type.fields.map((f) => f.name + ' AS ' + f.type).join(', ')
             : I18N.t('hover.noFields');
-          return { range, contents: [{ value: '**' + name + '** — ' + I18N.t('hover.userType') + '\n\n' + I18N.t('hover.fields') + ': ' + fields }] };
+          return hoverCard(range, name, I18N.t('hover.userType'), I18N.t('hover.fields') + ': ' + fields);
         }
 
         // 6. Registry type names and keywords. У ключевого слова подсказка
@@ -640,15 +733,14 @@ const LangFeatures = (() => {
         // потому что они контекстные и в реестр ключевых слов не входят.
         if (meta && Array.isArray(meta.typeNames) && meta.typeNames.some((t) => t.toUpperCase() === name.toUpperCase())) {
           const hint = window.AxiomKeywordHints?.typeHint?.(name, I18N.current || 'ru');
-          return { range, contents: [{ value: '`' + name + '` — ' + I18N.t('hover.type') + (hint ? '\n\n' + hint : '') }] };
+          return hoverCard(range, name, I18N.t('hover.type'), hint);
         }
         const isRegistryKeyword = meta && Array.isArray(meta.keywords)
           && meta.keywords.some((k) => k.toUpperCase() === name.toUpperCase());
         const keywordHint = window.AxiomKeywordHints?.hint?.(name, I18N.current || 'ru');
         if (isRegistryKeyword || keywordHint) {
           const category = window.AxiomKeywordHints?.category?.(name, I18N.current || 'ru') || I18N.t('hover.keyword');
-          const value = '`' + name + '` — ' + category + (keywordHint ? '\n\n' + keywordHint : '');
-          return { range, contents: [{ value }] };
+          return hoverCard(range, name, category, keywordHint);
         }
 
         return null;
