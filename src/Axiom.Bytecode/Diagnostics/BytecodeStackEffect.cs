@@ -586,7 +586,7 @@ internal static class BytecodeStackEffect
                     return false;
                 }
 
-                popCount = instruction.GetOperand(0) == 1 ? 2 : 1;
+                popCount = instruction.GetOperand(0) is 1 or 3 ? 2 : 1;
                 return true;
 
             default:

@@ -241,7 +241,7 @@ public sealed partial class BoundProgramLowerer
             location,
             "Массив был переразмерен или освобождён во время обхода FOR EACH.",
             TypeSymbol.String));
-        instructions.Add(LoweredInstruction.RaiseError(location, hasMessage: true));
+        instructions.Add(LoweredInstruction.RaiseSystemError(location));
         instructions.Add(LoweredInstruction.LabelMarker(location, validLabel));
     }
 
@@ -268,13 +268,13 @@ public sealed partial class BoundProgramLowerer
         instructions.Add(LoweredInstruction.CallFunction(location, symbol));
         instructions.Add(LoweredInstruction.JumpIfTrue(location, skipLabel));
 
-        // Код и текст ошибки передаются в RaiseError; формат совпадает с ERROR.
+        // Системная ошибка сохраняет русскую диагностику, а CATCH получает английский Message.
         instructions.Add(LoweredInstruction.LoadLiteral(location, "MB3005", TypeSymbol.String));
         instructions.Add(LoweredInstruction.LoadLiteral(
             location,
             "FOR EACH: источник содержит массив, который ещё не выделен. Выделите массив через DIM с границами или присвойте ему значение.",
             TypeSymbol.String));
-        instructions.Add(LoweredInstruction.RaiseError(location, hasMessage: true));
+        instructions.Add(LoweredInstruction.RaiseSystemError(location));
 
         instructions.Add(LoweredInstruction.LabelMarker(location, skipLabel));
     }

@@ -98,7 +98,7 @@ public sealed partial class Parser
         Diagnostics.Report(
             DiagnosticCodes.ExpectedIdentifier,
             $"Ключевое слово '{token.Text}' нельзя использовать как имя.",
-            CreateDiagnosticLocation(token.Location));
+            token.Location);
     }
 
     private bool IsExpressionNameToken(SyntaxKind kind)
@@ -234,7 +234,7 @@ public sealed partial class Parser
         Diagnostics.Report(
             DiagnosticCodes.UnexpectedToken,
             $"{description}: '{token.Text}'.",
-            CreateDiagnosticLocation(token.Location));
+            token.Location);
     }
 
     private void ReportDuplicateElse(SyntaxToken token)
@@ -242,7 +242,7 @@ public sealed partial class Parser
         Diagnostics.Report(
             DiagnosticCodes.DuplicateElse,
             "В конструкции IF допускается только один блок ELSE.",
-            CreateDiagnosticLocation(token.Location));
+            token.Location);
     }
 
     private void ReportDuplicateCaseElse(SyntaxToken token)
@@ -250,7 +250,7 @@ public sealed partial class Parser
         Diagnostics.Report(
             DiagnosticCodes.DuplicateCaseElse,
             "В конструкции SELECT CASE допускается только один блок CASE ELSE.",
-            CreateDiagnosticLocation(token.Location));
+            token.Location);
     }
 
     private SyntaxToken CreateMissingToken(SyntaxKind kind)

@@ -443,7 +443,7 @@ public sealed partial class BytecodeModuleValidator
                         break;
                     }
 
-                    if (instruction.GetOperand(0) is not (0 or 1 or 2))
+                    if (instruction.GetOperand(0) is not (0 or 1 or 2 or 3))
                     {
                         Report(
                             "BC4120",

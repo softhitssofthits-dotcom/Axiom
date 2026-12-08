@@ -1,3 +1,4 @@
+using Axiom.Core;
 using Axiom.Semantics;
 
 namespace Axiom.Runtime;
@@ -15,6 +16,15 @@ public sealed class RuntimeErrorValue
         Column = column;
         Document = document;
     }
+
+    // Keep the full source range for rethrow; public language fields remain unchanged.
+    internal RuntimeErrorValue(string code, string message, TextLocation location)
+        : this(code, message, location.Line, location.Column, location.Document)
+    {
+        OriginalLocation = location;
+    }
+
+    internal TextLocation? OriginalLocation { get; }
 
     public string Code { get; }
 

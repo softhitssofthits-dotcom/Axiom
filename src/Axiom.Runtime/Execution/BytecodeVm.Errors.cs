@@ -30,7 +30,9 @@ public sealed partial class BytecodeVm
             ReportRuntimeDiagnostic(
                 existingError.Code,
                 existingError.Message,
-                new TextLocation(new TextSpan(0, 0), existingError.Line, existingError.Column, existingError.Document),
+                existingError.OriginalLocation ?? (existingError.Line > 0 && existingError.Column > 0
+                    ? new TextLocation(new TextSpan(0, 0), existingError.Line, existingError.Column, existingError.Document)
+                    : ResolveLocation(frame.Routine.Id, instructionIndex)),
                 preserveMessage: true);
             throw new RuntimeFailureException();
         }
@@ -49,7 +51,7 @@ public sealed partial class BytecodeVm
             throw new RuntimeFailureException();
         }
 
-        ReportRuntimeDiagnostic(code, message ?? $"User error {code}.", location, preserveMessage: true);
+        ReportRuntimeDiagnostic(code, message ?? $"User error {code}.", location, preserveMessage: mode != 3);
         throw new RuntimeFailureException();
     }
 
@@ -211,9 +213,7 @@ public sealed partial class BytecodeVm
         return RuntimeValue.FromRuntimeError(new RuntimeErrorValue(
             diagnostic.Code,
             errorMessage ?? RuntimeErrorMessageFormatter.Format(diagnostic.Code, diagnostic.Message),
-            diagnostic.Location.Line,
-            diagnostic.Location.Column,
-            diagnostic.Location.Document));
+            diagnostic.Location));
     }
 
     private void StoreErrorHandlerCatchValue(BytecodeCallFrame frame, BytecodeErrorHandlerFrame handler, RuntimeValue value)

@@ -53,7 +53,7 @@ public sealed partial class Binder
     {
         _diagnostics.Report(
             DiagnosticCodes.InvalidDictionaryMember,
-            $"Словарь '{displayName}' не обозначается пустыми скобками: укажите ключ в prices[ключ]. Для всех ключей используйте {displayName}.Keys().",
+            $"Словарь '{displayName}' не обозначается пустыми скобками: укажите ключ в {displayName}[ключ]. Для всех ключей используйте {displayName}.Keys().",
             location);
     }
 

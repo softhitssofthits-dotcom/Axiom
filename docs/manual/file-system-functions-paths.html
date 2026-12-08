@@ -113,11 +113,10 @@ DELETEFILE(path)</code></pre><p>Ожидаемый вывод:</p>
 <p>Объект должен существовать; для файловых форм каталог не подходит, для DIRDATEUTC не подходит файл. Фактическая точность зависит от операционной системы и файловой системы: не всякий носитель хранит доли секунды. Строковая форма той же метаданной остаётся доступной и по-прежнему возвращает местное время до секунды.</p>
 <h3>Диагностика</h3>
 <p>Компилятор отклоняет неверное число аргументов и несовместимый тип аргумента. MB3007 возникает, если объект отсутствует, путь не разрешается, метаданные недоступны или вид объекта не совпадает с функцией.</p>
-<h3>Пример</h3><pre><code class="language-axiom">DIM path AS STRING = MAKETEMPFILE("axiom_moment_")
-WRITEFILE(path, "данные")
-DIM moment AS UTCDATETIME = DIRDATEUTC(path)
+<h3>Пример</h3><pre><code class="language-axiom">DIM folder AS STRING = MAKETEMPDIR("axiom_moment_")
+DIM moment AS UTCDATETIME = DIRDATEUTC(folder)
 PRINT RIGHT(moment &amp; "", 1)
-DELETEFILE(path)</code></pre><p>Ожидаемый вывод:</p>
+DELETEDIR(folder)</code></pre><p>Ожидаемый вывод:</p>
 <pre><code>Z</code></pre>
 <h3>См. также</h3>
 <p><a href="date-time-functions-time-zones.html#instant-concept">Календарное время и момент</a>, <a href="function-reference.html">Указатель встроенных функций</a></p></section>

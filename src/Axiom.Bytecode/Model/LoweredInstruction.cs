@@ -835,6 +835,11 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(LoweredInstructionKind.RaiseError, location, valueCount: hasMessage ? 1 : 0);
     }
 
+    public static LoweredInstruction RaiseSystemError(TextLocation location)
+    {
+        return new LoweredInstruction(LoweredInstructionKind.RaiseError, location, valueCount: 3);
+    }
+
     public static LoweredInstruction RaiseExistingError(TextLocation location)
     {
         return new LoweredInstruction(LoweredInstructionKind.RaiseError, location, valueCount: 2);

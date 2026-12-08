@@ -1,0 +1,25 @@
+﻿' Системные ошибки обхода и явно заданный текст ERROR различаются.
+TRY
+    DIM values[] AS INTEGER
+    FOR EACH item IN values[]
+        PRINT item
+    NEXT item
+CATCH err
+    PRINT err.Code
+    PRINT err.Message
+END TRY
+TRY
+    DIM numbers[] AS INTEGER = [1]
+    FOR EACH number IN numbers[]
+        ERASE numbers[]
+    NEXT number
+CATCH err
+    PRINT err.Code
+    PRINT err.Message
+END TRY
+TRY
+    ERROR "MB3014", "Мой текст"
+CATCH err
+    PRINT err.Code
+    PRINT err.Message
+END TRY

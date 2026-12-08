@@ -46,6 +46,11 @@ internal static partial class RuntimeErrorMessageFormatter
             DiagnosticCodes.MissingGraphicsMode => "Required graphics mode is not active.",
             DiagnosticCodes.CallStackOverflow => "Call stack overflow.",
             DiagnosticCodes.NumericDomain => "Argument is outside the numeric domain.",
+            DiagnosticCodes.ArrayAllocation => "Failed to allocate array.",
+            DiagnosticCodes.ExpiredArrayView => "Array view refers to released storage.",
+            DiagnosticCodes.MissingDictionaryKey => "Dictionary does not contain this key.",
+            DiagnosticCodes.DuplicateDictionaryKey => "Dictionary already contains this key.",
+            DiagnosticCodes.SetEntryLimit => "Set entry count exceeds the supported limit.",
             _ => "Runtime operation failed."
         };
         // Непереведённый текст внешнего отказа не попадает в языковое значение.
@@ -101,6 +106,10 @@ internal static partial class RuntimeErrorMessageFormatter
         (" слоя ", " of layer "),
         (" карты ", " of map "),
         (" тайлсета ", " of tileset "),
+        ("Массив был переразмерен или освобождён во время обхода FOR EACH.", "Array was resized or released during FOR EACH."),
+        ("FOR EACH: источник содержит массив, который ещё не выделен. Выделите массив через DIM с границами или присвойте ему значение.", "FOR EACH: source contains an array that has not been allocated. Allocate it with DIM bounds or assign a value to it."),
+        ("Не удалось добавить элемент в множество: число элементов превышает предел ", "Failed to add a set element: the element count exceeds the limit of "),
+        ("Не удалось объединить множества: число элементов превышает предел ", "Failed to union the sets: the element count exceeds the limit of "),
         ("Деление на ноль.", "Division by zero."),
         ("Индексы ", "Indices "),
         (" выходят за границы массива ", " are outside the bounds of array "),
