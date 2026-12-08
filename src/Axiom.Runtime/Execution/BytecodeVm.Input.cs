@@ -177,59 +177,6 @@ public sealed partial class BytecodeVm
             || type == TypeSymbol.DateTime || type == TypeSymbol.UtcDateTime;
     }
 
-    private bool TryParseInputValues(
-        IReadOnlyList<InputTarget> targets,
-        string text,
-        TextLocation location,
-        out RuntimeValue[] values)
-    {
-        ArgumentNullException.ThrowIfNull(targets);
-
-        values = Array.Empty<RuntimeValue>();
-
-        if (targets.Count == 0)
-        {
-            return true;
-        }
-
-        if (targets.Count == 1)
-        {
-            var parsedValue = TryParseInput(targets[0].Type, text.AsSpan(), location);
-            if (parsedValue is null)
-            {
-                ReportInputConversionFailure(targets[0].Type, text, location);
-                return false;
-            }
-
-            values = [parsedValue];
-            return true;
-        }
-
-        if (!TrySplitInputFields(text, targets.Count, location, out var fields))
-        {
-            return false;
-        }
-
-        var parsedValues = new RuntimeValue[targets.Count];
-
-        for (var index = 0; index < targets.Count; index++)
-        {
-            var field = NormalizeInputField(fields[index], trim: true);
-            var parsedValue = TryParseInput(targets[index].Type, field, location);
-
-            if (parsedValue is null)
-            {
-                ReportInputConversionFailure(targets[index].Type, field.ToString(), location);
-                return false;
-            }
-
-            parsedValues[index] = parsedValue;
-        }
-
-        values = parsedValues;
-        return true;
-    }
-
     // Один разбор полей для всех многозначных форм INPUT: две и три цели больше
     // не имеют собственной логики запятых, а сообщение о числе полей считается
     // одинаково.

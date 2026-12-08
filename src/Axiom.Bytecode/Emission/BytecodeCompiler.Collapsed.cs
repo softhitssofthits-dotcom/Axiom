@@ -109,62 +109,6 @@ public sealed partial class BytecodeCompiler
         return true;
     }
 
-    private static bool TryResolveVariableSlotForCollapse(
-        LoweredInstruction instruction,
-        IReadOnlyDictionary<ParameterSymbol, int> parameterSlots,
-        IReadOnlyDictionary<VariableSymbol, int> localSlots,
-        IReadOnlyDictionary<VariableSymbol, int> captureSlots,
-        out Opcode opcode,
-        out int slot)
-    {
-        opcode = default;
-        slot = default;
-
-        if (instruction.Variable is null)
-        {
-            return false;
-        }
-
-        if (instruction.Variable is ParameterSymbol parameter)
-        {
-            if (parameterSlots.TryGetValue(parameter, out slot))
-            {
-                // Слитая раскладка кадра: параметр исполняется общими
-                // LoadLocal/StoreLocal в первых слотах локального пространства.
-                opcode = instruction.Kind == LoweredInstructionKind.StoreVariable ? Opcode.StoreLocal : Opcode.LoadLocal;
-                return true;
-            }
-
-            if (captureSlots.TryGetValue(parameter, out slot))
-            {
-                opcode = instruction.Kind == LoweredInstructionKind.StoreVariable ? Opcode.StoreCapture : Opcode.LoadCapture;
-                return true;
-            }
-
-            return false;
-        }
-
-        if (instruction.Variable.IsGlobal)
-        {
-            opcode = instruction.Kind == LoweredInstructionKind.StoreVariable ? Opcode.StoreGlobal : Opcode.LoadGlobal;
-            return true;
-        }
-
-        if (localSlots.TryGetValue(instruction.Variable, out slot))
-        {
-            opcode = instruction.Kind == LoweredInstructionKind.StoreVariable ? Opcode.StoreLocal : Opcode.LoadLocal;
-            return true;
-        }
-
-        if (captureSlots.TryGetValue(instruction.Variable, out slot))
-        {
-            opcode = instruction.Kind == LoweredInstructionKind.StoreVariable ? Opcode.StoreCapture : Opcode.LoadCapture;
-            return true;
-        }
-
-        return false;
-    }
-
     private static bool TryGetCollapsedComparisonJumpOpcode(
         LoweredInstruction compareInstruction,
         LoweredInstruction jumpInstruction,

@@ -244,19 +244,6 @@ public static class GraphicsEllipseRasterizer
         return (long)rounded;
     }
 
-    private static double EstimateEllipsePerimeter(long radiusX, long radiusY)
-    {
-        var a = Math.Abs((double)radiusX);
-        var b = Math.Abs((double)radiusY);
-        if (a == 0d || b == 0d)
-        {
-            return 0d;
-        }
-
-        var h = Math.Pow(a - b, 2d) / Math.Pow(a + b, 2d);
-        return Math.PI * (a + b) * (1d + (3d * h) / (10d + Math.Sqrt(4d - 3d * h)));
-    }
-
     private static int ClampIterationBudget(double budget)
     {
         if (budget >= int.MaxValue)

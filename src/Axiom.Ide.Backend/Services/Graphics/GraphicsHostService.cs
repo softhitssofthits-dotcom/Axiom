@@ -1960,26 +1960,6 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             });
     }
 
-    private void DrawBoxCore(long x1, long y1, long x2, long y2, int color, bool filled)
-    {
-        var left = Math.Min(x1, x2);
-        var right = Math.Max(x1, x2);
-        var top = Math.Min(y1, y2);
-        var bottom = Math.Max(y1, y2);
-
-        if (filled)
-        {
-            AddFillCore(left, top, right, bottom, color);
-
-            return;
-        }
-
-        DrawLineCore(left, top, right, top, color);
-        DrawLineCore(right, top, right, bottom, color);
-        DrawLineCore(right, bottom, left, bottom, color);
-        DrawLineCore(left, bottom, left, top, color);
-    }
-
     private void DrawCircleCore(
         long centerX,
         long centerY,
@@ -2084,27 +2064,6 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         return viewport.UsesRelativeCoordinates
             ? checked((int)Math.Max(0, viewport.Height))
             : _screenHeight;
-    }
-
-    private void AddFillCore(long left, long top, long right, long bottom, int color)
-    {
-        if (!_inputState.Snapshot.IsScreenActive)
-        {
-            return;
-        }
-
-        var clippedLeft = Math.Max(0, left);
-        var clippedTop = Math.Max(0, top);
-        var clippedRight = Math.Min(_screenWidth - 1L, right);
-        var clippedBottom = Math.Min(_screenHeight - 1L, bottom);
-
-        if (clippedLeft > clippedRight || clippedTop > clippedBottom)
-        {
-            return;
-        }
-
-        _framebuffer?.FillRectangle(clippedLeft, clippedTop, clippedRight, clippedBottom, color);
-        if (_isScreenActive && _gpuRenderer is not null) _gpuRenderer.Enqueue(surface => surface.FillIndexed(clippedLeft, clippedTop, clippedRight, clippedBottom, color));
     }
 
     #endregion

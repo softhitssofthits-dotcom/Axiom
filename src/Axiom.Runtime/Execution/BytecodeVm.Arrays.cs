@@ -661,23 +661,6 @@ public sealed partial class BytecodeVm
         return false;
     }
 
-    private int[] PopArrayIndices(
-        BytecodeCallFrame frame,
-         VmInstruction instruction,
-        int instructionIndex,
-        TextLocation location)
-    {
-        var dimensionCount = instruction.GetOperand(1);
-        var indices = new int[dimensionCount];
-
-        for (var dimension = dimensionCount - 1; dimension >= 0; dimension--)
-        {
-            indices[dimension] = ToArrayIndex(PopValue(frame, instructionIndex), location, dimensionCount, dimension);
-        }
-
-        return indices;
-    }
-
     private PooledIntBuffer RentArrayIndices(
         BytecodeCallFrame frame,
         int instructionIndex,

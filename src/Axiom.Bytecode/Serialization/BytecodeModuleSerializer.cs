@@ -99,13 +99,7 @@ public static partial class BytecodeModuleSerializer
 
         // Регистрируем параметры процедур до таблиц захваченных переменных:
         // один и тот же SymbolId может сначала встретиться в замыкании вложенной процедуры.
-        foreach (var routine in artifact.Routines)
-        {
-            if (routine.Symbol is not null)
-            {
-                GetOrCreateFunctionSymbol(routine.Symbol, functionSymbols, variableSymbols, userDefinedTypes);
-            }
-        }
+        RegisterRoutineSymbols(artifact.Routines, functionSymbols, variableSymbols, userDefinedTypes);
 
         var legacyParameterOffsets = adaptLegacySlots
             ? artifact.Routines.ToDictionary(static routine => routine.Id, static routine => routine.ParameterCount)
@@ -683,6 +677,57 @@ public static partial class BytecodeModuleSerializer
         };
     }
 
+    private static string FunctionIdKey(int id) =>
+        $"id:{id.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private static void RegisterRoutineSymbols(
+        IReadOnlyList<BytecodeRoutineArtifact> routines,
+        Dictionary<string, FunctionSymbol> functionSymbols,
+        Dictionary<string, VariableSymbol> variableSymbols,
+        IReadOnlyDictionary<string, UserDefinedTypeSymbol> userDefinedTypes)
+    {
+        // Routine emission order is not lexical parent order. Resolve explicit
+        // parent identities before constructing immutable FunctionSymbols.
+        // Iteration (not recursion) also rejects cyclic malformed artifacts.
+        var symbolsById = new Dictionary<int, BytecodeFunctionSymbolArtifact>();
+        foreach (var routine in routines)
+        {
+            if (routine.Symbol is { SymbolId: int id } symbol)
+                symbolsById.TryAdd(id, symbol);
+        }
+
+        foreach (var routine in routines)
+        {
+            if (routine.Symbol is not { } current)
+                continue;
+
+            if (current.ContainingRoutineSymbolId is int parentId &&
+                !functionSymbols.ContainsKey(FunctionIdKey(parentId)))
+            {
+                var pending = new Stack<BytecodeFunctionSymbolArtifact>();
+                var visiting = new HashSet<int>();
+                while (current.ContainingRoutineSymbolId is int nextParent &&
+                       !functionSymbols.ContainsKey(FunctionIdKey(nextParent)))
+                {
+                    if (current.SymbolId is int currentId && !visiting.Add(currentId))
+                        throw new InvalidOperationException("Циклическая связь внешних процедур в JSON-снимке байткода.");
+                    pending.Push(current);
+                    if (!symbolsById.TryGetValue(nextParent, out var parent))
+                        throw new InvalidOperationException($"Неизвестный идентификатор внешней процедуры {nextParent} в JSON-снимке байткода.");
+                    current = parent;
+                }
+
+                GetOrCreateFunctionSymbol(current, functionSymbols, variableSymbols, userDefinedTypes);
+                while (pending.TryPop(out var child))
+                    GetOrCreateFunctionSymbol(child, functionSymbols, variableSymbols, userDefinedTypes);
+            }
+            else
+            {
+                GetOrCreateFunctionSymbol(current, functionSymbols, variableSymbols, userDefinedTypes);
+            }
+        }
+    }
+
     private static FunctionSymbol GetOrCreateFunctionSymbol(
         BytecodeFunctionSymbolArtifact function,
         Dictionary<string, FunctionSymbol> functionSymbols,
@@ -690,7 +735,7 @@ public static partial class BytecodeModuleSerializer
         IReadOnlyDictionary<string, UserDefinedTypeSymbol> userDefinedTypes)
     {
         var key = function.SymbolId is int symbolId
-            ? $"id:{symbolId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            ? FunctionIdKey(symbolId)
             : CreateFunctionKey(function);
         if (functionSymbols.TryGetValue(key, out var existing))
         {
@@ -711,10 +756,10 @@ public static partial class BytecodeModuleSerializer
         FunctionSymbol? containingRoutine = null;
         if (function.ContainingRoutineSymbolId is int containingRoutineSymbolId)
         {
-            functionSymbols.TryGetValue($"id:{containingRoutineSymbolId.ToString(System.Globalization.CultureInfo.InvariantCulture)}", out containingRoutine);
+            if (!functionSymbols.TryGetValue(FunctionIdKey(containingRoutineSymbolId), out containingRoutine))
+                throw new InvalidOperationException($"Неизвестный идентификатор внешней процедуры {containingRoutineSymbolId} в JSON-снимке байткода.");
         }
-
-        if (function.ContainingRoutineName is { Length: > 0 })
+        else if (function.ContainingRoutineName is { Length: > 0 })
         {
             containingRoutine ??= functionSymbols.Values.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, function.ContainingRoutineName, StringComparison.Ordinal));

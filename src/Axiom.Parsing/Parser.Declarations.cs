@@ -498,15 +498,6 @@ public sealed partial class Parser
         commaTokens = commas;
     }
 
-    private ParameterSyntax ParseParameter()
-    {
-        var passingKeyword = ParseOptionalPassingKeyword();
-        var identifier = MatchIdentifier();
-        var arrayBounds = Current.Kind == SyntaxKind.OpenBracketToken ? ParseParameterArrayBounds() : null;
-        var typeClause = ParseTypeClause();
-        return new ParameterSyntax(passingKeyword, identifier, typeClause, arrayBounds);
-    }
-
     private SyntaxToken? ParseOptionalPassingKeyword()
     {
         return Current.Kind switch
