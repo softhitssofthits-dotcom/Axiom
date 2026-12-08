@@ -2,9 +2,9 @@
   <!-- Создан scripts/versioning.mjs из versions.json. -->
   <PropertyGroup>
     <AxiomLanguageVersion>0.12.29</AxiomLanguageVersion>
-    <AxiomCompilerVersion>0.13.108</AxiomCompilerVersion>
+    <AxiomCompilerVersion>0.14.1</AxiomCompilerVersion>
     <AxiomIdeVersion>0.15.48</AxiomIdeVersion>
-    <Version Condition="'$(MSBuildProjectName)' != 'Axiom.DesktopHost'">0.13.108</Version>
+    <Version Condition="'$(MSBuildProjectName)' != 'Axiom.DesktopHost'">0.14.1</Version>
     <Version Condition="'$(MSBuildProjectName)' == 'Axiom.DesktopHost'">0.15.48</Version>
   </PropertyGroup>
 </Project>

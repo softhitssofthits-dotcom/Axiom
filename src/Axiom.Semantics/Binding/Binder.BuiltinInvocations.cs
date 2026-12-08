@@ -36,6 +36,7 @@ public sealed partial class Binder
             return BindResolvedBuiltInInvocation(expression, arityMatches[0], location, callableName);
         }
 
+        var diagnosticsBeforeArguments = _diagnostics.Count;
         var rawArguments = expression.Arguments
             .Select(argument => BindExpression(argument))
             .ToArray();
@@ -48,7 +49,7 @@ public sealed partial class Binder
             // BindArrayBuiltInCall, который знает про элементы массива.
             if (matchedDescriptor.BindingKind == BuiltinBindingKind.Array)
             {
-                return BindResolvedBuiltInInvocation(expression, matchedDescriptor, location, callableName);
+                return BindOverloadedArrayInvocation(expression, matchedDescriptor, location, rawArguments, diagnosticsBeforeArguments);
             }
 
             return BindResolvedBuiltInInvocationFromRawArguments(
@@ -71,7 +72,7 @@ public sealed partial class Binder
         // BindArrayBuiltInCall, а не через путь объявленных типов.
         if (selectedDescriptor.BindingKind == BuiltinBindingKind.Array)
         {
-            return BindResolvedBuiltInInvocation(expression, selectedDescriptor, location, callableName);
+            return BindOverloadedArrayInvocation(expression, selectedDescriptor, location, rawArguments, diagnosticsBeforeArguments);
         }
 
         return BindResolvedBuiltInInvocationFromRawArguments(
@@ -79,6 +80,25 @@ public sealed partial class Binder
             selectedDescriptor,
             location,
             rawArguments);
+    }
+
+    // Only the two-argument sort overloads can reuse the probe today.
+    // The first argument has no expected type in either pass. The second can be
+    // reused when no contextual binding is needed. Keep the original path for
+    // contextual conversions and diagnostic-producing probes.
+    private BoundExpression BindOverloadedArrayInvocation(
+        CallExpressionSyntax expression,
+        BuiltinFunctionDescriptor descriptor,
+        TextLocation location,
+        IReadOnlyList<BoundExpression> rawArguments,
+        int diagnosticsBeforeArguments)
+    {
+        var reusable = descriptor.Id is BuiltinFunctionId.ArraySort or BuiltinFunctionId.ArrayToSorted
+            && rawArguments.Count == 2
+            && _diagnostics.Count == diagnosticsBeforeArguments
+            && rawArguments[0].Type is ArrayTypeSymbol;
+
+        return BindArrayBuiltInCall(expression, descriptor, location, reusable ? rawArguments : null);
     }
 
     private static bool IsTemporalArithmeticBuiltinId(BuiltinFunctionId id)
@@ -345,10 +365,11 @@ public sealed partial class Binder
     private BoundExpression BindArrayBuiltInCall(
         CallExpressionSyntax expression,
         BuiltinFunctionDescriptor descriptor,
-        TextLocation location)
+        TextLocation location,
+        IReadOnlyList<BoundExpression>? reusableArguments = null)
     {
         var arguments = new List<BoundExpression>(expression.Arguments.Count);
-        var firstArgument = BindExpression(expression.Arguments[0]);
+        var firstArgument = reusableArguments?[0] ?? BindExpression(expression.Arguments[0]);
         arguments.Add(firstArgument);
 
         if (firstArgument.Type == TypeSymbol.Error)
@@ -371,7 +392,7 @@ public sealed partial class Binder
 
             for (var index = 1; index < expression.Arguments.Count; index++)
             {
-                arguments.Add(BindExpression(expression.Arguments[index]));
+                arguments.Add(reusableArguments?[index] ?? BindExpression(expression.Arguments[index]));
             }
 
             var invalidReturnType = ResolveArrayBuiltInReturnType(descriptor, arrayType);
@@ -385,7 +406,7 @@ public sealed partial class Binder
         // записи упорядочиваются не целиком, а по выбранному полю.
         if (IsSortByFieldInvocation(descriptor.Id, descriptor))
         {
-            return BindArraySortByFieldCall(expression, descriptor, location, arrayType, firstArgument);
+            return BindArraySortByFieldCall(expression, descriptor, location, arrayType, firstArgument, reusableArguments?[1]);
         }
 
         if ((descriptor.Id == BuiltinFunctionId.ArrayBinarySearch
@@ -408,7 +429,7 @@ public sealed partial class Binder
 
             for (var index = 1; index < expression.Arguments.Count; index++)
             {
-                arguments.Add(BindExpression(expression.Arguments[index]));
+                arguments.Add(reusableArguments?[index] ?? BindExpression(expression.Arguments[index]));
             }
 
             var invalidReturnType = ResolveArrayBuiltInReturnType(descriptor, arrayType);
@@ -426,7 +447,7 @@ public sealed partial class Binder
 
             for (var index = 1; index < expression.Arguments.Count; index++)
             {
-                arguments.Add(BindExpression(expression.Arguments[index]));
+                arguments.Add(reusableArguments?[index] ?? BindExpression(expression.Arguments[index]));
             }
 
             var invalidReturnType = ResolveArrayBuiltInReturnType(descriptor, arrayType);
@@ -481,7 +502,9 @@ public sealed partial class Binder
                 continue;
             }
 
-            var boundArgument = BindExpression(expression.Arguments[index], parameterType);
+            var boundArgument = reusableArguments?[index] is { } rawArgument && rawArgument.Type == parameterType
+                ? rawArgument
+                : BindExpression(expression.Arguments[index], parameterType);
             arguments.Add(boundArgument);
             parameterTypes.Add(parameterType);
         }
@@ -509,7 +532,7 @@ public sealed partial class Binder
         BuiltinFunctionDescriptor descriptor,
         TextLocation location,
         ArrayTypeSymbol arrayType,
-        BoundExpression firstArgument)
+        BoundExpression firstArgument, BoundExpression? reusableFieldArgument)
     {
         var arguments = new List<BoundExpression>(expression.Arguments.Count) { firstArgument };
         var parameterTypes = new List<TypeSymbol>(descriptor.Parameters.Count) { arrayType };
@@ -532,7 +555,7 @@ public sealed partial class Binder
         // обнаружится только после запуска, когда массив уже заполнен. Кроме
         // непосредственного литерала принимается строковая константа, значение
         // которой известно заранее: CONST fieldName AS STRING = "Price".
-        var boundFieldArgument = BindExpression(expression.Arguments[1]);
+        var boundFieldArgument = reusableFieldArgument ?? BindExpression(expression.Arguments[1]);
         var fieldName = TryResolveConstantStringName(boundFieldArgument);
         arguments.Add(boundFieldArgument);
         parameterTypes.Add(TypeSymbol.String);

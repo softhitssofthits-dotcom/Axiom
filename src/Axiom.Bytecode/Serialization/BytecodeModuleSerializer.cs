@@ -5,9 +5,10 @@ using Axiom.Semantics;
 
 namespace Axiom.Bytecode;
 
-public static class BytecodeModuleSerializer
+public static partial class BytecodeModuleSerializer
 {
-    public const int CurrentArtifactSchemaVersion = 5;
+    public const int CurrentArtifactSchemaVersion = 6;
+    private const int LocalsPlusSchemaVersion = 5;
 
     /// <summary>
     /// Снимок версии 2 не содержал идентичности TYPE и восстанавливается по
@@ -31,26 +32,33 @@ public static class BytecodeModuleSerializer
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    public static BytecodeModuleArtifact ToArtifact(BytecodeModule module)
+    public static BytecodeModuleArtifact ToArtifact(BytecodeModule module) => ToArtifact(module, CurrentArtifactSchemaVersion);
+
+    public static BytecodeModuleArtifact ToArtifact(BytecodeModule module, int schemaVersion)
     {
         ArgumentNullException.ThrowIfNull(module);
-        var context = new SerializationContext();
+        if (schemaVersion is not (5 or CurrentArtifactSchemaVersion))
+            throw new ArgumentOutOfRangeException(nameof(schemaVersion));
+        var context = new SerializationContext(schemaVersion == CurrentArtifactSchemaVersion);
 
         return new BytecodeModuleArtifact(
-            ArtifactSchemaVersion: CurrentArtifactSchemaVersion,
+            ArtifactSchemaVersion: schemaVersion,
             Header: ToArtifact(module.Header),
             ConstantPool: module.ConstantPool.Entries.Select(ToArtifact).ToArray(),
             Routines: module.Routines.Select(routine => ToArtifact(routine, context)).ToArray(),
             Globals: module.Globals.Select(global => ToArtifact(global, context)).ToArray(),
             Builtins: module.Builtins.Select(builtin => ToArtifact(builtin, context)).ToArray(),
-            TypeDefinitions: context.UserDefinedTypes.Select(ToArtifact).ToArray(),
+            TypeDefinitions: context.UserDefinedTypes.Select(type => ToArtifact(type, context)).ToArray(),
             DebugInfo: module.DebugInfo is null ? null : ToArtifact(module.DebugInfo),
-            EntryPointRoutineId: module.EntryPointRoutineId);
+            EntryPointRoutineId: module.EntryPointRoutineId,
+            TypeTable: context.TypeTable?.Descriptors.ToArray());
     }
 
-    public static string SerializeToJson(BytecodeModule module)
+    public static string SerializeToJson(BytecodeModule module) => SerializeToJson(module, CurrentArtifactSchemaVersion);
+
+    public static string SerializeToJson(BytecodeModule module, int schemaVersion)
     {
-        var artifact = ToArtifact(module);
+        var artifact = ToArtifact(module, schemaVersion);
         return JsonSerializer.Serialize(artifact, JsonOptions);
     }
 
@@ -85,8 +93,9 @@ public static class BytecodeModuleSerializer
 
         var functionSymbols = new Dictionary<string, FunctionSymbol>(StringComparer.Ordinal);
         var variableSymbols = new Dictionary<string, VariableSymbol>(StringComparer.Ordinal);
-        var userDefinedTypes = CreateUserDefinedTypes(artifact.TypeDefinitions, artifact.ArtifactSchemaVersion is null or <= LegacyArtifactSchemaVersion);
-        var adaptLegacySlots = artifact.ArtifactSchemaVersion is null or < CurrentArtifactSchemaVersion;
+        var userDefinedTypes = CreateUserDefinedTypes(artifact.TypeDefinitions, artifact.ArtifactSchemaVersion is null or <= LegacyArtifactSchemaVersion,
+            artifact.ArtifactSchemaVersion == CurrentArtifactSchemaVersion ? artifact.TypeTable ?? throw new InvalidOperationException("Схема 6 требует TypeTable.") : null);
+        var adaptLegacySlots = artifact.ArtifactSchemaVersion is null or < LocalsPlusSchemaVersion;
 
         // Регистрируем параметры процедур до таблиц захваченных переменных:
         // один и тот же SymbolId может сначала встретиться в замыкании вложенной процедуры.
@@ -111,7 +120,7 @@ public static class BytecodeModuleSerializer
         var builtinsById = builtinBindings.ToDictionary(static binding => binding.Id);
         var resultTypesById = artifact.Routines.ToDictionary(
             static routine => routine.Id,
-            routine => ResolveType(routine.ResultType, userDefinedTypes));
+            routine => ResolveType(routine.ResultType, userDefinedTypes, routine.ResultTypeId));
 
         return new BytecodeModule(
             FromArtifact(artifact.Header),
@@ -129,11 +138,15 @@ public static class BytecodeModuleSerializer
             && schemaVersion != CurrentArtifactSchemaVersion
             && schemaVersion != 3
             && schemaVersion != 4
+            && schemaVersion != LocalsPlusSchemaVersion
             && schemaVersion != LegacyArtifactSchemaVersion)
         {
             throw new InvalidOperationException(
-                $"JSON-снимок байткода имеет неподдерживаемую версию схемы {schemaVersion}. Поддерживаются версии {LegacyArtifactSchemaVersion}, 3, 4 и {CurrentArtifactSchemaVersion}.");
+                $"JSON-снимок байткода имеет неподдерживаемую версию схемы {schemaVersion}. Поддерживаются версии {LegacyArtifactSchemaVersion}, 3, 4, 5 и {CurrentArtifactSchemaVersion}.");
         }
+
+        if (artifact.ArtifactSchemaVersion != CurrentArtifactSchemaVersion && artifact.TypeTable is not null)
+            throw new InvalidOperationException("TypeTable допустима только в схеме 6.");
 
         if (artifact.Header is null)
         {
@@ -213,7 +226,7 @@ public static class BytecodeModuleSerializer
             routine.Id,
             routine.Name,
             FromArtifact(routine.Location),
-            ResolveType(routine.ResultType, userDefinedTypes),
+            ResolveType(routine.ResultType, userDefinedTypes, routine.ResultTypeId),
             routine.ParameterCount,
             localSlotCount,
             instructions,
@@ -335,7 +348,7 @@ public static class BytecodeModuleSerializer
         return new BytecodeGlobal(
             global.Slot,
             global.Name,
-            ResolveType(global.Type, userDefinedTypes),
+            ResolveType(global.Type, userDefinedTypes, global.TypeId),
             global.IsReadOnly,
             Enum.Parse<GlobalInitializationStrategy>(global.InitializationStrategy),
             global.FixedStringLength);
@@ -419,7 +432,7 @@ public static class BytecodeModuleSerializer
             CompatibilityToken: header.CompatibilityToken);
     }
 
-    private static BytecodeTypeDefinitionArtifact ToArtifact(UserDefinedTypeSymbol type)
+    private static BytecodeTypeDefinitionArtifact ToArtifact(UserDefinedTypeSymbol type, SerializationContext context)
     {
         // Идентичность записывается только когда она отличается от короткого
         // имени: снимок программы без модулей остаётся прежним.
@@ -429,21 +442,21 @@ public static class BytecodeModuleSerializer
 
         return new BytecodeTypeDefinitionArtifact(
             type.Name,
-            type.Fields.Select(ToArtifact).ToArray(),
+            type.Fields.Select(field => ToArtifact(field, context)).ToArray(),
             identity,
             (type as TupleTypeSymbol)?.ElementNames);
     }
 
-    private static BytecodeTypeFieldArtifact ToArtifact(TypeFieldSymbol field)
+    private static BytecodeTypeFieldArtifact ToArtifact(TypeFieldSymbol field, SerializationContext context)
     {
         return new BytecodeTypeFieldArtifact(
             field.Name,
-            TypeReference(field.Type),
+            context.TypeName(field.Type),
             field.FixedStringLength,
             field.FixedArrayLowerBounds,
             field.FixedArrayUpperBounds,
             field.HasDefaultValue,
-            NormalizeTypeFieldDefaultValue(field));
+            NormalizeTypeFieldDefaultValue(field), context.TypeId(field.Type));
     }
 
     /// <summary>
@@ -512,7 +525,7 @@ public static class BytecodeModuleSerializer
             Id: routine.Id,
             Name: routine.Name,
             Location: ToArtifact(routine.Location),
-            ResultType: TypeReference(routine.ResultType),
+            ResultType: context.TypeName(routine.ResultType),
             ParameterCount: routine.ParameterCount,
             LocalSlotCount: routine.LocalSlotCount,
             IsEntryPoint: routine.IsEntryPoint,
@@ -520,7 +533,7 @@ public static class BytecodeModuleSerializer
             ParameterVariables: routine.ParameterVariables.Select(variable => ToArtifact(variable, context)).ToArray(),
             LocalVariables: routine.LocalVariables.Select(variable => ToArtifact(variable, context)).ToArray(),
             CapturedVariables: routine.CapturedVariables.Select(variable => ToArtifact(variable, context)).ToArray(),
-            Instructions: routine.Instructions.Select(ToArtifact).ToArray());
+            Instructions: routine.Instructions.Select(ToArtifact).ToArray(), ResultTypeId: context.TypeId(routine.ResultType));
     }
 
     private static BytecodeInstructionArtifact ToArtifact(BytecodeInstruction instruction, int index)
@@ -538,10 +551,10 @@ public static class BytecodeModuleSerializer
         return new BytecodeGlobalArtifact(
             Slot: global.Slot,
             Name: global.Name,
-            Type: TypeReference(global.Type),
+            Type: context.TypeName(global.Type),
             IsReadOnly: global.IsReadOnly,
             InitializationStrategy: global.InitializationStrategy.ToString(),
-            FixedStringLength: global.FixedStringLength);
+            FixedStringLength: global.FixedStringLength, TypeId: context.TypeId(global.Type));
     }
 
     private static BuiltinBindingArtifact ToArtifact(BuiltinBinding builtin, SerializationContext context)
@@ -560,13 +573,13 @@ public static class BytecodeModuleSerializer
         return new BytecodeFunctionSymbolArtifact(
             SymbolId: context.GetFunctionId(function),
             Name: function.Name,
-            ReturnType: TypeReference(function.ReturnType),
+            ReturnType: context.TypeName(function.ReturnType),
             IsBuiltIn: function.IsBuiltIn,
             BuiltinId: function.BuiltinId?.ToString(),
             ContainingRoutineSymbolId: function.ContainingRoutine is null ? null : context.GetFunctionId(function.ContainingRoutine),
             ContainingRoutineName: function.ContainingRoutine?.Name,
             Parameters: function.Parameters.Select(parameter => ToArtifact(parameter, context)).ToArray(),
-            HasImplicitSelfReceiver: function.HasImplicitSelfReceiver);
+            HasImplicitSelfReceiver: function.HasImplicitSelfReceiver, ReturnTypeId: context.TypeId(function.ReturnType));
     }
 
     private static BytecodeVariableSymbolArtifact ToArtifact(VariableSymbol variable, SerializationContext context)
@@ -574,11 +587,11 @@ public static class BytecodeModuleSerializer
         return new BytecodeVariableSymbolArtifact(
             SymbolId: context.GetVariableId(variable),
             Name: variable.Name,
-            Type: TypeReference(variable.Type),
+            Type: context.TypeName(variable.Type),
             IsReadOnly: variable.IsReadOnly,
             IsGlobal: variable.IsGlobal,
             FixedStringLength: variable.FixedStringLength,
-            PassingMode: variable is ParameterSymbol parameter ? parameter.PassingMode.ToString() : null);
+            PassingMode: variable is ParameterSymbol parameter ? parameter.PassingMode.ToString() : null, TypeId: context.TypeId(variable.Type));
     }
 
     private static BytecodeDebugInfoArtifact ToArtifact(BytecodeDebugInfo debugInfo)
@@ -681,6 +694,17 @@ public static class BytecodeModuleSerializer
             : CreateFunctionKey(function);
         if (functionSymbols.TryGetValue(key, out var existing))
         {
+            if (userDefinedTypes is TypeResolutionContext { DescriptorTypes: not null })
+            {
+                RequireSameType(existing.ReturnType, ResolveType(function.ReturnType, userDefinedTypes, function.ReturnTypeId));
+                if (existing.Parameters.Count != function.Parameters.Count)
+                    throw new InvalidOperationException("Несогласованное определение символа функции в схеме 6.");
+                for (var index = 0; index < existing.Parameters.Count; index++)
+                {
+                    var parameter = function.Parameters[index];
+                    RequireSameType(existing.Parameters[index].Type, ResolveType(parameter.Type, userDefinedTypes, parameter.TypeId));
+                }
+            }
             return existing;
         }
 
@@ -702,7 +726,7 @@ public static class BytecodeModuleSerializer
         var symbol = new FunctionSymbol(
             function.Name,
             parameters,
-            ResolveType(function.ReturnType, userDefinedTypes),
+            ResolveType(function.ReturnType, userDefinedTypes, function.ReturnTypeId),
             containingRoutine,
             function.IsBuiltIn,
             function.BuiltinId is null ? null : Enum.Parse<BuiltinFunctionId>(function.BuiltinId),
@@ -721,6 +745,8 @@ public static class BytecodeModuleSerializer
         var key = CreateVariableKey(parameter);
         if (variableSymbols.TryGetValue(key, out var existing))
         {
+            if (userDefinedTypes is TypeResolutionContext { DescriptorTypes: not null })
+                RequireSameType(existing.Type, ResolveType(parameter.Type, userDefinedTypes, parameter.TypeId));
             if (existing is ParameterSymbol parameterSymbol)
             {
                 return parameterSymbol;
@@ -728,14 +754,14 @@ public static class BytecodeModuleSerializer
 
             return new ParameterSymbol(
                 parameter.Name,
-                ResolveType(parameter.Type, userDefinedTypes),
+                ResolveType(parameter.Type, userDefinedTypes, parameter.TypeId),
                 ordinal,
                 ParseParameterPassingMode(parameter.PassingMode));
         }
 
         var symbol = new ParameterSymbol(
             parameter.Name,
-            ResolveType(parameter.Type, userDefinedTypes),
+            ResolveType(parameter.Type, userDefinedTypes, parameter.TypeId),
             ordinal,
             ParseParameterPassingMode(parameter.PassingMode));
         variableSymbols[key] = symbol;
@@ -750,12 +776,14 @@ public static class BytecodeModuleSerializer
         var key = CreateVariableKey(variable);
         if (variableSymbols.TryGetValue(key, out var existing))
         {
+            if (userDefinedTypes is TypeResolutionContext { DescriptorTypes: not null })
+                RequireSameType(existing.Type, ResolveType(variable.Type, userDefinedTypes, variable.TypeId));
             return existing;
         }
 
         var symbol = new VariableSymbol(
             variable.Name,
-            ResolveType(variable.Type, userDefinedTypes),
+            ResolveType(variable.Type, userDefinedTypes, variable.TypeId),
             variable.IsReadOnly,
             variable.IsGlobal,
             variable.FixedStringLength);
@@ -767,22 +795,25 @@ public static class BytecodeModuleSerializer
     {
         return variable.SymbolId is int symbolId
             ? $"id:{symbolId.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
-            : $"{variable.IsGlobal}:{variable.Name}:{variable.Type}:{variable.IsReadOnly}:{variable.FixedStringLength?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "<null>"}:{variable.PassingMode ?? "<null>"}";
+            : $"{variable.IsGlobal}:{variable.Name}:{variable.Type ?? variable.TypeId?.ToString(System.Globalization.CultureInfo.InvariantCulture)}:{variable.IsReadOnly}:{variable.FixedStringLength?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "<null>"}:{variable.PassingMode ?? "<null>"}";
     }
 
     private static string CreateFunctionKey(BytecodeFunctionSymbolArtifact function)
     {
-        var parameters = string.Join(",", function.Parameters.Select(static parameter => parameter.Type));
-        return $"{function.IsBuiltIn}:{function.BuiltinId ?? "<null>"}:{function.ContainingRoutineName ?? "<root>"}:{function.Name}({parameters}) AS {function.ReturnType}";
+        var parameters = string.Join(",", function.Parameters.Select(static parameter => parameter.Type ?? parameter.TypeId?.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        return $"{function.IsBuiltIn}:{function.BuiltinId ?? "<null>"}:{function.ContainingRoutineName ?? "<root>"}:{function.Name}({parameters}) AS {function.ReturnType ?? function.ReturnTypeId?.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
     }
 
-    private sealed class SerializationContext
+    private sealed class SerializationContext(bool useTypeTable)
     {
         private readonly Dictionary<FunctionSymbol, int> _functionIds = [];
         private readonly Dictionary<VariableSymbol, int> _variableIds = [];
         private readonly Dictionary<string, UserDefinedTypeSymbol> _userDefinedTypes = new(StringComparer.OrdinalIgnoreCase);
 
         public IReadOnlyList<UserDefinedTypeSymbol> UserDefinedTypes => _userDefinedTypes.Values.ToArray();
+        public TypeTableWriter? TypeTable { get; } = useTypeTable ? new() : null;
+        public string? TypeName(TypeSymbol type) => TypeTable is null ? TypeReference(type) : null;
+        public int? TypeId(TypeSymbol type) => TypeTable?.Register(type);
 
         public int GetFunctionId(FunctionSymbol symbol)
         {
@@ -865,10 +896,11 @@ public static class BytecodeModuleSerializer
     private sealed class TypeResolutionContext(bool legacy) : Dictionary<string, UserDefinedTypeSymbol>(StringComparer.OrdinalIgnoreCase)
     {
         public bool IsLegacy { get; } = legacy;
+        public TypeSymbol[]? DescriptorTypes { get; set; }
     }
 
     private static Dictionary<string, UserDefinedTypeSymbol> CreateUserDefinedTypes(
-        IReadOnlyList<BytecodeTypeDefinitionArtifact>? definitions, bool legacy)
+        IReadOnlyList<BytecodeTypeDefinitionArtifact>? definitions, bool legacy, IReadOnlyList<BytecodeTypeDescriptorArtifact>? descriptors)
     {
         var types = new TypeResolutionContext(legacy);
 
@@ -898,6 +930,8 @@ public static class BytecodeModuleSerializer
             }
         }
 
+        if (descriptors is not null) types.DescriptorTypes = RestoreTypeTable(descriptors, types);
+
         foreach (var definition in definitions ?? [])
         {
             var type = types[GetTypeIdentity(definition)];
@@ -909,7 +943,7 @@ public static class BytecodeModuleSerializer
             type.Complete(definition.Fields
                 .Select(field => new TypeFieldSymbol(
                     field.Name,
-                    ResolveType(field.Type, types),
+                    ResolveType(field.Type, types, field.TypeId),
                     field.FixedStringLength,
                     field.FixedArrayLowerBounds,
                     field.FixedArrayUpperBounds,
@@ -948,9 +982,18 @@ public static class BytecodeModuleSerializer
     }
 
     private static TypeSymbol ResolveType(
-        string name,
-        IReadOnlyDictionary<string, UserDefinedTypeSymbol> userDefinedTypes)
+        string? name,
+        IReadOnlyDictionary<string, UserDefinedTypeSymbol> userDefinedTypes,
+        int? typeId = null)
     {
+        if (userDefinedTypes is TypeResolutionContext { DescriptorTypes: { } table })
+        {
+            if (name is not null || typeId is not int id || (uint)id >= (uint)table.Length)
+                throw new InvalidOperationException("Неверная индексная ссылка на тип в схеме 6.");
+            return table[id];
+        }
+        if (name is null || typeId is not null)
+            throw new InvalidOperationException("Неверная текстовая ссылка на тип прежней схемы.");
         // Старый формат проверял окончание массива первым. Схема 3 явно
         // группирует массивы функций и отличает их от функции, возвращающей массив.
         if (userDefinedTypes is TypeResolutionContext { IsLegacy: true }
@@ -1411,7 +1454,7 @@ public static class BytecodeModuleSerializer
             return null;
         }
 
-        var fieldType = ResolveType(field.Type, userDefinedTypes);
+        var fieldType = ResolveType(field.Type, userDefinedTypes, field.TypeId);
         var value = field.DefaultValue;
 
         if (value is JsonElement json)

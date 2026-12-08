@@ -153,6 +153,8 @@ public sealed partial class BytecodeVm
             // Неконечный результат оставляет стек нетронутым: общий путь
             // формирует действующую диагностику MB3008.
         }
+        if (TryExecutePackedDecimalBinary(stack, Opcode.Add)) return;
+
         var right = stack.PopUnchecked();
         var left = stack.PopUnchecked();
 
@@ -246,6 +248,8 @@ public sealed partial class BytecodeVm
                 return;
             }
         }
+        if (TryExecutePackedDecimalBinary(stack, Opcode.Subtract)) return;
+
         var right = stack.PopUnchecked();
         var left = stack.PopUnchecked();
 
@@ -385,7 +389,7 @@ public sealed partial class BytecodeVm
             return;
         }
 
-        if (TryExecuteLongShift(stack, leftShift: true))
+        if (TryExecutePackedShift(stack, leftShift: true))
         {
             return;
         }
@@ -411,7 +415,7 @@ public sealed partial class BytecodeVm
             return;
         }
 
-        if (TryExecuteLongShift(stack, leftShift: false))
+        if (TryExecutePackedShift(stack, leftShift: false))
         {
             return;
         }
@@ -433,9 +437,9 @@ public sealed partial class BytecodeVm
     /// Счётчик читается как INTEGER или LONG с тем же приведением, что и
     /// GetShiftCount; вне диапазона 0..63 работает прежний путь с MB3005.
     /// </summary>
-    private static bool TryExecuteLongShift(BytecodeEvaluationStack stack, bool leftShift)
+    private static bool TryExecutePackedShift(BytecodeEvaluationStack stack, bool leftShift)
     {
-        if (stack.Count < 2 || !stack.TryReadLong(1, out var value))
+        if (stack.Count < 2 || stack.PeekVmValue(1).Kind is not (VmValueKind.Integer or VmValueKind.Long))
         {
             return false;
         }
@@ -459,8 +463,11 @@ public sealed partial class BytecodeVm
             return false;
         }
 
-        stack.DiscardTop(2);
-        stack.PushLong(leftShift ? value << count : value >> count);
+        var value = stack.PeekVmValue(1);
+        if (value.Kind == VmValueKind.Integer)
+            stack.ReplaceIntegerOperands(leftShift ? value.Integer << count : value.Integer >> count);
+        else
+            stack.ReplaceLongOperands(leftShift ? value.Long << count : value.Long >> count);
         return true;
     }
 
@@ -491,6 +498,12 @@ public sealed partial class BytecodeVm
         if (stack.TryGetImmediateDouble(out var immediateDouble) && double.IsFinite(-immediateDouble))
         {
             stack.ReplaceTopWithDouble(-immediateDouble);
+            return;
+        }
+
+        if (stack.TryGetImmediateDecimal(out var immediateDecimal))
+        {
+            stack.ReplaceTopWithDecimal(-immediateDecimal);
             return;
         }
 
@@ -651,14 +664,39 @@ public sealed partial class BytecodeVm
     }
 
     /// <summary>
-    /// Сравнение двух операндов одного целого типа без материализации:
-    /// сначала INTEGER, затем LONG; прочие сочетания идут прежним путём.
+    /// Сравнение двух операндов одного непосредственного типа без материализации:
+    /// INTEGER, LONG, конечные DOUBLE и календарные значения; прочие сочетания идут прежним путём.
     /// </summary>
     private static bool TryConsumeNumericComparison(BytecodeEvaluationStack stack, Opcode opcode, out bool result)
     {
         return TryConsumeIntegerComparison(stack, opcode, out result)
             || TryConsumeLongComparison(stack, opcode, out result)
+            || TryConsumeDoubleComparison(stack, opcode, out result)
+            || TryConsumeDecimalComparison(stack, opcode, out result)
             || TryConsumeTemporalComparison(stack, opcode, out result);
+    }
+
+    private static bool TryConsumeDoubleComparison(BytecodeEvaluationStack stack, Opcode opcode, out bool result)
+    {
+        result = false;
+        // Не меняем договор сравнения неконечных или смешанных значений:
+        // они остаются в общем пути с прежним порядком сравнений.
+        if (!stack.TryGetDoubleOperands(out var left, out var right)
+            || !double.IsFinite(left) || !double.IsFinite(right))
+            return false;
+
+        result = opcode switch
+        {
+            Opcode.CompareEqual => left == right,
+            Opcode.CompareNotEqual => left != right,
+            Opcode.CompareLess => left < right,
+            Opcode.CompareLessOrEqual => left <= right,
+            Opcode.CompareGreater => left > right,
+            Opcode.CompareGreaterOrEqual => left >= right,
+            _ => throw new InvalidOperationException("Неподдерживаемое сравнение DOUBLE.")
+        };
+        stack.DiscardTop(2);
+        return true;
     }
 
     // Упакованные календарные операнды сравниваются по номеру дня или тикам
@@ -945,6 +983,12 @@ public sealed partial class BytecodeVm
             return;
         }
 
+        if (TryCheckPackedFor(frame, instruction.GetOperand(0), instruction.GetOperand(1), instruction.GetOperand(2), out var packedDone))
+        {
+            if (packedDone) frame.InstructionPointer = instruction.GetOperand(3);
+            return;
+        }
+
         frame.LoadForLoopLocalValues(
             instruction.GetOperand(0),
             instruction.GetOperand(1),
@@ -1015,6 +1059,20 @@ public sealed partial class BytecodeVm
                 // Сохраняем операнды для прежней диагностики переполнения.
             }
         }
+        // Однотипная пара DOUBLE остаётся в распакованном стеке.
+        // Неконечный результат оставляет операнды для прежней диагностики.
+        if (stack.TryGetDoubleOperands(out var doubleLeft, out var doubleRight))
+        {
+            var product = doubleLeft * doubleRight;
+            if (double.IsFinite(product))
+            {
+                stack.ReplaceDoubleOperands(product);
+                return;
+            }
+        }
+
+        if (TryExecutePackedDecimalBinary(stack, Opcode.Multiply)) return;
+
         var right = stack.PopUnchecked();
         var left = stack.PopUnchecked();
 
@@ -1030,6 +1088,20 @@ public sealed partial class BytecodeVm
     private void ExecuteDivideInstruction(BytecodeCallFrame frame, int instructionIndex)
     {
         var stack = frame.EvaluationStack;
+        // Деление на +/-0 и переполнение не изменяют стек: общий путь
+        // сохраняет точную диагностику, координаты и обработку CATCH.
+        if (stack.TryGetDoubleOperands(out var doubleLeft, out var doubleRight) && doubleRight != 0d)
+        {
+            var quotient = doubleLeft / doubleRight;
+            if (double.IsFinite(quotient))
+            {
+                stack.ReplaceDoubleOperands(quotient);
+                return;
+            }
+        }
+
+        if (TryExecutePackedDecimalBinary(stack, Opcode.Divide)) return;
+
         var right = stack.PopUnchecked();
         var left = stack.PopUnchecked();
 
@@ -1100,6 +1172,8 @@ public sealed partial class BytecodeVm
             {
             }
         }
+
+        if (TryAdvancePackedFor(frame, currentSlot, instruction.GetOperand(1))) return;
 
         frame.LoadForLoopAdvanceValues(currentSlot, instruction.GetOperand(1), out var current, out var step);
 
@@ -1188,6 +1262,12 @@ public sealed partial class BytecodeVm
             }
         }
 
+        if (TryAdvancePackedFor(frame, counterSlot, stepSlot))
+        {
+            StepForLoopLocalCheck(frame, instruction, instructionIndex, bodyEntry, exitTarget);
+            return;
+        }
+
         frame.LoadForLoopAdvanceValues(counterSlot, stepSlot, out var current, out var step);
 
         if (TryAdvanceLocalForLoop(current, step, out var nextValue))
@@ -1236,6 +1316,12 @@ public sealed partial class BytecodeVm
         {
             var done = longStep > 0L ? longCurrent > longEnd : longCurrent < longEnd;
             frame.InstructionPointer = done ? exitTarget : bodyEntry;
+            return;
+        }
+
+        if (TryCheckPackedFor(frame, counterSlot, limitSlot, stepSlot, out var packedDone))
+        {
+            frame.InstructionPointer = packedDone ? exitTarget : bodyEntry;
             return;
         }
 
@@ -1323,6 +1409,51 @@ public sealed partial class BytecodeVm
         }
 
         return false;
+    }
+
+    private static bool TryExecutePackedDecimalBinary(BytecodeEvaluationStack stack, Opcode opcode)
+    {
+        if (!stack.TryGetDecimalOperands(out var left, out var right)
+            || (opcode == Opcode.Divide && right == 0m))
+            return false;
+
+        try
+        {
+            var value = opcode switch
+            {
+                Opcode.Add => left + right,
+                Opcode.Subtract => left - right,
+                Opcode.Multiply => left * right,
+                Opcode.Divide => left / right,
+                _ => throw new InvalidOperationException("Неподдерживаемая операция DECIMAL.")
+            };
+            stack.ReplaceDecimalOperands(value);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            // Операнды остаются на стеке для исходной диагностики.
+            return false;
+        }
+    }
+
+    private static bool TryConsumeDecimalComparison(BytecodeEvaluationStack stack, Opcode opcode, out bool result)
+    {
+        result = false;
+        if (!stack.TryGetDecimalOperands(out var left, out var right)) return false;
+        var comparison = decimal.Compare(left, right);
+        result = opcode switch
+        {
+            Opcode.CompareEqual => comparison == 0,
+            Opcode.CompareNotEqual => comparison != 0,
+            Opcode.CompareLess => comparison < 0,
+            Opcode.CompareLessOrEqual => comparison <= 0,
+            Opcode.CompareGreater => comparison > 0,
+            Opcode.CompareGreaterOrEqual => comparison >= 0,
+            _ => throw new InvalidOperationException("Неподдерживаемое сравнение DECIMAL.")
+        };
+        stack.DiscardTop(2);
+        return true;
     }
 
     private static bool TryEvaluateHotAdd(RuntimeValue left, RuntimeValue right, out RuntimeValue result)
@@ -1765,6 +1896,42 @@ public sealed partial class BytecodeVm
             }
         }
 
+        return false;
+    }
+
+    private static bool TryCheckPackedFor(BytecodeCallFrame frame, int counter, int limit, int step, out bool done)
+    {
+        done = false;
+        if (!frame.TryReadLocalPacked(counter, out var a) || !frame.TryReadLocalPacked(limit, out var b)
+            || !frame.TryReadLocalPacked(step, out var c) || a.Kind != b.Kind || a.Kind != c.Kind)
+            return false;
+        if (a.Kind == VmValueKind.Decimal)
+        {
+            done = c.Decimal > 0m ? a.Decimal > b.Decimal : a.Decimal < b.Decimal;
+            return true;
+        }
+        if (a.Kind == VmValueKind.Double)
+        {
+            done = c.Double > 0d ? a.Double > b.Double : a.Double < b.Double;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryAdvancePackedFor(BytecodeCallFrame frame, int counter, int step)
+    {
+        if (!frame.TryReadLocalPacked(counter, out var a) || !frame.TryReadLocalPacked(step, out var b) || a.Kind != b.Kind)
+            return false;
+        if (a.Kind == VmValueKind.Decimal)
+        {
+            try { return frame.TryStoreImmediatePacked(counter, VmValue.FromDecimal(a.Decimal + b.Decimal), TypeSymbol.Decimal); }
+            catch (OverflowException) { return false; }
+        }
+        if (a.Kind == VmValueKind.Double)
+        {
+            var next = a.Double + b.Double;
+            return double.IsFinite(next) && frame.TryStoreImmediateDouble(counter, next);
+        }
         return false;
     }
 

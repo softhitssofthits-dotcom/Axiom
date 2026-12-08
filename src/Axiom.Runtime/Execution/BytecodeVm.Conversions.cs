@@ -57,7 +57,7 @@ public sealed partial class BytecodeVm
             }
             else
             {
-                frame.EvaluationStack.PushUnchecked(RuntimeValue.FromDecimal(integerValue));
+                frame.EvaluationStack.PushDecimal(integerValue);
             }
 
             return;
@@ -82,7 +82,7 @@ public sealed partial class BytecodeVm
             }
             else
             {
-                frame.EvaluationStack.PushUnchecked(RuntimeValue.FromDecimal(longValue));
+                frame.EvaluationStack.PushDecimal(longValue);
             }
 
             return;
@@ -92,6 +92,21 @@ public sealed partial class BytecodeVm
             && frame.EvaluationStack.TryGetImmediateInteger(out _))
         {
             // Непосредственный INTEGER остаётся распакованным.
+            return;
+        }
+
+        if (typeCode == BytecodeScalarTypeCode.Double
+            && frame.EvaluationStack.TryGetImmediateDouble(out _))
+        {
+            // Преобразование в тот же тип не материализует значение.
+            return;
+        }
+
+        if (typeCode is BytecodeScalarTypeCode.Decimal or BytecodeScalarTypeCode.Double
+            && frame.EvaluationStack.TryGetImmediateDecimal(out var immediateDecimal))
+        {
+            if (typeCode == BytecodeScalarTypeCode.Double)
+                frame.EvaluationStack.ReplaceTopWithDouble((double)immediateDecimal);
             return;
         }
 
@@ -140,7 +155,7 @@ public sealed partial class BytecodeVm
 
             if (value.Type == TypeSymbol.Decimal)
             {
-                frame.EvaluationStack.PushUnchecked(RuntimeValue.FromDouble((double)GetDecimalUnchecked(value)));
+                frame.EvaluationStack.PushDouble((double)GetDecimalUnchecked(value));
                 return;
             }
         }

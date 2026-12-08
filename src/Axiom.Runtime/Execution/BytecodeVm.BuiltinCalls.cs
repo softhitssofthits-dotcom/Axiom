@@ -54,6 +54,12 @@ public sealed partial class BytecodeVm
                     return;
                 break;
 
+            case BuiltinFastPathKind.NumericImmediate:
+                if (executionInfo.ReturnsValue && executionInfo.IsReverseExecutionSafe
+                    && TryHandleNumericImmediate(frame, executionInfo.CanonicalId, argumentCount))
+                    return;
+                break;
+
             case BuiltinFastPathKind.ArrayPushImmediate:
                 if (argumentCount == 2 && !executionInfo.ReturnsValue && executionInfo.IsReverseExecutionSafe
                     && TryHandleArrayPushImmediate(frame))
@@ -63,6 +69,7 @@ public sealed partial class BytecodeVm
             case BuiltinFastPathKind.ImmediateDoubleMath:
                 if (argumentCount == 1 && executionInfo.ReturnsValue && executionInfo.IsReverseExecutionSafe
                     && frame.EvaluationStack.TryGetImmediateDouble(out var mathOperand)
+                    && double.IsFinite(mathOperand)
                     && TryComputeImmediateDoubleMath(executionInfo.CanonicalId, mathOperand, out var mathResult))
                 {
                     frame.EvaluationStack.ReplaceTopWithDouble(mathResult);
@@ -184,6 +191,16 @@ public sealed partial class BytecodeVm
             return true;
         }
 
+        if (stack.TryGetImmediateDecimal(out var decimalValue))
+        {
+            var truncated = decimal.Truncate(decimalValue);
+            if (truncated >= int.MinValue && truncated <= int.MaxValue)
+            {
+                stack.ReplaceTopWithInteger((int)truncated);
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -201,6 +218,26 @@ public sealed partial class BytecodeVm
             return true;
         }
 
+        if (stack.TryGetImmediateDouble(out var doubleValue))
+        {
+            var truncated = Math.Truncate(doubleValue);
+            if (double.IsFinite(truncated) && truncated >= -9223372036854775808d && truncated < 9223372036854775808d)
+            {
+                stack.ReplaceTopWithLong((long)truncated);
+                return true;
+            }
+        }
+
+        if (stack.TryGetImmediateDecimal(out var decimalValue))
+        {
+            var truncated = decimal.Truncate(decimalValue);
+            if (truncated >= long.MinValue && truncated <= long.MaxValue)
+            {
+                stack.ReplaceTopWithLong((long)truncated);
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -209,6 +246,25 @@ public sealed partial class BytecodeVm
         if (frame.EvaluationStack.TryGetImmediateInteger(out var integerValue) && integerValue != int.MinValue)
         {
             frame.EvaluationStack.ReplaceImmediateInteger(integerValue < 0 ? -integerValue : integerValue);
+            return true;
+        }
+
+        var stack = frame.EvaluationStack;
+        if (stack.TryGetImmediateDecimal(out var decimalValue))
+        {
+            stack.ReplaceTopWithDecimal(Math.Abs(decimalValue));
+            return true;
+        }
+
+        if (stack.TryGetImmediateLong(out var longValue) && longValue != long.MinValue)
+        {
+            stack.ReplaceTopWithLong(Math.Abs(longValue));
+            return true;
+        }
+
+        if (stack.TryGetImmediateDouble(out var doubleValue) && double.IsFinite(doubleValue))
+        {
+            stack.ReplaceTopWithDouble(Math.Abs(doubleValue));
             return true;
         }
 
@@ -913,6 +969,9 @@ public sealed partial class BytecodeVm
             case BuiltinFunctionId.Cosh:
                 result = Math.Cosh(operand);
                 break;
+            case BuiltinFunctionId.Tanh:
+                result = Math.Tanh(operand);
+                break;
             case BuiltinFunctionId.Sqr:
                 if (operand < 0d) { result = 0d; return false; }
                 result = Math.Sqrt(operand);
@@ -1179,6 +1238,7 @@ public sealed partial class BytecodeVm
     internal enum BuiltinFastPathKind
     {
         None,
+        NumericImmediate,
         CIntImmediate,
         CLngImmediate,
         AbsImmediate,
@@ -1233,6 +1293,21 @@ public sealed partial class BytecodeVm
         {
             switch (id)
             {
+                case BuiltinFunctionId.CDbl:
+                case BuiltinFunctionId.CDec:
+                case BuiltinFunctionId.Int:
+                case BuiltinFunctionId.Sgn:
+                case BuiltinFunctionId.Floor:
+                case BuiltinFunctionId.Ceil:
+                case BuiltinFunctionId.Round:
+                case BuiltinFunctionId.Fix:
+                case BuiltinFunctionId.Min:
+                case BuiltinFunctionId.Max:
+                case BuiltinFunctionId.Clamp:
+                case BuiltinFunctionId.Pow:
+                case BuiltinFunctionId.SetSign:
+                case BuiltinFunctionId.Atn2:
+                    return BuiltinFastPathKind.NumericImmediate;
                 case BuiltinFunctionId.CInt:
                     return BuiltinFastPathKind.CIntImmediate;
                 case BuiltinFunctionId.CLng:
@@ -1265,6 +1340,7 @@ public sealed partial class BytecodeVm
                 case BuiltinFunctionId.Asinh:
                 case BuiltinFunctionId.Sinh:
                 case BuiltinFunctionId.Cosh:
+                case BuiltinFunctionId.Tanh:
                 case BuiltinFunctionId.Sqr:
                 case BuiltinFunctionId.Log:
                 case BuiltinFunctionId.Log10:

@@ -71,6 +71,44 @@ internal sealed class BytecodeEvaluationStack
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void PushDouble(double value) => PushVmValue(VmValue.FromDouble(value));
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void PushDecimal(decimal value) => PushVmValue(VmValue.FromDecimal(value));
+
+    public bool TryGetDecimalOperands(out decimal left, out decimal right)
+    {
+        var index = Count - 2;
+        if (index >= 0 && _items[index].Kind == VmValueKind.Decimal && _items[index + 1].Kind == VmValueKind.Decimal)
+        {
+            left = _items[index].Decimal;
+            right = _items[index + 1].Decimal;
+            return true;
+        }
+
+        left = right = 0m;
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetImmediateDecimal(out decimal value)
+    {
+        if (Count > 0 && _items[Count - 1].Kind == VmValueKind.Decimal)
+        {
+            value = _items[Count - 1].Decimal;
+            return true;
+        }
+
+        value = 0m;
+        return false;
+    }
+
+    public void ReplaceDecimalOperands(decimal value)
+    {
+        Count -= 2;
+        PushDecimal(value);
+    }
+
+    public void ReplaceTopWithDecimal(decimal value) => _items[Count - 1] = VmValue.FromDecimal(value);
+
     public bool TryGetIntegerOperands(out int left, out int right)
     {
         var index = Count - 2;

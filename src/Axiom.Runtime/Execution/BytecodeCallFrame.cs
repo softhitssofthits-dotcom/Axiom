@@ -604,7 +604,16 @@ internal sealed class BytecodeCallFrame
     /// тип слота обязан совпадать с видом упакованного значения; общий слот
     /// (BYREF, замыкание) даёт отказ общему пути записи.
     /// </summary>
-    internal bool TryStoreImmediateTemporal(int slot, VmValue packed, TypeSymbol declaredType)
+    internal bool TryReadLocalPacked(int slot, out VmValue value)
+    {
+        value = default;
+        if ((uint)slot >= (uint)_locals.Length || (_hasSharedLocals && _sharedLocals![slot] is not null))
+            return false;
+        value = _locals[slot];
+        return value.Kind is VmValueKind.Decimal or VmValueKind.Double;
+    }
+
+    internal bool TryStoreImmediatePacked(int slot, VmValue packed, TypeSymbol declaredType)
     {
         if ((uint)slot >= (uint)Routine.LocalVariables.Count
             || Routine.LocalVariables[slot].Type != declaredType

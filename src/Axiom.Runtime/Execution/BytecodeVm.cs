@@ -430,7 +430,7 @@ public sealed partial class BytecodeVm
                     case Opcode.StoreLocal:
                         if (TryStoreLocalImmediates(frame, stack, instruction.A))
                             stack.DiscardTop(1);
-                        else if (TryStoreLocalTemporalImmediates(frame, stack, instruction.A))
+                        else if (TryStoreLocalPackedImmediates(frame, stack, instruction.A))
                             stack.DiscardTop(1);
                         else
                             frame.StoreLocalValue(instruction.A, PopValue(frame, ip));
@@ -457,7 +457,7 @@ public sealed partial class BytecodeVm
                     case Opcode.StoreGlobal:
                         if (TryStoreGlobalImmediates(instruction.A, stack))
                             stack.DiscardTop(1);
-                        else if (TryStoreGlobalTemporalImmediates(instruction.A, stack))
+                        else if (TryStoreGlobalPackedImmediates(instruction.A, stack))
                             stack.DiscardTop(1);
                         else
                             StoreGlobalUnchecked(instruction.A, PopValue(frame, ip));
@@ -1363,12 +1363,12 @@ public sealed partial class BytecodeVm
     /// объявленный тип слота совпадает и слот не является общим.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryStoreLocalTemporalImmediates(BytecodeCallFrame frame, BytecodeEvaluationStack stack, int slot)
+    private static bool TryStoreLocalPackedImmediates(BytecodeCallFrame frame, BytecodeEvaluationStack stack, int slot)
     {
         var packed = stack.PeekVmValue(0);
         var kind = packed.Kind;
         if (kind is not (VmValueKind.Date or VmValueKind.Time
-            or VmValueKind.DateTime or VmValueKind.UtcDateTime)
+            or VmValueKind.DateTime or VmValueKind.UtcDateTime or VmValueKind.Decimal)
             || (uint)slot >= (uint)frame.Routine.LocalVariables.Count)
         {
             return false;
@@ -1376,12 +1376,13 @@ public sealed partial class BytecodeVm
 
         var declaredType = kind switch
         {
+            VmValueKind.Decimal => TypeSymbol.Decimal,
             VmValueKind.Date => TypeSymbol.Date,
             VmValueKind.Time => TypeSymbol.Time,
             VmValueKind.DateTime => TypeSymbol.DateTime,
             _ => TypeSymbol.UtcDateTime
         };
-        return frame.TryStoreImmediateTemporal(slot, packed, declaredType);
+        return frame.TryStoreImmediatePacked(slot, packed, declaredType);
     }
 
     /// <summary>
@@ -1408,12 +1409,12 @@ public sealed partial class BytecodeVm
     /// объявленного типа и существовании слота.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryStoreGlobalTemporalImmediates(int slot, BytecodeEvaluationStack stack)
+    private bool TryStoreGlobalPackedImmediates(int slot, BytecodeEvaluationStack stack)
     {
         var packed = stack.PeekVmValue(0);
         var kind = packed.Kind;
         if (kind is not (VmValueKind.Date or VmValueKind.Time
-            or VmValueKind.DateTime or VmValueKind.UtcDateTime)
+            or VmValueKind.DateTime or VmValueKind.UtcDateTime or VmValueKind.Decimal)
             || (uint)slot >= (uint)_globalValuesBySlot.Length
             || !_hasGlobalSlot[slot]
             || !_prepared.TryGetGlobal(slot, out var global))
@@ -1423,6 +1424,7 @@ public sealed partial class BytecodeVm
 
         var declaredType = kind switch
         {
+            VmValueKind.Decimal => TypeSymbol.Decimal,
             VmValueKind.Date => TypeSymbol.Date,
             VmValueKind.Time => TypeSymbol.Time,
             VmValueKind.DateTime => TypeSymbol.DateTime,
@@ -1482,7 +1484,7 @@ public sealed partial class BytecodeVm
             case Opcode.StoreGlobal:
                 if (TryStoreGlobalImmediates(instruction.GetOperand(0), frame.EvaluationStack))
                     frame.EvaluationStack.DiscardTop(1);
-                else if (TryStoreGlobalTemporalImmediates(instruction.GetOperand(0), frame.EvaluationStack))
+                else if (TryStoreGlobalPackedImmediates(instruction.GetOperand(0), frame.EvaluationStack))
                     frame.EvaluationStack.DiscardTop(1);
                 else
                     StoreGlobalUnchecked(instruction.GetOperand(0), PopValue(frame, instructionIndex));
@@ -1506,7 +1508,7 @@ public sealed partial class BytecodeVm
             case Opcode.StoreLocal:
                 if (TryStoreLocalImmediates(frame, frame.EvaluationStack, instruction.GetOperand(0)))
                     frame.EvaluationStack.DiscardTop(1);
-                else if (TryStoreLocalTemporalImmediates(frame, frame.EvaluationStack, instruction.GetOperand(0)))
+                else if (TryStoreLocalPackedImmediates(frame, frame.EvaluationStack, instruction.GetOperand(0)))
                     frame.EvaluationStack.DiscardTop(1);
                 else
                     frame.StoreLocalValue(instruction.GetOperand(0), PopValue(frame, instructionIndex));
@@ -2292,6 +2294,20 @@ public sealed partial class BytecodeVm
             CacheReusableFrame(frame);
             if (_callStack.Count > 0 && !discard)
                 CurrentFrame.EvaluationStack.PushDouble(doubleResult);
+            return;
+        }
+
+        if (frame.Routine.ResultType == TypeSymbol.Decimal && frame.ErrorHandlerCount == 0
+            && !frame.HasCallbackContinuation && frame.EvaluationStack.Count > 0
+            && frame.EvaluationStack.PeekVmValue().Kind == VmValueKind.Decimal)
+        {
+            var packed = frame.EvaluationStack.PeekVmValue();
+            var discard = frame.DiscardReturnValue;
+            frame.EvaluationStack.DiscardTop(1);
+            _callStack.Pop();
+            CacheReusableFrame(frame);
+            if (_callStack.Count > 0 && !discard)
+                CurrentFrame.EvaluationStack.PushVmValue(packed);
             return;
         }
 

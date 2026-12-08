@@ -11,7 +11,8 @@ public sealed record BytecodeModuleArtifact(
     IReadOnlyList<BuiltinBindingArtifact> Builtins,
     IReadOnlyList<BytecodeTypeDefinitionArtifact> TypeDefinitions,
     BytecodeDebugInfoArtifact? DebugInfo,
-    int EntryPointRoutineId);
+    int EntryPointRoutineId,
+    IReadOnlyList<BytecodeTypeDescriptorArtifact>? TypeTable = null);
 
 public sealed record BytecodeHeaderArtifact(
     string FormatVersion,
@@ -28,7 +29,7 @@ public sealed record BytecodeRoutineArtifact(
     int Id,
     string Name,
     TextLocationArtifact Location,
-    string ResultType,
+    string? ResultType,
     int ParameterCount,
     int LocalSlotCount,
     bool IsEntryPoint,
@@ -36,7 +37,8 @@ public sealed record BytecodeRoutineArtifact(
     IReadOnlyList<BytecodeVariableSymbolArtifact> ParameterVariables,
     IReadOnlyList<BytecodeVariableSymbolArtifact> LocalVariables,
     IReadOnlyList<BytecodeVariableSymbolArtifact> CapturedVariables,
-    IReadOnlyList<BytecodeInstructionArtifact> Instructions);
+    IReadOnlyList<BytecodeInstructionArtifact> Instructions,
+    int? ResultTypeId = null);
 
 public sealed record BytecodeInstructionArtifact(
     int Index,
@@ -46,10 +48,11 @@ public sealed record BytecodeInstructionArtifact(
 public sealed record BytecodeGlobalArtifact(
     int Slot,
     string Name,
-    string Type,
+    string? Type,
     bool IsReadOnly,
     string InitializationStrategy,
-    int? FixedStringLength);
+    int? FixedStringLength,
+    int? TypeId = null);
 
 public sealed record BuiltinBindingArtifact(
     int Id,
@@ -62,22 +65,24 @@ public sealed record BuiltinBindingArtifact(
 public sealed record BytecodeFunctionSymbolArtifact(
     int? SymbolId,
     string Name,
-    string ReturnType,
+    string? ReturnType,
     bool IsBuiltIn,
     string? BuiltinId,
     int? ContainingRoutineSymbolId,
     string? ContainingRoutineName,
     IReadOnlyList<BytecodeVariableSymbolArtifact> Parameters,
-    bool HasImplicitSelfReceiver = false);
+    bool HasImplicitSelfReceiver = false,
+    int? ReturnTypeId = null);
 
 public sealed record BytecodeVariableSymbolArtifact(
     int? SymbolId,
     string Name,
-    string Type,
+    string? Type,
     bool IsReadOnly,
     bool IsGlobal,
     int? FixedStringLength,
-    string? PassingMode = null);
+    string? PassingMode = null,
+    int? TypeId = null);
 
 public sealed record BytecodeTypeDefinitionArtifact(
     string Name,
@@ -87,12 +92,13 @@ public sealed record BytecodeTypeDefinitionArtifact(
 
 public sealed record BytecodeTypeFieldArtifact(
     string Name,
-    string Type,
+    string? Type,
     int? FixedStringLength,
     IReadOnlyList<int>? FixedArrayLowerBounds,
     IReadOnlyList<int>? FixedArrayUpperBounds,
     bool HasDefaultValue,
-    object? DefaultValue);
+    object? DefaultValue,
+    int? TypeId = null);
 
 public sealed record BytecodeDebugInfoArtifact(
     IReadOnlyList<SourceInstructionMapArtifact> InstructionMap,
@@ -124,3 +130,17 @@ public sealed record TextLocationArtifact(
     [JsonIgnore]
     public int SpanEnd => SpanStart + SpanLength;
 }
+
+// Индекс записи в TypeTable является её идентификатором.
+// Составные дескрипторы ссылаются только на предшествующие записи;
+// TYPE/tuple ссылаются на отдельно восстановленные определения.
+public sealed record BytecodeTypeDescriptorArtifact(
+    string Kind,
+    string? Name = null,
+    int? ElementTypeId = null,
+    int? KeyTypeId = null,
+    int? ValueTypeId = null,
+    int? Rank = null,
+    int? ReturnTypeId = null,
+    IReadOnlyList<int>? ParameterTypeIds = null,
+    IReadOnlyList<string>? ParameterPassingModes = null);

@@ -21,6 +21,9 @@ internal struct VmValue
 {
     [FieldOffset(0)] public VmValueKind Kind;
 
+    // DECIMAL: знак и масштаб в свободном байте, 96 бит мантиссы в Integer/Long.
+    [FieldOffset(1)] private byte _decimalScaleAndSign;
+
     /// <summary>INTEGER; для BOOLEAN — 0 или 1.</summary>
     [FieldOffset(4)] public int Integer;
 
@@ -63,6 +66,22 @@ internal struct VmValue
         return result;
     }
 
+    public static VmValue FromDecimal(decimal value)
+    {
+        Span<int> bits = stackalloc int[4];
+        decimal.GetBits(value, bits);
+        VmValue result = default;
+        result.Kind = VmValueKind.Decimal;
+        result.Integer = bits[0];
+        result.Long = unchecked((long)((ulong)(uint)bits[1] | ((ulong)(uint)bits[2] << 32)));
+        result._decimalScaleAndSign = (byte)(((bits[3] >> 16) & 0x1f) | ((bits[3] >> 24) & 0x80));
+        return result;
+    }
+
+    public readonly decimal Decimal => new(Integer, unchecked((int)Long),
+        unchecked((int)(Long >> 32)), (_decimalScaleAndSign & 0x80) != 0,
+        (byte)(_decimalScaleAndSign & 0x1f));
+
     public static VmValue FromBoolean(bool value)
     {
         VmValue result = default;
@@ -73,7 +92,7 @@ internal struct VmValue
         return result;
     }
 
-    /// <summary>Ссылочное значение: строки, DECIMAL, даты, массивы, записи и прочее.</summary>
+    /// <summary>Ссылочное значение: строки, массивы, записи и прочее.</summary>
     // Упакованные календарные виды: значения держатся в существующих полях
     // тех же 24 байтов (DATE — номер дня в Integer, TIME/DATETIME — тики в
     // Long, вид System.DateTime — в Integer), поэтому даты и время в стеке,
@@ -118,7 +137,7 @@ internal struct VmValue
         return result;
     }
 
-    /// <summary>Ссылочное значение: строки, DECIMAL, массивы, записи и прочее.</summary>
+    /// <summary>Ссылочное значение: строки, массивы, записи и прочее.</summary>
     public static VmValue FromObject(RuntimeValue value)
     {
         VmValue result = default;
@@ -156,6 +175,11 @@ internal struct VmValue
         if (type == TypeSymbol.Double)
         {
             return FromDouble(value.AsDouble());
+        }
+
+        if (type == TypeSymbol.Decimal)
+        {
+            return WithCachedMaterialization(FromDecimal(value.AsDecimal()), value);
         }
 
         if (type == TypeSymbol.Boolean)
@@ -206,6 +230,8 @@ internal struct VmValue
                 return Integer != 0 ? RuntimeValue.FromBoolean(true) : RuntimeValue.FromBoolean(false);
             case VmValueKind.Object:
                 return Object!;
+            case VmValueKind.Decimal:
+                return Object ??= RuntimeValue.FromDecimal(Decimal);
             case VmValueKind.Date:
             case VmValueKind.Time:
             case VmValueKind.DateTime:
@@ -257,5 +283,6 @@ internal enum VmValueKind : byte
     /// <summary>DATETIME: тики в <see cref="Long"/>, вид System.DateTime в <see cref="Integer"/>.</summary>
     DateTime = 8,
     /// <summary>UTCDATETIME: тики в <see cref="Long"/>, вид всегда UTC.</summary>
-    UtcDateTime = 9
+    UtcDateTime = 9,
+    Decimal = 10
 }

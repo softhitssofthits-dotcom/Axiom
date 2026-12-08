@@ -4,93 +4,101 @@ using Axiom.Syntax;
 
 namespace Axiom.Bytecode;
 
+/// <summary>
+/// Промежуточная инструкция с двумя ссылочными операндами.
+/// Вид операции задаёт смысл операндов; редкие составные нагрузки
+/// выделяются отдельно. Фабрики сохраняют типизированный контракт.
+/// </summary>
 public sealed class LoweredInstruction
 {
+    private sealed record ByRefOperands(
+        FunctionSymbol Function,
+        IReadOnlyList<VariableSymbol> Variables,
+        IReadOnlyList<int> ArgumentIndices,
+        IReadOnlyList<LoweredByRefAddress?> Addresses);
+
+    private sealed record ErrorHandlerOperands(
+        VariableSymbol? CatchVariable,
+        string? CatchLabel,
+        string? FinallyLabel,
+        string EndLabel);
+
+    // Operand: символ, тип, список переменных либо составная нагрузка.
+    // Auxiliary: литерал, имя, метка или приглашение INPUT (в зависимости от Kind).
+    private readonly object? _operand;
+    private readonly object? _auxiliary;
+    private readonly int? _modifier;
+
     private LoweredInstruction(
         LoweredInstructionKind kind,
         TextLocation location,
-        object? literalValue = null,
-        TypeSymbol? valueType = null,
-        VariableSymbol? variable = null,
-        FunctionSymbol? function = null,
-        SyntaxKind? operatorKind = null,
-        PrintSeparatorKind? separatorKind = null,
-        BoundFileOpenMode? fileOpenMode = null,
-        IReadOnlyList<VariableSymbol>? variables = null,
-        IReadOnlyList<int>? integerOperands = null,
-        string? label = null,
-        string? catchLabel = null,
-        string? finallyLabel = null,
-        string? endLabel = null,
-        string? displayName = null,
-        string? promptText = null,
+        object? operand = null,
+        object? auxiliary = null,
         int valueCount = 0,
-        bool preserve = false,
-        bool handlerReceivesKeyText = false,
         int flags = 0,
         int indexRangeMask = 0,
-        IReadOnlyList<LoweredByRefAddress?>? byRefAddresses = null)
+        int? modifier = null,
+        bool preserve = false,
+        bool handlerReceivesKeyText = false)
     {
-        ByRefAddresses = byRefAddresses ?? Array.Empty<LoweredByRefAddress?>();
         Kind = kind;
         Location = location;
-        LiteralValue = literalValue;
-        ValueType = valueType;
-        Variable = variable;
-        Function = function;
-        OperatorKind = operatorKind;
-        SeparatorKind = separatorKind;
-        FileOpenMode = fileOpenMode;
-        Variables = variables ?? Array.Empty<VariableSymbol>();
-        IntegerOperands = integerOperands ?? Array.Empty<int>();
-        Label = label;
-        CatchLabel = catchLabel;
-        FinallyLabel = finallyLabel;
-        EndLabel = endLabel;
-        DisplayName = displayName;
-        PromptText = promptText;
+        _operand = operand;
+        _auxiliary = auxiliary;
+        _modifier = modifier;
         ValueCount = valueCount;
-        Preserve = preserve;
-        HandlerReceivesKeyText = handlerReceivesKeyText;
         Flags = flags;
         IndexRangeMask = indexRangeMask;
+        Preserve = preserve;
+        HandlerReceivesKeyText = handlerReceivesKeyText;
     }
 
     public LoweredInstructionKind Kind { get; }
 
     public TextLocation Location { get; }
 
-    public TypeFieldSymbol? Field { get; private init; }
+    public TypeFieldSymbol? Field => _operand as TypeFieldSymbol;
 
-    public object? LiteralValue { get; }
+    public object? LiteralValue => Kind == LoweredInstructionKind.LoadLiteral ? _auxiliary : null;
 
-    public TypeSymbol? ValueType { get; }
+    public TypeSymbol? ValueType => _operand as TypeSymbol;
 
-    public VariableSymbol? Variable { get; }
+    public VariableSymbol? Variable => _operand is ErrorHandlerOperands handler
+        ? handler.CatchVariable : _operand as VariableSymbol;
 
-    public FunctionSymbol? Function { get; }
+    public FunctionSymbol? Function => _operand is ByRefOperands call
+        ? call.Function : _operand as FunctionSymbol;
 
-    public SyntaxKind? OperatorKind { get; }
+    public SyntaxKind? OperatorKind => Kind is LoweredInstructionKind.UnaryOperation or LoweredInstructionKind.BinaryOperation
+        ? (SyntaxKind?)_modifier : null;
 
-    public PrintSeparatorKind? SeparatorKind { get; }
+    public PrintSeparatorKind? SeparatorKind => Kind is LoweredInstructionKind.PrintUsing or LoweredInstructionKind.PrintSeparator
+        ? (PrintSeparatorKind?)_modifier : null;
 
-    public BoundFileOpenMode? FileOpenMode { get; }
+    public BoundFileOpenMode? FileOpenMode => Kind == LoweredInstructionKind.OpenFile
+        ? (BoundFileOpenMode?)_modifier : null;
 
-    public IReadOnlyList<VariableSymbol> Variables { get; }
+    public IReadOnlyList<VariableSymbol> Variables => _operand is ByRefOperands call
+        ? call.Variables : _operand as IReadOnlyList<VariableSymbol> ?? Array.Empty<VariableSymbol>();
 
-    public IReadOnlyList<int> IntegerOperands { get; }
+    public IReadOnlyList<int> IntegerOperands => (_operand as ByRefOperands)?.ArgumentIndices ?? Array.Empty<int>();
 
-    public string? Label { get; }
+    private bool HasLabel => Kind is LoweredInstructionKind.Label or LoweredInstructionKind.Jump
+        or LoweredInstructionKind.JumpIfTrue or LoweredInstructionKind.JumpIfFalse
+        or LoweredInstructionKind.JumpIfForDoneLocal;
 
-    public string? CatchLabel { get; }
+    public string? Label => HasLabel ? _auxiliary as string : null;
 
-    public string? FinallyLabel { get; }
+    public string? CatchLabel => (_operand as ErrorHandlerOperands)?.CatchLabel;
 
-    public string? EndLabel { get; }
+    public string? FinallyLabel => (_operand as ErrorHandlerOperands)?.FinallyLabel;
 
-    public string? DisplayName { get; }
+    public string? EndLabel => (_operand as ErrorHandlerOperands)?.EndLabel;
 
-    public string? PromptText { get; }
+    public string? DisplayName => HasLabel || Kind is LoweredInstructionKind.LoadLiteral or LoweredInstructionKind.Input
+        ? null : _auxiliary as string;
+
+    public string? PromptText => Kind == LoweredInstructionKind.Input ? _auxiliary as string : null;
 
     public int ValueCount { get; }
 
@@ -102,48 +110,49 @@ public sealed class LoweredInstruction
 
     public int IndexRangeMask { get; }
 
-    public IReadOnlyList<LoweredByRefAddress?> ByRefAddresses { get; }
+    public IReadOnlyList<LoweredByRefAddress?> ByRefAddresses
+        => (_operand as ByRefOperands)?.Addresses ?? Array.Empty<LoweredByRefAddress?>();
 
     public static LoweredInstruction LabelMarker(TextLocation location, string label)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        return new LoweredInstruction(LoweredInstructionKind.Label, location, label: label);
+        return new LoweredInstruction(LoweredInstructionKind.Label, location, auxiliary: label);
     }
 
     public static LoweredInstruction LoadLiteral(TextLocation location, object? value, TypeSymbol valueType)
     {
         ArgumentNullException.ThrowIfNull(valueType);
-        return new LoweredInstruction(LoweredInstructionKind.LoadLiteral, location, literalValue: value, valueType: valueType);
+        return new LoweredInstruction(LoweredInstructionKind.LoadLiteral, location, operand: valueType, auxiliary: value);
     }
 
     public static LoweredInstruction LoadFunction(TextLocation location, FunctionSymbol function)
     {
         ArgumentNullException.ThrowIfNull(function);
-        return new LoweredInstruction(LoweredInstructionKind.LoadFunction, location, function: function);
+        return new LoweredInstruction(LoweredInstructionKind.LoadFunction, location, operand: function);
     }
 
     public static LoweredInstruction LoadVariable(TextLocation location, VariableSymbol variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        return new LoweredInstruction(LoweredInstructionKind.LoadVariable, location, variable: variable);
+        return new LoweredInstruction(LoweredInstructionKind.LoadVariable, location, operand: variable);
     }
 
     public static LoweredInstruction StoreVariable(TextLocation location, VariableSymbol variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        return new LoweredInstruction(LoweredInstructionKind.StoreVariable, location, variable: variable);
+        return new LoweredInstruction(LoweredInstructionKind.StoreVariable, location, operand: variable);
     }
 
     public static LoweredInstruction FreshLocal(TextLocation location, VariableSymbol variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        return new LoweredInstruction(LoweredInstructionKind.FreshLocal, location, variable: variable);
+        return new LoweredInstruction(LoweredInstructionKind.FreshLocal, location, operand: variable);
     }
 
     public static LoweredInstruction ClearForEachItem(TextLocation location, VariableSymbol variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        return new LoweredInstruction(LoweredInstructionKind.ClearForEachItem, location, variable: variable);
+        return new LoweredInstruction(LoweredInstructionKind.ClearForEachItem, location, operand: variable);
     }
 
     public static LoweredInstruction BindArrayElement(
@@ -165,7 +174,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.BindArrayElement,
             location,
-            variables: new[] { targetVariable, sourceArrayVariable, structuralVersionVariable }.Concat(indices).ToArray(),
+            operand: new[] { targetVariable, sourceArrayVariable, structuralVersionVariable }.Concat(indices).ToArray(),
             valueCount: indices.Count);
     }
 
@@ -180,30 +189,30 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.AppendStringVariable,
             location,
-            variable: variable,
+            operand: variable,
             preserve: useDisplayString);
     }
 
     public static LoweredInstruction UnaryOperation(TextLocation location, SyntaxKind operatorKind)
     {
-        return new LoweredInstruction(LoweredInstructionKind.UnaryOperation, location, operatorKind: operatorKind);
+        return new LoweredInstruction(LoweredInstructionKind.UnaryOperation, location, modifier: (int)operatorKind);
     }
 
     public static LoweredInstruction BinaryOperation(TextLocation location, SyntaxKind operatorKind)
     {
-        return new LoweredInstruction(LoweredInstructionKind.BinaryOperation, location, operatorKind: operatorKind);
+        return new LoweredInstruction(LoweredInstructionKind.BinaryOperation, location, modifier: (int)operatorKind);
     }
 
     public static LoweredInstruction Convert(TextLocation location, TypeSymbol valueType)
     {
         ArgumentNullException.ThrowIfNull(valueType);
-        return new LoweredInstruction(LoweredInstructionKind.Convert, location, valueType: valueType);
+        return new LoweredInstruction(LoweredInstructionKind.Convert, location, operand: valueType);
     }
 
     public static LoweredInstruction CallFunction(TextLocation location, FunctionSymbol function)
     {
         ArgumentNullException.ThrowIfNull(function);
-        return new LoweredInstruction(LoweredInstructionKind.CallFunction, location, function: function);
+        return new LoweredInstruction(LoweredInstructionKind.CallFunction, location, operand: function);
     }
 
     public static LoweredInstruction CallFunctionByRef(
@@ -220,24 +229,21 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.CallFunctionByRef,
             location,
-            function: function,
-            variables: byRefVariables,
-            integerOperands: argumentIndices,
-            valueCount: byValArgumentCount,
-            byRefAddresses: byRefAddresses);
+            operand: new ByRefOperands(function, byRefVariables, argumentIndices, byRefAddresses ?? Array.Empty<LoweredByRefAddress?>()),
+            valueCount: byValArgumentCount);
     }
 
     public static LoweredInstruction CallValue(TextLocation location, int argumentCount, TypeSymbol returnType)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(argumentCount);
         ArgumentNullException.ThrowIfNull(returnType);
-        return new LoweredInstruction(LoweredInstructionKind.CallValue, location, valueType: returnType, valueCount: argumentCount);
+        return new LoweredInstruction(LoweredInstructionKind.CallValue, location, operand: returnType, valueCount: argumentCount);
     }
 
     public static LoweredInstruction CreateRecord(TextLocation location, UserDefinedTypeSymbol type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return new LoweredInstruction(LoweredInstructionKind.CreateRecord, location, valueType: type, displayName: type.Name);
+        return new LoweredInstruction(LoweredInstructionKind.CreateRecord, location, operand: type, auxiliary: type.Name);
     }
 
     public static LoweredInstruction RedimArray(TextLocation location, string displayName, bool preserve, int dimensionCount)
@@ -247,7 +253,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.RedimArray,
             location,
-            displayName: displayName,
+            auxiliary: displayName,
             valueCount: dimensionCount,
             preserve: preserve);
     }
@@ -255,7 +261,7 @@ public sealed class LoweredInstruction
     public static LoweredInstruction EraseArray(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.EraseArray, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.EraseArray, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction LoadElement(TextLocation location, string displayName, int dimensionCount, int indexRangeMask = 0)
@@ -265,7 +271,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.LoadElement,
             location,
-            displayName: displayName,
+            auxiliary: displayName,
             valueCount: dimensionCount,
             indexRangeMask: indexRangeMask);
     }
@@ -277,32 +283,32 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.StoreElement,
             location,
-            displayName: displayName,
+            auxiliary: displayName,
             valueCount: dimensionCount);
     }
 
     public static LoweredInstruction LoadField(TextLocation location, TypeFieldSymbol field)
-        => new(LoweredInstructionKind.LoadField, location, displayName: field.Name) { Field = field };
+        => new(LoweredInstructionKind.LoadField, location, operand: field, auxiliary: field.Name);
 
     public static LoweredInstruction StoreField(TextLocation location, TypeFieldSymbol field)
-        => new(LoweredInstructionKind.StoreField, location, displayName: field.Name) { Field = field };
+        => new(LoweredInstructionKind.StoreField, location, operand: field, auxiliary: field.Name);
 
     public static LoweredInstruction LoadField(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.LoadField, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.LoadField, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction StoreField(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.StoreField, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.StoreField, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction OpenFile(TextLocation location, BoundFileOpenMode mode, string displayName, bool hasEncoding = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.OpenFile, location, fileOpenMode: mode, displayName: displayName, flags: hasEncoding ? 1 : 0);
+        return new LoweredInstruction(LoweredInstructionKind.OpenFile, location, modifier: (int)mode, auxiliary: displayName, flags: hasEncoding ? 1 : 0);
     }
 
     public static LoweredInstruction CloseFile(TextLocation location)
@@ -313,7 +319,7 @@ public sealed class LoweredInstruction
     public static LoweredInstruction ValidateTypeInvariant(TextLocation location, string displayName, FunctionSymbol? constructor = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.ValidateTypeInvariant, location, displayName: displayName, function: constructor);
+        return new LoweredInstruction(LoweredInstructionKind.ValidateTypeInvariant, location, auxiliary: displayName, operand: constructor);
     }
 
     public static LoweredInstruction ValidateForStep(TextLocation location)
@@ -340,8 +346,8 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.JumpIfForDoneLocal,
             location,
-            variables: [counterVariable, endVariable, stepVariable],
-            label: endLabel);
+            operand: new VariableSymbol[] { counterVariable, endVariable, stepVariable },
+            auxiliary: endLabel);
     }
 
     /// <summary>Прямая эмиссия инкремента счётчика локального цикла FOR.</summary>
@@ -355,7 +361,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.AdvanceForLoopLocal,
             location,
-            variables: [counterVariable, stepVariable]);
+            operand: new VariableSymbol[] { counterVariable, stepVariable });
     }
 
     public static LoweredInstruction StatementBoundary(TextLocation location)
@@ -766,12 +772,12 @@ public sealed class LoweredInstruction
     public static LoweredInstruction PrintUsing(TextLocation location, int valueCount, PrintSeparatorKind? separatorKind)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(valueCount);
-        return new LoweredInstruction(LoweredInstructionKind.PrintUsing, location, separatorKind: separatorKind, valueCount: valueCount);
+        return new LoweredInstruction(LoweredInstructionKind.PrintUsing, location, modifier: (int?)separatorKind, valueCount: valueCount);
     }
 
     public static LoweredInstruction PrintSeparator(TextLocation location, PrintSeparatorKind separatorKind)
     {
-        return new LoweredInstruction(LoweredInstructionKind.PrintSeparator, location, separatorKind: separatorKind);
+        return new LoweredInstruction(LoweredInstructionKind.PrintSeparator, location, modifier: (int?)separatorKind);
     }
 
     public static LoweredInstruction PrintLine(TextLocation location)
@@ -785,8 +791,8 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.Input,
             location,
-            variables: variables,
-            promptText: promptText,
+            operand: variables,
+            auxiliary: promptText,
             valueCount: variables.Count);
     }
 
@@ -816,10 +822,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.PushErrorHandler,
             location,
-            variable: catchVariable,
-            catchLabel: catchLabel,
-            finallyLabel: finallyLabel,
-            endLabel: endLabel);
+            operand: new ErrorHandlerOperands(catchVariable, catchLabel, finallyLabel, endLabel));
     }
 
     public static LoweredInstruction PopErrorHandler(TextLocation location)
@@ -845,19 +848,19 @@ public sealed class LoweredInstruction
     public static LoweredInstruction Jump(TextLocation location, string label)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        return new LoweredInstruction(LoweredInstructionKind.Jump, location, label: label);
+        return new LoweredInstruction(LoweredInstructionKind.Jump, location, auxiliary: label);
     }
 
     public static LoweredInstruction JumpIfTrue(TextLocation location, string label)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        return new LoweredInstruction(LoweredInstructionKind.JumpIfTrue, location, label: label);
+        return new LoweredInstruction(LoweredInstructionKind.JumpIfTrue, location, auxiliary: label);
     }
 
     public static LoweredInstruction JumpIfFalse(TextLocation location, string label)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
-        return new LoweredInstruction(LoweredInstructionKind.JumpIfFalse, location, label: label);
+        return new LoweredInstruction(LoweredInstructionKind.JumpIfFalse, location, auxiliary: label);
     }
 
     public static LoweredInstruction Pop(TextLocation location)
@@ -888,7 +891,7 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.NewArray,
             location,
-            displayName: displayName,
+            auxiliary: displayName,
             valueCount: dimensionCount);
     }
 
@@ -900,50 +903,50 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.CreateDictionary,
             location,
-            valueType: type,
-            displayName: type.Name);
+            operand: type,
+            auxiliary: type.Name);
     }
 
     public static LoweredInstruction LoadDictionaryValue(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.LoadDictionaryValue, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.LoadDictionaryValue, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction StoreDictionaryValue(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.StoreDictionaryValue, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.StoreDictionaryValue, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction DictionaryAdd(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.DictionaryAdd, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.DictionaryAdd, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction DictionaryExists(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.DictionaryExists, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.DictionaryExists, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction DictionaryRemove(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.DictionaryRemove, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.DictionaryRemove, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction DictionaryKeys(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.DictionaryKeys, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.DictionaryKeys, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction DictionaryCount(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.DictionaryCount, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.DictionaryCount, location, auxiliary: displayName);
     }
 
     /// <summary>
@@ -962,8 +965,8 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.DictionaryTryGetValue,
             location,
-            displayName: displayName,
-            variable: destination);
+            auxiliary: displayName,
+            operand: destination);
     }
 
     // Множество создаётся пустым и готовым к заполнению: объявление задаёт тип
@@ -974,49 +977,49 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(
             LoweredInstructionKind.CreateSet,
             location,
-            valueType: type,
-            displayName: type.Name);
+            operand: type,
+            auxiliary: type.Name);
     }
 
     public static LoweredInstruction SetAdd(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetAdd, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetAdd, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetContains(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetContains, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetContains, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetRemove(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetRemove, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetRemove, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetCount(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetCount, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetCount, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetToArray(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetToArray, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetToArray, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetUnionWith(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetUnionWith, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetUnionWith, location, auxiliary: displayName);
     }
 
     public static LoweredInstruction SetIntersectWith(TextLocation location, string displayName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
-        return new LoweredInstruction(LoweredInstructionKind.SetIntersectWith, location, displayName: displayName);
+        return new LoweredInstruction(LoweredInstructionKind.SetIntersectWith, location, auxiliary: displayName);
     }
 }
