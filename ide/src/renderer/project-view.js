@@ -142,15 +142,27 @@
     dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();fields.name.focus();
   }
   async function check(ide,explicit){
-    const project=ide.projectSession.descriptor,sequence=ide.projectSession.sequence;
+    const session=ide.projectSession,project=session.descriptor,sequence=session.sequence;
+    if(!project||session.loading)return;
+    const token=session.checkEpoch.next(),context=session.analysisContext();
+    const entries=()=>[...ide.openFiles.values()].filter(d=>session.isSource(d.path));
+    const captured=entries();
+    const documents=captured.map(d=>({sourceFilePath:d.path,sourceText:d.model.getValue(),revision:d.revision}));
+    const ids=captured.map(d=>d.documentId);
+    const current=()=>session.checkEpoch.isCurrent(token)&&session.descriptor===project&&session.sequence===sequence&&
+      session.analysisContext()===context&&entries().length===captured.length&&documents.every((d,i)=>{
+        const entry=ide.openFiles.get(d.sourceFilePath);
+        return entry===captured[i]&&entry.documentId===ids[i]&&entry.path===d.sourceFilePath&&
+          entry.revision===d.revision&&!entry.model.isDisposed?.()&&entry.model.getValue()===d.sourceText;
+      });
     try{
-      const documents=[...ide.openFiles.values()].filter(d=>ide.projectSession.isSource(d.path)).map(d=>({sourceFilePath:d.path,sourceText:d.model.getValue(),revision:d.revision}));
-      const response=await root.axiom.projectCommand('project.check',{path:project.projectFilePath,documents});
-      if(ide.projectSession.descriptor!==project||ide.projectSession.sequence!==sequence||documents.some(d=>ide.openFiles.get(d.sourceFilePath)?.revision!==d.revision))return;
+      const response=await session.api.projectCommand('project.check',{path:project.projectFilePath,documents});
+      if(!current())return;
       if(!response.ok)throw new Error(response.error?.message);
-      const diagnostics=response.payload.diagnostics.map(d=>({...d,file:d.sourceFilePath,col:d.column}));ide.applyDiagnostics(diagnostics,true);
+      const diagnostics=response.payload.diagnostics.map(d=>({...d,file:d.sourceFilePath,col:d.column}));
+      ide.applyDiagnostics(diagnostics,true,project.sourceFiles);
       if(explicit)ide.switchPanel('diagnostics');
-    }catch(error){report(ide,error);}
+    }catch(error){if(current())report(ide,error);}
   }
   root.ProjectView={render,create,properties,check};
 })(window);

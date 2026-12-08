@@ -14,7 +14,7 @@ class ExecutionController {
     const ide = this.ide;
     const request = this.startEpoch.next();
     ide.running = true; this.starting = true; this.pendingStop = false; this.pendingEvents = []; this.clearedEmptyHistory = false; this.outputLineCount = 0; this.clearedOutputLineCount = 0; this.outputText = ''; this.streamedOutputText = ''; this.clearedOutputPrefix = ''; this.inputPrompt = ''; this.inputText = ''; this.inputRequestId = null; this.inputTarget = null; this.stopId = null; this.currentForEachItem = null; ide.setDebugCurrentElement?.(null);
-    this.canStepBack=false;this.callDepth=0;this.line=null;this.sourceFilePath=null;this.debugBusy=false;this.debugEpoch.next();this.stopEpoch.next();this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
+    this.canStepBack=false;this.callDepth=0;this.line=null;this.column=null;this.sourceFilePath=null;this.debugBusy=false;this.debugEpoch.next();this.stopEpoch.next();this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
     ide._stopRequested = false; ide.clearDiagnostics(); ide.showPanel(); ide.switchPanel('console');
     ide.setStatus(I18N.t('trace.preparing'));
     if (!ide.ensureConsole()) { ide.running = false; this.starting = false; this.startEpoch.next(); ide.trace?.finished(); return; }
@@ -92,14 +92,14 @@ class ExecutionController {
         // Публикуем её до mark: иначе корректное чтение отменяется как устаревшее.
         this.stopId = payload.stopId; this.canStepBack = payload.canStepBack;
         this.currentForEachItem = payload.forEachItem || null; this.ide.setDebugCurrentElement?.(this.currentForEachItem);
-        this.callDepth=payload.callDepth;this.line=payload.line;this.sourceFilePath=payload.sourceFilePath;this.ide.trace?.mark(payload);
+        this.callDepth=payload.callDepth;this.line=payload.line;this.column=payload.column;this.sourceFilePath=payload.sourceFilePath;this.ide.trace?.mark(payload);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
         this.ide.setStatus(I18N.t('trace.paused',payload.line ?? '—'));
         if (payload.line && !this.ide.trace?.mark) { this.ide.editor.revealLineInCenter(payload.line); this.ide.editor.setPosition({ lineNumber: payload.line, column: payload.column || 1 }); }
         this.ide.editor.focus(); break;
       case 'graphics.surface':
         this.surface = payload;
-        if (payload.kind === 'screen' && payload.state !== 'closed') this.ide.setStatus('Программа в окне SCREEN');
+        if (payload.kind === 'screen' && payload.state !== 'closed') this.ide.setStatus(I18N.t('status.screenWindow'));
         break;
       case 'graphics.error': this.fault(payload.message); break;
       case 'execution.finished':
@@ -228,7 +228,7 @@ class ExecutionController {
   }
   async debug(command) {
     if (!this.stopId || !this.sessionId) return;
-    const stopId = this.stopId, line = this.line;
+    const stopId = this.stopId, line = this.line, column = this.column, sourceFilePath = this.sourceFilePath;
     const currentForEachItem = this.currentForEachItem;
     const sessionId = this.sessionId, request = this.debugEpoch.next();
     this.debugError=null;
@@ -244,7 +244,7 @@ class ExecutionController {
     if (!result.ok) {
       this.stopId = stopId;this.debugError=result.error.message;
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
-      this.ide.trace?.mark({line,sourceFilePath:this.sourceFilePath});
+      this.ide.trace?.mark({stopId,line,column,sourceFilePath});
       this.ide.setStatus(this.debugError);
     }
     this.debugBusy=false;this.ide.trace?.update();

@@ -87,8 +87,12 @@
       const monaco = this.monaco;
       const byModel = new Map();
       if (targetFile) {
-        const target = this.openFiles.get(targetFile);
-        if (target) byModel.set(target.model, []);
+        // A full project check owns all project sources, including clean
+        // background models. Other open documents retain their markers.
+        for (const file of Array.isArray(targetFile) ? targetFile : [targetFile]) {
+          const target = this.openFiles.get(file);
+          if (target) byModel.set(target.model, []);
+        }
       } else if (onlyActive) {
         const active = this.activeFile ? this.openFiles.get(this.activeFile) : null;
         if (active) byModel.set(active.model, []);

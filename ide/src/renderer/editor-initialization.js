@@ -74,6 +74,17 @@
         ...window.EditorPreferences.options(this.settings.editorPreferences || {}, {}, window.EditorPreferences.defaults(this.monaco)),
       }, {IWorkspaceEditService: window.EditorWorkspaceEdits.create(this)});
 
+      // The IDE denies renderer-created windows. Monaco links explicitly use
+      // the narrow HTTP(S) bridge; no navigation or arbitrary shell command.
+      this.monaco.editor.registerLinkOpener({
+        open: async resource => {
+          if (!['http', 'https'].includes(resource.scheme)) return false;
+          let opened = false;
+          try { opened = await API.openEditorWebLink(resource.toString(true)); } catch {}
+          if (!opened) this.setStatus(I18N.t('status.openWebLinkFailed'));
+          return true;
+        }
+      });
       this.trace = new window.TraceController(this);
       this.editor.onDidChangeCursorPosition((e) => {
         document.getElementById('status-line-col').textContent = `Ln ${e.position.lineNumber}, Col ${e.position.column}`;

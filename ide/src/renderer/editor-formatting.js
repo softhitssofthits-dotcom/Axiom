@@ -14,6 +14,7 @@
       this._formatDocumentPending = pending;
       try {
         if (previous) await previous;
+        if (!entry || this.openFiles.get(path) !== entry || entry.model.isDisposed?.()) return false;
         return await this.performWholeDocumentFormat(owner, path, method, saveSnapshot);
       } finally {
         release();
@@ -129,7 +130,11 @@
       this._styleSwitchPending = pending;
       try {
         if (previous) await previous;
-        for (const path of [...this.openFiles.keys()]) await this.formatWholeDocument('ax-style-switch', path, 'document.format', true);
+        const documents = [...this.openFiles.keys()].map(path => [path, this.openFiles.get(path)]);
+        for (const [path, entry] of documents) {
+          if (this.openFiles.get(path) !== entry || entry.model.isDisposed?.()) continue;
+          await this.formatWholeDocument('ax-style-switch', path, 'document.format', true);
+        }
       } finally {
         release();
         if (this._styleSwitchPending === pending) this._styleSwitchPending = null;

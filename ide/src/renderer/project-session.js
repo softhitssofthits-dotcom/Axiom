@@ -7,7 +7,7 @@
   const key=value=>String(value||'').replace(/\//g,'\\').replace(/\\+$/,'').toLowerCase();
   const record=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
   class ProjectSession {
-    constructor(ide,api){this.ide=ide;this.api=api;this.files=[];this.entry=null;this.descriptor=null;this.descriptorEpoch=new RequestEpoch();this.projectEpoch=new RequestEpoch();this.analysisRevision=0;this.loading=false;}
+    constructor(ide,api){this.ide=ide;this.api=api;this.files=[];this.entry=null;this.descriptor=null;this.descriptorEpoch=new RequestEpoch();this.projectEpoch=new RequestEpoch();this.checkEpoch=new RequestEpoch();this.analysisRevision=0;this.loading=false;}
     get sequence(){return this.projectEpoch.current.id;}
     invalidateDescriptorRequests(){this.descriptorEpoch.next();}
     contains(file){if(this.descriptor)return [...this.descriptor.sourceFiles,...this.descriptor.assetFiles].some(p=>key(p)===key(file));return !!this.ide.projectDir&&key(file).startsWith(key(this.ide.projectDir)+'\\');}

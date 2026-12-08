@@ -81,9 +81,9 @@
         consume();
         // enqueued: the clipboard read is async, and keystrokes pressed right after
         // Ctrl+V (Enter!) must not overtake the pasted text.
-        this.queueConsoleWrite(() =>
+        this.queueConsoleWrite(current =>
           API.readClipboardText()
-            .then((t) => this.writeConsolePaste(t))
+            .then((t) => { if (current()) return this.writeConsolePaste(t); })
             .catch(() => {}));
         return;
       }

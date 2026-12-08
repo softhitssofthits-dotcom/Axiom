@@ -117,7 +117,20 @@
     // read asynchronously; without the chain an Enter pressed right after Ctrl+V would
     // overtake the pasted text and reach the program as an empty line first.
     queueConsoleWrite(write) {
-      this._consoleWriteChain = (this._consoleWriteChain || Promise.resolve()).then(write).catch(() => {});
+      const execution = this.execution;
+      const session = execution?.sessionId;
+      const snapshot = execution?.sourceSnapshot;
+      const current = () => this.execution === execution &&
+        execution?.sessionId === session && execution?.sourceSnapshot === snapshot;
+      // Preserve order inside one execution, but a delayed IPC of a previous
+      // execution must neither receive new input nor block a new queue.
+      const owner = this._consoleWriteOwner;
+      if (!owner || owner.execution !== execution || owner.session !== session || owner.snapshot !== snapshot) {
+        this._consoleWriteOwner = { execution, session, snapshot };
+        this._consoleWriteChain = Promise.resolve();
+      }
+      this._consoleWriteChain = (this._consoleWriteChain || Promise.resolve())
+        .then(() => current() ? write(current) : undefined).catch(() => {});
     },
 
     // Only sanitized plain text ever reaches the pty: control characters and escape

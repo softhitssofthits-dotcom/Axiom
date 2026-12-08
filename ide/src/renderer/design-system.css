@@ -403,7 +403,7 @@ button, .menu-dropdown-item, .recent-item, .project-file, .outline-item {
   transition: background-color .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease;
 }
 
-button:focus-visible, .menu-dropdown-item:focus-visible, .recent-item:focus-visible,
+button:focus-visible, .menu-label:focus-visible, .menu-dropdown-item:focus-visible, .recent-item:focus-visible,
 .project-file:focus-visible, .outline-item:focus-visible {
   outline: 2px solid var(--xs-accent);
   outline-offset: -2px;

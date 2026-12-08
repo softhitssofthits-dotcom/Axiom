@@ -68,7 +68,19 @@ function loadState() {
   const def = { width: 1200, height: 800, x: undefined, y: undefined, maximized: false };
   try {
     const p = statePath();
-    if (fs.existsSync(p)) return { ...def, ...JSON.parse(fs.readFileSync(p, 'utf-8')) };
+    if (fs.existsSync(p)) {
+      const raw = JSON.parse(fs.readFileSync(p, 'utf-8'));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return def;
+      const validSize = (value, min) => Number.isSafeInteger(value) && value >= min && value <= 32768;
+      const validPosition = value => Number.isSafeInteger(value) && Math.abs(value) <= 32768;
+      return {
+        width: validSize(raw.width, 800) ? raw.width : def.width,
+        height: validSize(raw.height, 600) ? raw.height : def.height,
+        x: validPosition(raw.x) && validPosition(raw.y) ? raw.x : undefined,
+        y: validPosition(raw.x) && validPosition(raw.y) ? raw.y : undefined,
+        maximized: raw.maximized === true,
+      };
+    }
   } catch {}
   return def;
 }
@@ -133,7 +145,11 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', event => event.preventDefault());
 
-  if (state.maximized) mainWindow.maximize();
+  if (state.maximized) {
+    if (x !== undefined && y !== undefined)
+      mainWindow.setBounds({ x, y, width: state.width, height: state.height });
+    mainWindow.maximize();
+  }
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   mainWindow.on('focus', () => log.info('window.focus'));

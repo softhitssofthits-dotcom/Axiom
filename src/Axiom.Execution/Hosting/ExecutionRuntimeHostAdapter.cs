@@ -42,7 +42,30 @@ internal sealed class ExecutionRuntimeHostAdapter : IRuntimeHost, IReversibleOut
 
     public IReadOnlyList<string> Output => _output;
 
-    public int OutputCheckpoint => _output.Count;
+    // VM output items and the external writer's checkpoints are different
+    // domains (e.g. INPUT echo and multiline PRINT in the IDE transcript).
+    // Only debug snapshots request checkpoints; unchanged pairs reuse a token.
+    private List<(int VmCount, int WriterCheckpoint)>? _outputCheckpoints;
+
+    public int OutputCheckpoint
+    {
+        get
+        {
+            if (_outputWriter is not IReversibleOutputWriter writer)
+            {
+                return _output.Count;
+            }
+
+            var pair = (_output.Count, writer.OutputCheckpoint);
+            var checkpoints = _outputCheckpoints ??= [];
+            if (checkpoints.Count == 0 || checkpoints[^1] != pair)
+            {
+                checkpoints.Add(pair);
+            }
+
+            return checkpoints.Count - 1;
+        }
+    }
 
     public bool IsCancellationRequested =>
         (_externalCancellationProvider is not null && _externalCancellationProvider.IsCancellationRequested)
@@ -516,22 +539,37 @@ internal sealed class ExecutionRuntimeHostAdapter : IRuntimeHost, IReversibleOut
 
     public void RestoreOutputCheckpoint(int checkpoint)
     {
-        if (checkpoint < 0 || checkpoint > _output.Count)
+        var vmCount = checkpoint;
+        if (_outputWriter is IReversibleOutputWriter writer)
+        {
+            var checkpoints = _outputCheckpoints;
+            if (checkpoints is null || checkpoint < 0 || checkpoint >= checkpoints.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(checkpoint), checkpoint, "Unknown output checkpoint.");
+            }
+
+            var pair = checkpoints[checkpoint];
+            vmCount = pair.VmCount;
+            if (vmCount > _output.Count)
+            {
+                throw new ArgumentOutOfRangeException(nameof(checkpoint), checkpoint, "Output checkpoint is outside the current output range.");
+            }
+
+            if (writer.OutputCheckpoint != pair.WriterCheckpoint)
+            {
+                writer.RestoreOutputCheckpoint(pair.WriterCheckpoint);
+            }
+
+            // StepBack discards the future; new snapshots may reuse its tokens.
+            checkpoints.RemoveRange(checkpoint + 1, checkpoints.Count - checkpoint - 1);
+        }
+
+        if (vmCount < 0 || vmCount > _output.Count)
         {
             throw new ArgumentOutOfRangeException(nameof(checkpoint), checkpoint, "Output checkpoint is outside the current output range.");
         }
 
-        if (checkpoint == _output.Count)
-        {
-            return;
-        }
-
-        _output.RemoveRange(checkpoint, _output.Count - checkpoint);
-
-        if (_outputWriter is IReversibleOutputWriter reversibleOutputWriter)
-        {
-            reversibleOutputWriter.RestoreOutputCheckpoint(checkpoint);
-        }
+        _output.RemoveRange(vmCount, _output.Count - vmCount);
     }
 
     public DateTimeOffset GetLocalNow() => _runtimeClock.GetLocalNow();

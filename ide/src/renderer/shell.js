@@ -53,17 +53,26 @@ toolbar.querySelectorAll('.toolbar-sep').forEach(s=>s.remove());groups.forEach(i
 toolbar.querySelectorAll('button').forEach(b=>UIControls.setLabel(b,b.title));
 const bar=document.getElementById('menubar');
 const settings=document.getElementById('menu-settings');
-const more=document.createElement('button');more.id='menu-overflow';more.textContent='•••';UIControls.setLabel(more,'Остальные меню');UIControls.setExpanded(more,false);bar.insertBefore(more,settings);
+const more=document.createElement('button');more.id='menu-overflow';more.textContent='•••';more.dataset.i18nTitle='menu.more';UIControls.setLabel(more,I18N.t('menu.more'));UIControls.setExpanded(more,false);bar.insertBefore(more,settings);
 const overflow=document.createElement('div');overflow.id='menu-overflow-content';overflow.hidden=true;bar.append(overflow);
 more.onclick=()=>{overflow.hidden=!overflow.hidden;UIControls.setExpanded(more,!overflow.hidden);};
-function fit(){const menus=[...bar.querySelectorAll('.menu-item')].sort((a,b)=>Number(a.dataset.studioOrder||0)-Number(b.dataset.studioOrder||0));overflow.hidden=true;UIControls.setExpanded(more,false);menus.forEach(m=>bar.insertBefore(m,more));more.hidden=true;
+function fit(){
+const active=document.activeElement,focusedMenu=bar.contains(active)?active.closest('.menu-item'):null,focusedMore=active===more;
+const menus=[...bar.querySelectorAll('.menu-item')].sort((a,b)=>Number(a.dataset.studioOrder||0)-Number(b.dataset.studioOrder||0));overflow.hidden=true;UIControls.setExpanded(more,false);menus.forEach(m=>bar.insertBefore(m,more));more.hidden=true;
 const available=bar.clientWidth-16-settings.offsetWidth-(menus.length+1)*2;let used=menus.reduce((n,m)=>n+m.offsetWidth,0);
 if(used>available){more.hidden=false;for(let i=menus.length-1;i>=0&&used>available-more.offsetWidth;i--){used-=menus[i].offsetWidth;overflow.prepend(menus[i]);}}
+if(focusedMenu) {
+ const label=focusedMenu.querySelector('.menu-label');
+ (overflow.contains(focusedMenu)?more:label)?.focus();
+} else if(focusedMore&&more.hidden) menus.at(-1)?.querySelector('.menu-label')?.focus();
 }
 const menuResize=new ResizeObserver(fit);menuResize.observe(bar);menuResize.observe(settings);
 window.refreshShellMenus=fit;
 document.addEventListener('mousedown',e=>{if(!bar.contains(e.target)){overflow.hidden=true;UIControls.setExpanded(more,false);}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){overflow.hidden=true;UIControls.setExpanded(more,false);}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!overflow.hidden){
+ const hadFocus=overflow.contains(document.activeElement);
+ overflow.hidden=true;UIControls.setExpanded(more,false);if(hadFocus)more.focus();
+}});
 // Клавиши с модификаторами проверяются до прежнего обработчика F5.
 document.querySelector('#tb-run').title='Запустить (Ctrl+F5)';
 // Структура переносится в левую область без замены её навигации.

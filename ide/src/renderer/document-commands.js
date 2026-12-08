@@ -28,6 +28,12 @@
         }
         return;
       }
+      // Save As reserves its destination before the disk write. Opening a
+      // second model here would make the subsequent store rename fail.
+      if (this.documentSaver.hasPendingTarget(p)) {
+        this.setStatus(I18N.t('status.openSaveTargetBusy', p));
+        return false;
+      }
       let content, readonly;
       try { content = await API.readFileContent(p); readonly = await API.fileReadonly(p); }
       catch { if (isCurrent()) alert(I18N.t('dialog.openFailed', p)); return; }
@@ -37,6 +43,11 @@
       if(this.openFiles.has(p)) {
         if(activate)this.switchToFile(this.openFiles.get(p).path);
         return;
+      }
+      // A save may have reserved this path while the read was in flight.
+      if (this.documentSaver.hasPendingTarget(p)) {
+        this.setStatus(I18N.t('status.openSaveTargetBusy', p));
+        return false;
       }
       // После Save As старая модель сохраняет свой URI; исходный файл можно открыть отдельно.
       let uri=this.monaco.Uri.file(p);
@@ -93,7 +104,7 @@
       const entry = this.openFiles.get(path);
       if (!entry) return false;
       path = entry.path;
-      if (entry.readonly) { alert("Документ доступен только для чтения."); return false; }
+      if (entry.readonly) { alert(I18N.t('dialog.readonly')); return false; }
       try {
         const result = await this.documentSaver.save(path, saveAs, defaultPath, (target,original)=>{
           if(target!==original&&this.projectFolderContains(target)&&/^\d+\.axm$/i.test(target.split(/[/\\]/).pop()))throw new Error(I18N.t('project.numericSourceName'));
@@ -108,7 +119,7 @@
         return !this.openFiles.isDirty(result.path);
       } catch (error) {
         this.setStatus(I18N.t('status.saveFailed'));
-        alert(error.message);
+        alert(error.localeKey ? I18N.t(error.localeKey, ...(error.localeArgs || [])) : error.message);
         return false;
       }
     },

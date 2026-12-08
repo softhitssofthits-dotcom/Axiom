@@ -575,19 +575,28 @@ const LangFeatures = (() => {
 
     // Hover provider: builtin signatures, user symbols, keywords and types.
     const hoverCache = new WeakMap();
+    // A project descriptor/entry change can invalidate Binder results even
+    // when the model and all neighbouring document revisions are unchanged.
+    function hoverContextCurrent(cached) {
+      return cached.context === ide.documentServices?.projectContext?.() &&
+        cached.projectPath === ide.documentServices?.projectPath?.(cached.file) &&
+        (!cached.project || cached.project.isCurrent());
+    }
     async function semanticHovers(model) {
       if (!ide.documentServices || !ide.openFiles) return null;
       const file = [...ide.openFiles].find(([, document]) => document.model === model)?.[0];
       if (!file) return null;
       const version = model.getVersionId();
       let cached = hoverCache.get(model);
-      if (!cached || cached.file !== file || cached.version !== version || (cached.project && !cached.project.isCurrent())) {
-        cached = { version,file,project:ide.openFiles.captureProject?.(file),request: ide.documentServices.request(file, 'document.hover') };
+      if (!cached || cached.file !== file || cached.version !== version || !hoverContextCurrent(cached)) {
+        cached = { version,file,project:ide.openFiles.captureProject?.(file),
+          context:ide.documentServices.projectContext?.(),projectPath:ide.documentServices.projectPath?.(file),
+          request: ide.documentServices.request(file, 'document.hover') };
         hoverCache.set(model, cached);
       }
       try {
         const result = await cached.request;
-        if(model.isDisposed?.() || model.getVersionId() !== version || hoverCache.get(model) !== cached || ide.openFiles.get(file)?.model !== model || (cached.project && !cached.project.isCurrent())) return null;
+        if(model.isDisposed?.() || model.getVersionId() !== version || hoverCache.get(model) !== cached || ide.openFiles.get(file)?.model !== model || !hoverContextCurrent(cached)) return null;
         cached.hovers = result?.hovers || null;
         if (!result && hoverCache.get(model) === cached) hoverCache.delete(model);
         return result?.hovers || null;
@@ -600,7 +609,7 @@ const LangFeatures = (() => {
     function currentHovers(model) {
       const entry = hoverCache.get(model);
       if (!entry || model.isDisposed?.() || entry.version !== model.getVersionId?.() ||
-          ide.openFiles?.get(entry.file)?.model !== model || (entry.project && !entry.project.isCurrent())) return null;
+          ide.openFiles?.get(entry.file)?.model !== model || !hoverContextCurrent(entry)) return null;
       return entry.hovers || null;
     }
     LangFeatures.getSemanticHovers = semanticHovers;

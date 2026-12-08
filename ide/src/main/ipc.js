@@ -274,6 +274,17 @@ function logIpc(event, data) {
 
 function setupIpc(logger, options = {}) {
   const manualWindow = options.manualWindow || null;
+  const editorUrl = require('node:url').pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
+  ipcMain.handle('open-editor-web-link', async (event, value) => {
+    if (event.senderFrame !== event.sender.mainFrame || event.senderFrame?.url !== editorUrl) return false;
+    if (typeof value !== 'string' || value.length > 8192) return false;
+    try {
+      const url = new URL(value);
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
+      await shell.openExternal(url.href);
+      return true;
+    } catch { return false; }
+  });
   const fromMainFrame = (event) => event.senderFrame === event.sender.mainFrame && event.senderFrame.url.endsWith('/index.html');
   const invalidSource = () => ({ ok: false, error: 'Недопустимый источник команды.' });
   const { ProjectFileActions } = require('./project-file-actions');

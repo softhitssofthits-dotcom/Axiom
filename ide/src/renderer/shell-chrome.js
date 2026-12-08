@@ -62,7 +62,10 @@
       document.addEventListener('mousedown', e => { if (openMenu && !openMenu.contains(e.target)) closeAll(); });
       document.addEventListener('click', e => { if (openMenu?.contains(e.target) && e.target.closest('.recent-item')) closeAll(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(); });
-      window.addEventListener('resize', closeAll);
+      window.addEventListener('resize', () => {
+        const label=openMenu?.contains(document.activeElement)?openMenu.querySelector('.menu-label'):null;
+        closeAll(); if(label?.getClientRects().length)label.focus();
+      });
     },
 
     setupToolbar() {

@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('axiom', {
   openLogFolder: () => ipcRenderer.invoke('open-log-folder'),
   // Локальный справочник языка открывается в отдельном окне без доступа к IDE.
   openManual: () => ipcRenderer.invoke('open-manual'),
+  openEditorWebLink: url => ipcRenderer.invoke('open-editor-web-link', url),
   // Журнал IDE: чтение, очистка и открытие собственных файлов журнала.
   readEventLog: (options) => ipcRenderer.invoke('read-event-log', options),
   clearEventLog: () => ipcRenderer.invoke('clear-event-log'),
