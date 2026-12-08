@@ -1293,6 +1293,7 @@ public sealed partial class BytecodeVm
         {
             switch (id)
             {
+                case BuiltinFunctionId.Val:
                 case BuiltinFunctionId.CDbl:
                 case BuiltinFunctionId.CDec:
                 case BuiltinFunctionId.Int:

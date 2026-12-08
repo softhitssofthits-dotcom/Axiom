@@ -19,16 +19,16 @@ public sealed partial class BytecodeVm
     private void ExecuteLoadDictionaryValue(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
 
-        if (!dictionary.TryGetValue(keyValue, out var value))
+        if (!dictionary.TryGetValue(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType), out var value))
         {
             ReportRuntimeDiagnostic(
                 DiagnosticCodes.MissingDictionaryKey,
-                $"Словарь '{displayName}' не содержит ключ {DescribeDictionaryKey(keyValue)}.",
+                $"Словарь '{displayName}' не содержит ключ {DescribeDictionaryKey(keyValue.Materialize())}.",
                 location);
             throw new RuntimeFailureException();
         }
@@ -39,29 +39,29 @@ public sealed partial class BytecodeVm
     private void ExecuteStoreDictionaryValue(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var value = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
 
-        dictionary.Set(keyValue, value);
+        dictionary.Set(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType), value);
     }
 
     private void ExecuteDictionaryAdd(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
         var value = PopValue(frame, instructionIndex);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
 
-        if (!dictionary.TryAdd(keyValue, value))
+        if (!dictionary.TryAdd(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType), value))
         {
             ReportRuntimeDiagnostic(
                 DiagnosticCodes.DuplicateDictionaryKey,
-                $"Словарь '{displayName}' уже содержит ключ {DescribeDictionaryKey(keyValue)}. Для замены значения используйте присваивание {displayName}[ключ] = значение.",
+                $"Словарь '{displayName}' уже содержит ключ {DescribeDictionaryKey(keyValue.Materialize())}. Для замены значения используйте присваивание {displayName}[ключ] = значение.",
                 location);
             throw new RuntimeFailureException();
         }
@@ -70,23 +70,23 @@ public sealed partial class BytecodeVm
     private void ExecuteDictionaryExists(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
 
-        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(dictionary.ContainsKey(keyValue)));
+        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(dictionary.ContainsKey(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType))));
     }
 
     private void ExecuteDictionaryRemove(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
 
-        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(dictionary.Remove(keyValue)));
+        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(dictionary.Remove(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType))));
     }
 
     private void ExecuteDictionaryKeys(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
@@ -118,13 +118,13 @@ public sealed partial class BytecodeVm
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
         var sourceKind = instruction.GetOperand(1);
         var sourceSlot = instruction.GetOperand(2);
-        var keyValue = PopValue(frame, instructionIndex);
+        var keyValue = PopPackedOperand(frame, instructionIndex);
         var dictionaryValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var dictionary = GetDictionaryValue(dictionaryValue, displayName, location);
         var destination = CreateVariableSlot(frame, sourceKind, sourceSlot);
 
-        if (dictionary.TryGetValue(keyValue, out var value))
+        if (dictionary.TryGetValue(RuntimeCollectionKey.Create(keyValue, dictionary.Type.KeyType), out var value))
         {
             destination.Store(value);
             frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(true));

@@ -19,6 +19,11 @@ public sealed partial class RuntimeArrayValue
             return elements;
         }
 
+        // DECIMAL и календарные значения остаются ссылочными: отдельная
+        // обёртка создаётся лишь при первом чтении конкретной ячейки.
+        if (ElementStorage.HasLazyDefaults(ElementType))
+            return elements;
+
         if (length > 0 && ElementType == TypeSymbol.String && FixedStringLength is not null)
         {
             // Строка и её RuntimeValue здесь неизменяемы; последующая запись
@@ -39,7 +44,7 @@ public sealed partial class RuntimeArrayValue
     {
         try
         {
-            return new ElementStorage(length, ElementType);
+            return ElementStorage.Create(length, ElementType);
         }
         catch (OutOfMemoryException)
         {
@@ -136,7 +141,7 @@ public sealed partial class RuntimeArrayValue
             throw new InvalidOperationException("Array view cannot be resized or deallocated.");
         }
     }
-    private sealed class ElementStorage
+    private class ElementStorage
     {
         private readonly int[]? _integers;
         private readonly long[]? _longs;
@@ -149,6 +154,40 @@ public sealed partial class RuntimeArrayValue
             else if (elementType == TypeSymbol.Long) _longs = new long[length];
             else if (elementType == TypeSymbol.Double) _doubles = new double[length];
             else _values = new RuntimeValue[length];
+        }
+
+        public static ElementStorage Create(int length, TypeSymbol elementType) =>
+            HasLazyDefaults(elementType)
+                ? new LazyElementStorage(length, elementType)
+                : new ElementStorage(length, elementType);
+
+        // Дополнительный тип по умолчанию нужен только этим пяти типам.
+        // Размер обычного числового или ссылочного ElementStorage не растёт.
+        private sealed class LazyElementStorage(int length, TypeSymbol type) : ElementStorage(length, type)
+        {
+            public TypeSymbol DefaultType { get; } = type;
+        }
+
+        public static bool HasLazyDefaults(TypeSymbol type) =>
+            type == TypeSymbol.Decimal || type == TypeSymbol.Date || type == TypeSymbol.Time
+            || type == TypeSymbol.DateTime || type == TypeSymbol.UtcDateTime;
+
+        private RuntimeValue ReadReference(int index)
+        {
+            var existing = _values![index];
+            if (existing is not null || this is not LazyElementStorage lazy) return existing!;
+            var created = RuntimeValue.Default(lazy.DefaultType);
+            return Interlocked.CompareExchange(ref _values[index], created, null) ?? created;
+        }
+
+        // При переносе в другое хранилище сохраняем не только значение,
+        // но и прежнее совместное владение уже созданной (или ещё не
+        // наблюдавшейся) обёрткой. Это важно и при перекрывающихся копиях.
+        private void MaterializeRange(int index, int count)
+        {
+            if (this is not LazyElementStorage) return;
+            for (var i = 0; i < count; i++)
+                _ = ReadReference(index + i);
         }
 
         public int Length => _integers?.Length ?? _longs?.Length ?? _doubles?.Length ?? _values!.Length;
@@ -173,7 +212,7 @@ public sealed partial class RuntimeArrayValue
             get => _integers is not null ? RuntimeValue.FromInteger(_integers[index])
                 : _longs is not null ? RuntimeValue.FromLong(_longs[index])
                 : _doubles is not null ? RuntimeValue.FromDouble(_doubles[index])
-                : _values![index];
+                : ReadReference(index);
             set
             {
                 if (_integers is not null) _integers[index] = value.AsInteger();
@@ -185,7 +224,11 @@ public sealed partial class RuntimeArrayValue
 
         public void CopyTo(int sourceIndex, RuntimeValue[] target, int targetIndex, int count)
         {
-            if (_values is not null) Array.Copy(_values, sourceIndex, target, targetIndex, count);
+            if (_values is not null)
+            {
+                MaterializeRange(sourceIndex, count);
+                Array.Copy(_values, sourceIndex, target, targetIndex, count);
+            }
             else if (_integers is not null)
                 for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromInteger(_integers[sourceIndex + i]);
             else if (_doubles is not null)
@@ -203,7 +246,10 @@ public sealed partial class RuntimeArrayValue
             else if (source._doubles is not null && target._doubles is not null)
                 Array.Copy(source._doubles, sourceIndex, target._doubles, targetIndex, count);
             else if (source._values is not null && target._values is not null)
+            {
+                source.MaterializeRange(sourceIndex, count);
                 Array.Copy(source._values, sourceIndex, target._values, targetIndex, count);
+            }
             else
                 for (var i = 0; i < count; i++) target[targetIndex + i] = source[sourceIndex + i];
         }

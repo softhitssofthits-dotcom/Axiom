@@ -1170,14 +1170,19 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         Allocate([lowerBound], [upperBound]);
     }
 
-    public void Allocate(IReadOnlyList<int> lowerBounds, IReadOnlyList<int> upperBounds)
+    public void Allocate(IReadOnlyList<int> lowerBounds, IReadOnlyList<int> upperBounds) =>
+        AllocateCore(lowerBounds, upperBounds, initializeElements: true);
+
+    private void AllocateCore(IReadOnlyList<int> lowerBounds, IReadOnlyList<int> upperBounds, bool initializeElements)
     {
         EnsureResizableRoot();
         ValidateBounds(lowerBounds, upperBounds, Rank);
 
         var nextLowerBounds = lowerBounds.ToArray();
         var nextUpperBounds = upperBounds.ToArray();
-        var nextElements = CreateDefaultElements(nextLowerBounds, nextUpperBounds);
+        var nextElements = initializeElements
+            ? CreateDefaultElements(nextLowerBounds, nextUpperBounds)
+            : CreateElementStorage(CalculateLength(nextLowerBounds, nextUpperBounds));
 
         _lowerBounds = nextLowerBounds;
         _upperBounds = nextUpperBounds;

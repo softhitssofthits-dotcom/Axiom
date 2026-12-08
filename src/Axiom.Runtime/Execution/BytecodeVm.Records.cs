@@ -25,16 +25,22 @@ public sealed partial class BytecodeVm
 
         var field = ResolveInstructionField(frame.Routine.Id, instructionIndex, recordValue, instruction);
 
-        frame.EvaluationStack.Push(recordValue.AsRecord().GetField(field));
+        var record = recordValue.AsRecord();
+        if (record.TryGetNumericField(field, out var numeric))
+            frame.EvaluationStack.PushVmValue(numeric);
+        else
+            frame.EvaluationStack.Push(record.GetField(field));
     }
 
     private void ExecuteStoreField(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var recordValue = PopValue(frame, instructionIndex);
-        var value = PopValue(frame, instructionIndex);
+        var value = PopPackedOperand(frame, instructionIndex);
         var field = ResolveInstructionField(frame.Routine.Id, instructionIndex, recordValue, instruction);
 
-        recordValue.AsRecord().SetField(field, value);
+        var record = recordValue.AsRecord();
+        if (!record.TrySetNumericField(field, value))
+            record.SetField(field, value.Materialize());
     }
 
     private TypeFieldSymbol ResolveInstructionField(int routineId, int instructionIndex, RuntimeValue value, VmInstruction instruction)

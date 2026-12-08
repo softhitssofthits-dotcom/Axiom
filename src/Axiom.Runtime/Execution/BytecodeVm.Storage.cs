@@ -24,6 +24,16 @@ public sealed partial class BytecodeVm
         return frame.EvaluationStack.PopUnchecked();
     }
 
+    private VmValue PopPackedOperand(BytecodeCallFrame frame, int instructionIndex)
+    {
+        var stack = frame.EvaluationStack;
+        if (stack.Count == 0)
+            return VmValue.FromRuntime(PopValue(frame, instructionIndex)); // прежняя диагностика
+        var value = stack.PeekVmValue();
+        stack.DiscardTop(1);
+        return value;
+    }
+
     private RuntimeValue ReadConstant(int constantIndex)
     {
         if (constantIndex < 0 || constantIndex >= _constantValues.Length)

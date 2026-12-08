@@ -19,36 +19,36 @@ public sealed partial class BytecodeVm
     private void ExecuteSetAdd(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var element = PopValue(frame, instructionIndex);
+        var element = PopPackedOperand(frame, instructionIndex);
         var setValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var set = GetSetValue(setValue, displayName, location);
 
         // Повторный элемент не создаёт второй записи и не является ошибкой.
-        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.TryAdd(element)));
+        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.TryAdd(RuntimeCollectionKey.Create(element, set.Type.ElementType))));
     }
 
     private void ExecuteSetContains(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var element = PopValue(frame, instructionIndex);
+        var element = PopPackedOperand(frame, instructionIndex);
         var setValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var set = GetSetValue(setValue, displayName, location);
 
-        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.Contains(element)));
+        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.Contains(RuntimeCollectionKey.Create(element, set.Type.ElementType))));
     }
 
     private void ExecuteSetRemove(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)
     {
         var location = ResolveLocation(frame.Routine.Id, instructionIndex);
-        var element = PopValue(frame, instructionIndex);
+        var element = PopPackedOperand(frame, instructionIndex);
         var setValue = PopValue(frame, instructionIndex);
         var displayName = ReadDebugName(instruction.GetOperand(0));
         var set = GetSetValue(setValue, displayName, location);
 
         // Отсутствующий элемент не является ошибкой: результат FALSE.
-        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.Remove(element)));
+        frame.EvaluationStack.PushUnchecked(RuntimeValue.FromBoolean(set.Remove(RuntimeCollectionKey.Create(element, set.Type.ElementType))));
     }
 
     private void ExecuteSetCount(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)

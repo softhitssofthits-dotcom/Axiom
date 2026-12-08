@@ -10,6 +10,29 @@ internal static class RuntimeSnapshotFactory
 {
     private static readonly object FunctionSnapshotInProgress = new();
 
+    internal static bool TryCreatePackedSnapshot(
+        VmValue value, int? fixedStringLength, Dictionary<object, object> visited, out VmValue snapshot)
+    {
+        if (value.Kind != VmValueKind.Empty && value.Kind != VmValueKind.Object
+            && value.Object is null && fixedStringLength is null)
+        {
+            snapshot = value;
+            return true;
+        }
+
+        // Кэшированная материализация DECIMAL/времени и ссылочные
+        // значения проходят прежний путь. Граф и нормализация сохраняются.
+        var materialized = value.Kind == VmValueKind.Empty ? RuntimeValue.Void : value.Materialize();
+        if (TryCreateValueSnapshot(materialized, fixedStringLength, visited, out var copy))
+        {
+            snapshot = VmValue.FromRuntime(copy);
+            return true;
+        }
+
+        snapshot = default;
+        return false;
+    }
+
     public static bool TryCreateValueSnapshot(
         RuntimeValue value,
         int? fixedStringLength,
@@ -91,7 +114,7 @@ internal static class RuntimeSnapshotFactory
 
                 succeeded = false;
                 return RuntimeValue.Void;
-            });
+            }, copyNativeDouble: true);
 
             snapshot = RuntimeValue.FromArray(arrayType, target);
             return succeeded;
@@ -110,15 +133,18 @@ internal static class RuntimeSnapshotFactory
             visited[dictionary] = target;
 
             var succeeded = true;
-            foreach (var (key, entryValue) in dictionary.Entries())
+            target.ReserveForSnapshot(dictionary.Count);
+            var entries = dictionary.GetRawEntriesEnumerator();
+            while (entries.MoveNext())
             {
-                if (!TryCreateValueSnapshot(entryValue, fixedStringLength: null, visited, out var valueSnapshot))
+                var entry = entries.Current;
+                if (entry is null) continue;
+                if (!TryCreateValueSnapshot(entry.Value, fixedStringLength: null, visited, out var valueSnapshot))
                 {
                     succeeded = false;
                     break;
                 }
-
-                target.AppendForSnapshot(key, valueSnapshot);
+                target.AppendForSnapshotRaw(entry.Key, valueSnapshot);
             }
 
             snapshot = RuntimeValue.FromDictionary(dictionaryType, target);
@@ -139,20 +165,15 @@ internal static class RuntimeSnapshotFactory
             var target = set.CreateEmptyForSnapshot();
             visited[set] = target;
 
-            var succeeded = true;
-            foreach (var element in set.Entries())
+            target.ReserveForSnapshot(set.Count);
+            var entries = set.GetRawEntriesEnumerator();
+            while (entries.MoveNext())
             {
-                if (!TryCreateValueSnapshot(element, fixedStringLength: null, visited, out var elementSnapshot))
-                {
-                    succeeded = false;
-                    break;
-                }
-
-                target.AppendForSnapshot(elementSnapshot);
+                if (entries.Current is { } key)
+                    target.AppendForSnapshotRaw(key);
             }
-
             snapshot = RuntimeValue.FromSet(setType, target);
-            return succeeded;
+            return true;
         }
 
         if (value.Type is FunctionTypeSymbol functionType)

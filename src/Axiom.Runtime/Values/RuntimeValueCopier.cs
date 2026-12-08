@@ -1,3 +1,4 @@
+using System.Buffers;
 using Axiom.Semantics;
 
 namespace Axiom.Runtime;
@@ -22,6 +23,7 @@ internal sealed class RuntimeValueCopier
 
     private static readonly AsyncLocal<IRuntimeCancellationProvider?> Cancellation = new();
     private CopyNode[]? _nodes;
+    private bool _nodesRented;
     private int _nodeCount;
     private Dictionary<object, RuntimeValue>? _copies;
     private long _visited;
@@ -86,22 +88,30 @@ internal sealed class RuntimeValueCopier
         }
 
         var copier = new RuntimeValueCopier();
-        if (value.Type is ArrayTypeSymbol hintType && !IsFlatScalarArrayType(hintType.ElementType))
+        try
         {
-            // Верхняя граница графа известна: корень плюс каждый элемент массива.
-            copier.Reserve(value.AsArray().Length + 1);
-        }
+            if (value.Type is ArrayTypeSymbol hintType && !IsFlatScalarArrayType(hintType.ElementType))
+            {
+                // Число элементов — лишь подсказка, а не число уникальных
+                // вершин. Ограничиваем начальный резерв; рост остаётся.
+                copier.Reserve(Math.Min(value.AsArray().Length + 1, 4096));
+            }
 
-        var result = copier.Prepare(value, fixedStringLength);
-        copier.RunPendingFills();
-        return result;
+            var result = copier.Prepare(value, fixedStringLength);
+            copier.RunPendingFills();
+            return result;
+        }
+        finally
+        {
+            copier.ReleaseNodes();
+        }
     }
 
     /// <summary>
-    /// Точное предвыделение узлов, когда верхняя граница графа известна:
+    /// Начальное резервирование узлов по ограниченной оценке размера:
     /// без резерва массив узлов растёт удвоением, а словарь соответствий —
     /// перехешированием, и суммарно выделяют заметно больше финального размера.
-    /// Граф может превысить резерв (составные поля элементов), рост сохранён.
+    /// Граф может превысить резерв или иметь повторные ссылки; рост сохранён.
     /// </summary>
     internal void Reserve(int capacity)
     {
@@ -110,7 +120,17 @@ internal sealed class RuntimeValueCopier
             return;
         }
 
-        _nodes = new CopyNode[capacity];
+        _nodes = ArrayPool<CopyNode>.Shared.Rent(capacity);
+        _nodesRented = true;
+    }
+
+    private void ReleaseNodes()
+    {
+        if (_nodesRented && _nodes is not null)
+            ArrayPool<CopyNode>.Shared.Return(_nodes, clearArray: true);
+        _nodes = null;
+        _nodesRented = false;
+        _copies = null;
     }
 
     private static RuntimeValue CopyFlatScalarRecordRoot(RuntimeValue value, UserDefinedTypeSymbol recordType)
@@ -348,7 +368,7 @@ internal sealed class RuntimeValueCopier
         }
     }
 
-    private void ProcessFill(in CopyNode work)
+    private void ProcessFill(CopyNode work)
     {
         switch (work.Kind)
         {
@@ -571,7 +591,18 @@ internal sealed class RuntimeValueCopier
 
         if (_nodeCount == _nodes.Length)
         {
-            Array.Resize(ref _nodes, _nodeCount * 2);
+            if (_nodeCount < InlineNodeLimit)
+                Array.Resize(ref _nodes, _nodeCount * 2);
+            else
+            {
+                var old = _nodes;
+                var next = ArrayPool<CopyNode>.Shared.Rent(checked(_nodeCount * 2));
+                Array.Copy(old, next, _nodeCount);
+                if (_nodesRented)
+                    ArrayPool<CopyNode>.Shared.Return(old, clearArray: true);
+                _nodes = next;
+                _nodesRented = true;
+            }
         }
 
         _nodes[_nodeCount] = new CopyNode { Identity = identity, Copy = copy, Kind = kind };

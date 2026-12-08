@@ -226,7 +226,7 @@ public sealed partial class BytecodeVm
             return null;
         }
 
-        var frames = new List<BytecodeCallFrameSnapshot>();
+        var frames = new List<BytecodeCallFrameSnapshot>(_callStack.Count);
         foreach (var frame in _callStack.Reverse())
         {
             var frameSnapshot = TryCreateCallFrameSnapshot(frame, sharedValues);
@@ -275,10 +275,10 @@ public sealed partial class BytecodeVm
         Array.Clear(_globalValuesBySlot);
         foreach (var (slot, value) in snapshot.Globals)
         {
-            var clonedValue = CloneSnapshotValue(value, GetGlobalFixedStringLength(slot), sharedValues);
+            var clonedValue = ClonePackedSnapshot(value, GetGlobalFixedStringLength(slot), sharedValues);
             if ((uint)slot < (uint)_globalValuesBySlot.Length)
             {
-                _globalValuesBySlot[slot] = VmValue.FromRuntime(clonedValue);
+                _globalValuesBySlot[slot] = clonedValue;
             }
         }
 
@@ -293,14 +293,15 @@ public sealed partial class BytecodeVm
                 localFixedStringLengths,
                 [],
                 frameSnapshot.CallSiteLocation,
-                frameSnapshot.Routine.MaxEvaluationStackDepth)
+                frameSnapshot.Routine.MaxEvaluationStackDepth,
+                _prepared.GetDecodedInstructions(frameSnapshot.Routine.Id, _fuseDecodedInstructions))
             {
                 InstructionPointer = frameSnapshot.InstructionPointer
             };
 
             for (var index = 0; index < localSlots.Length; index++)
             {
-                frame.ReplaceLocalSlot(index, localSlots[index]);
+                if (localSlots[index] is { } sharedSlot) frame.ReplaceLocalSlot(index, sharedSlot);
             }
 
             var captures = RestoreCapturedSlots(frameSnapshot, sharedValues);
@@ -319,7 +320,7 @@ public sealed partial class BytecodeVm
 
             foreach (var value in frameSnapshot.EvaluationStackBottomToTop)
             {
-                frame.EvaluationStack.Push(CloneSnapshotValue(value, fixedStringLength: null, sharedValues));
+                frame.EvaluationStack.PushVmValue(ClonePackedSnapshot(value, fixedStringLength: null, sharedValues));
             }
 
             _callStack.Push(frame);
@@ -354,25 +355,33 @@ public sealed partial class BytecodeVm
             // A symbol identifies a declaration, not a particular invocation's
             // storage cell. Restore the captured slot identity carried by the
             // snapshot instead of rebinding by VariableSymbol.
-            captures[index] = CloneSnapshotSlot(frameSnapshot.Captures[index].Slot, sharedValues);
+            captures[index] = CloneSnapshotSlot(frameSnapshot.Captures[index], sharedValues);
         }
 
         return captures;
     }
 
-    private static (VmValue[] Values, int?[] FixedStringLengths, BytecodeVariableSlot[] Slots) CreateLocalStateFromSnapshots(
-        IReadOnlyList<BytecodeVariableSlotSnapshot> snapshots,
+    private static (VmValue[] Values, int?[] FixedStringLengths, BytecodeVariableSlot?[] Slots) CreateLocalStateFromSnapshots(
+        IReadOnlyList<BytecodeLocalSnapshot> snapshots,
         Dictionary<object, object> sharedValues)
     {
         var values = new VmValue[snapshots.Count];
         var fixedStringLengths = new int?[snapshots.Count];
-        var slots = new BytecodeVariableSlot[snapshots.Count];
+        var slots = new BytecodeVariableSlot?[snapshots.Count];
 
         for (var index = 0; index < snapshots.Count; index++)
         {
-            slots[index] = CloneSnapshotSlot(snapshots[index].Slot, sharedValues);
-            values[index] = VmValue.FromObject(RuntimeValue.Void);
-            fixedStringLengths[index] = snapshots[index].Slot.FixedStringLength;
+            var saved = snapshots[index];
+            if (saved.SharedSlot is { } shared)
+            {
+                slots[index] = CloneSnapshotSlot(shared, sharedValues);
+                values[index] = VmValue.FromObject(RuntimeValue.Void);
+            }
+            else
+            {
+                values[index] = ClonePackedSnapshot(saved.Value, saved.FixedStringLength, sharedValues);
+            }
+            fixedStringLengths[index] = saved.FixedStringLength;
         }
 
         return (values, fixedStringLengths, slots);
@@ -406,18 +415,25 @@ public sealed partial class BytecodeVm
         return snapshot;
     }
 
+    private static VmValue ClonePackedSnapshot(
+        VmValue value, int? fixedStringLength, Dictionary<object, object> sharedValues)
+    {
+        if (!RuntimeSnapshotFactory.TryCreatePackedSnapshot(value, fixedStringLength, sharedValues, out var snapshot))
+            throw new InvalidOperationException("Снимок содержит значение, которое нельзя восстановить.");
+        return snapshot;
+    }
+
     private bool TryCreateGlobalSnapshots(
         Dictionary<object, object> sharedValues,
-        out IReadOnlyDictionary<int, RuntimeValue> globals)
+        out IReadOnlyDictionary<int, VmValue> globals)
     {
-        var snapshots = new Dictionary<int, RuntimeValue>();
+        var snapshots = new Dictionary<int, VmValue>(_module.Globals.Count);
 
         foreach (var global in _module.Globals)
         {
             var slot = global.Slot;
             var slotValue = _globalValuesBySlot[slot];
-            var value = slotValue.Kind == VmValueKind.Empty ? RuntimeValue.Void : slotValue.Materialize();
-            if (!TryCreateValueSnapshot(value, GetGlobalFixedStringLength(slot), sharedValues, out var valueSnapshot))
+            if (!RuntimeSnapshotFactory.TryCreatePackedSnapshot(slotValue, GetGlobalFixedStringLength(slot), sharedValues, out var valueSnapshot))
             {
                 globals = snapshots;
                 return false;
@@ -473,9 +489,9 @@ public sealed partial class BytecodeVm
     private static bool TryCreateSlotSnapshots(
         IReadOnlyList<BytecodeVariableSlot> slots,
         Dictionary<object, object> sharedValues,
-        out IReadOnlyList<BytecodeVariableSlotSnapshot> snapshots)
+        out IReadOnlyList<BytecodeVariableSlot> snapshots)
     {
-        var result = new BytecodeVariableSlotSnapshot[slots.Count];
+        var result = new BytecodeVariableSlot[slots.Count];
 
         for (var index = 0; index < slots.Count; index++)
         {
@@ -485,7 +501,7 @@ public sealed partial class BytecodeVm
                 return false;
             }
 
-            result[index] = new BytecodeVariableSlotSnapshot(snapshotSlot);
+            result[index] = snapshotSlot;
         }
 
         snapshots = result;
@@ -495,38 +511,33 @@ public sealed partial class BytecodeVm
     private static bool TryCreateLocalSnapshots(
         BytecodeCallFrame frame,
         Dictionary<object, object> sharedValues,
-        out IReadOnlyList<BytecodeVariableSlotSnapshot> snapshots)
+        out IReadOnlyList<BytecodeLocalSnapshot> snapshots)
     {
-        var result = new BytecodeVariableSlotSnapshot[frame.LocalCount];
-
+        var result = new BytecodeLocalSnapshot[frame.LocalCount];
         for (var index = 0; index < frame.LocalCount; index++)
         {
             var existingSlot = frame.GetExistingLocalSlot(index);
-            BytecodeVariableSlot snapshotSlot;
+            var fixedStringLength = frame.GetLocalFixedStringLength(index);
             if (existingSlot is not null)
             {
-                if (!TryCreateSlotForSnapshot(existingSlot, sharedValues, out snapshotSlot))
+                if (!TryCreateSlotForSnapshot(existingSlot, sharedValues, out var sharedSnapshot))
                 {
                     snapshots = result;
                     return false;
                 }
+                result[index] = new BytecodeLocalSnapshot(default, sharedSnapshot, sharedSnapshot.FixedStringLength);
             }
             else
             {
-                var value = frame.PeekLocalValue(index);
-                var fixedStringLength = frame.GetLocalFixedStringLength(index);
-                if (!TryCreateValueSnapshot(value, fixedStringLength, sharedValues, out var valueSnapshot))
+                var value = frame.PeekUnsharedLocalForSnapshot(index);
+                if (!RuntimeSnapshotFactory.TryCreatePackedSnapshot(value, fixedStringLength, sharedValues, out var valueSnapshot))
                 {
                     snapshots = result;
                     return false;
                 }
-
-                snapshotSlot = BytecodeVariableSlot.Adopt(valueSnapshot, fixedStringLength);
+                result[index] = new BytecodeLocalSnapshot(valueSnapshot, null, fixedStringLength);
             }
-
-            result[index] = new BytecodeVariableSlotSnapshot(snapshotSlot);
         }
-
         snapshots = result;
         return true;
     }
@@ -540,22 +551,19 @@ public sealed partial class BytecodeVm
     private static bool TryCreateEvaluationStackSnapshot(
         BytecodeEvaluationStack evaluationStack,
         Dictionary<object, object> sharedValues,
-        out IReadOnlyList<RuntimeValue> snapshots)
+        out IReadOnlyList<VmValue> snapshots)
     {
-        var valuesBottomToTop = evaluationStack.ToBottomToTopArray();
-        var result = new RuntimeValue[valuesBottomToTop.Length];
-
-        for (var index = 0; index < valuesBottomToTop.Length; index++)
+        var count = evaluationStack.Count;
+        var result = new VmValue[count];
+        for (var index = 0; index < count; index++)
         {
-            if (!TryCreateValueSnapshot(valuesBottomToTop[index], fixedStringLength: null, sharedValues, out var valueSnapshot))
+            if (!RuntimeSnapshotFactory.TryCreatePackedSnapshot(
+                    evaluationStack.PeekVmValue(count - 1 - index), null, sharedValues, out result[index]))
             {
                 snapshots = result;
                 return false;
             }
-
-            result[index] = valueSnapshot;
         }
-
         snapshots = result;
         return true;
     }

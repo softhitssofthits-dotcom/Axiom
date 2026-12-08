@@ -5,7 +5,7 @@ namespace Axiom.Runtime;
 
 internal sealed record BytecodeVmStateSnapshot(
     BytecodeVmExecutionSnapshot ExecutionSnapshot,
-    IReadOnlyDictionary<int, RuntimeValue> Globals,
+    IReadOnlyDictionary<int, VmValue> Globals,
     IReadOnlyList<BytecodeCallFrameSnapshot> CallFramesBottomToTop,
     IReadOnlyList<Diagnostic> Diagnostics,
     Diagnostic? LastRuntimeFailureDiagnostic,
@@ -17,11 +17,11 @@ internal sealed record BytecodeVmStateSnapshot(
 
 internal sealed record BytecodeCallFrameSnapshot(
     BytecodeRoutine Routine,
-    IReadOnlyList<BytecodeVariableSlotSnapshot> Locals,
-    IReadOnlyList<BytecodeVariableSlotSnapshot> Captures,
+    IReadOnlyList<BytecodeLocalSnapshot> Locals,
+    IReadOnlyList<BytecodeVariableSlot> Captures,
     TextLocation CallSiteLocation,
-    IReadOnlyList<RuntimeValue> EvaluationStackBottomToTop,
+    IReadOnlyList<VmValue> EvaluationStackBottomToTop,
     IReadOnlyList<BytecodeErrorHandlerFrame> ErrorHandlers,
     int InstructionPointer);
 
-internal sealed record BytecodeVariableSlotSnapshot(BytecodeVariableSlot Slot);
+internal readonly record struct BytecodeLocalSnapshot(VmValue Value, BytecodeVariableSlot? SharedSlot, int? FixedStringLength);

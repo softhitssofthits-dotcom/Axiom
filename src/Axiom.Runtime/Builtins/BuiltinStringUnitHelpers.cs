@@ -1,3 +1,4 @@
+using System.Text;
 using System.Globalization;
 using Axiom.Core;
 
@@ -23,7 +24,17 @@ internal static class BuiltinStringUnitHelpers
         var count = 0;
         for (var position = 0; position < text.Length;)
         {
-            if ((count & 1023) == 0) checkCancellation?.Invoke();
+            if ((count & 1023) == 0)
+            {
+                checkCancellation?.Invoke();
+                var block = SimpleAsciiBlockLength(text, position, unit);
+                if (block != 0)
+                {
+                    position += block;
+                    count += block;
+                    continue;
+                }
+            }
             count++;
             position += ElementLength(text, position, unit);
         }
@@ -72,13 +83,43 @@ internal static class BuiltinStringUnitHelpers
     {
         Span<int> recent = stackalloc int[256];
         var seen = 0;
-        for (var offset = 0; offset < text.Length; seen++)
+        for (var offset = 0; offset < text.Length;)
         {
-            if ((seen & 1023) == 0) checkCancellation?.Invoke();
+            if ((seen & 1023) == 0)
+            {
+                checkCancellation?.Invoke();
+                var block = SimpleAsciiBlockLength(text, offset, Unit.Grapheme);
+                if (block != 0)
+                {
+                    // Только последние count границ блока могут попасть в результат.
+                    for (var i = Math.Max(0, block - count); i < block; i++)
+                        recent[(seen + i) % count] = offset + i;
+                    offset += block;
+                    seen += block;
+                    continue;
+                }
+            }
             recent[seen % count] = offset;
             offset += ElementLength(text, offset, Unit.Grapheme);
+            seen++;
         }
         return RuntimeValue.FromString(seen <= count ? text : text[recent[seen % count]..]);
+    }
+
+    // Вызывается только на очередной границе проверки отмены. Блок
+    // не длиннее 1024 элементов, поэтому частота проверок не меняется.
+    // Для GRAPHEME исключаем CR (пару CRLF) и не-ASCII за правой
+    // границей: следующий combining mark может продолжать последний элемент.
+    private static int SimpleAsciiBlockLength(string text, int offset, Unit unit)
+    {
+        var length = Math.Min(1024, text.Length - offset);
+        if (length < 32) return 0;
+        var block = text.AsSpan(offset, length);
+        if (!Ascii.IsValid(block)) return 0;
+        if (unit == Unit.Grapheme &&
+            (block.Contains('\r') || (offset + length < text.Length && !char.IsAscii(text[offset + length]))))
+            return 0;
+        return length;
     }
 
     private static int ElementLength(string text, int position, Unit unit) => unit == Unit.Grapheme

@@ -5,6 +5,11 @@ namespace Axiom.Runtime;
 public sealed class RuntimeRecordValue : IRuntimeStoredValue
 {
     private readonly RuntimeValue[] _fields;
+    // Состояние числовых записей занимает одну ссылку: null, общий
+    // неизменяемый счётчик прогрева или принадлежащий записи буфер.
+    private static readonly object[] NumericWriteMarkers =
+        Enumerable.Range(1, 1024).Select(static n => (object)n).ToArray();
+    private object? _numericStorage;
 
     private RuntimeRecordValue(UserDefinedTypeSymbol type)
     {
@@ -67,7 +72,7 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
     {
         foreach (var field in Type.Fields)
         {
-            _fields[field.Ordinal] = CreateDefaultFieldValue(field, null);
+            SetSnapshotField(field, CreateDefaultFieldValue(field, null));
         }
     }
 
@@ -87,19 +92,65 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(value);
         _fields[field.Ordinal] = value;
+        if (_numericStorage is VmValue[] numericFields) numericFields[field.Ordinal] = default;
     }
 
     public RuntimeValue GetField(TypeFieldSymbol field)
     {
         ArgumentNullException.ThrowIfNull(field);
-        return _fields[field.Ordinal];
+        var ordinal = field.Ordinal;
+        var stored = _fields[ordinal];
+        if (stored is null && _numericStorage is VmValue[] numericFields && numericFields[ordinal].Kind != VmValueKind.Empty)
+            stored = _fields[ordinal] = numericFields[ordinal].Materialize();
+        return stored!;
     }
 
     public void SetField(TypeFieldSymbol field, RuntimeValue value)
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(value);
-        _fields[field.Ordinal] = CloneFieldValue(field, value);
+        SetSnapshotField(field, CloneFieldValue(field, value));
+    }
+
+    // Только поля, реально изменённые числовой инструкцией, требуют
+    // дополнительного буфера. Обычные записи и копии остаются ссылочными.
+    internal bool TrySetNumericField(TypeFieldSymbol field, VmValue value)
+    {
+        if (value.Object is not null || !(value.Kind == VmValueKind.Integer && field.Type == TypeSymbol.Integer
+            || value.Kind == VmValueKind.Long && field.Type == TypeSymbol.Long
+            || value.Kind == VmValueKind.Double && field.Type == TypeSymbol.Double
+            || value.Kind == VmValueKind.Decimal && field.Type == TypeSymbol.Decimal))
+            return false;
+
+        // Не выделяем буфер для одноразовой записи в холодный объект.
+        // Широкая запись должна сначала накопить число числовых записей,
+        // сравнимое с размером её буфера.
+        if (_numericStorage is not VmValue[] numericFields)
+        {
+            var writes = _numericStorage is int previous ? previous : 0;
+            if (writes < Math.Min(_fields.Length, NumericWriteMarkers.Length))
+            {
+                _numericStorage = NumericWriteMarkers[writes];
+                return false;
+            }
+            _numericStorage = numericFields = new VmValue[_fields.Length];
+        }
+
+        var ordinal = field.Ordinal;
+        numericFields[ordinal] = value;
+        _fields[ordinal] = null!;
+        return true;
+    }
+
+    internal bool TryGetNumericField(TypeFieldSymbol field, out VmValue value)
+    {
+        if (_numericStorage is VmValue[] numericFields && _fields[field.Ordinal] is null)
+        {
+            value = numericFields[field.Ordinal];
+            return value.Kind != VmValueKind.Empty;
+        }
+        value = default;
+        return false;
     }
 
     public RuntimeRecordValue Clone()

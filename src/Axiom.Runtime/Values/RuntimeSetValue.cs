@@ -91,8 +91,10 @@ public sealed class RuntimeSetValue
     public bool Contains(RuntimeValue value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return _indexByKey.ContainsKey(NormalizeElement(value));
+        return Contains(NormalizeElement(value));
     }
+
+    internal bool Contains(RuntimeCollectionKey key) => _indexByKey.ContainsKey(key);
 
     /// <summary>
     /// Добавляет элемент. Повторный элемент не создаёт второй записи и не
@@ -102,7 +104,11 @@ public sealed class RuntimeSetValue
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var normalized = NormalizeElement(value);
+        return TryAdd(NormalizeElement(value));
+    }
+
+    internal bool TryAdd(RuntimeCollectionKey normalized)
+    {
         if (_indexByKey.ContainsKey(normalized))
         {
             return false;
@@ -120,7 +126,11 @@ public sealed class RuntimeSetValue
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        var normalized = NormalizeElement(value);
+        return Remove(NormalizeElement(value));
+    }
+
+    internal bool Remove(RuntimeCollectionKey normalized)
+    {
         if (!_indexByKey.Remove(normalized, out var index))
         {
             return false;
@@ -164,7 +174,7 @@ public sealed class RuntimeSetValue
             // код без результата, но не меняет исходные данные.
             CheckCancellation(cancellation, ++inspected);
 
-            array.TrySetValue1(position, entry.Value.ToRuntimeValue(elementType));
+            entry.Value.WriteToArray(array, position, elementType);
             position++;
         }
 

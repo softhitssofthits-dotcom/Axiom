@@ -16,6 +16,13 @@ public sealed partial class BytecodeVm
         {
             switch (id)
             {
+                case BuiltinFunctionId.Val:
+                    if (top.Kind == VmValueKind.Object && top.Object is { } text && text.Type == TypeSymbol.String)
+                    {
+                        stack.ReplaceTopWithDouble(BuiltinStringHelpers.ParseVal(GetStringUnchecked(text)));
+                        return true;
+                    }
+                    return false;
                 case BuiltinFunctionId.CDbl:
                     switch (top.Kind)
                     {

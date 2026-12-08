@@ -45,6 +45,17 @@ internal readonly struct RuntimeCollectionKey : IEquatable<RuntimeCollectionKey>
         return new RuntimeCollectionKey(null, 0, value.AsLong(), keyType);
     }
 
+    // VM уже располагает числовым ключом без упаковки. Несовпадающий
+    // тег и строки сохраняют прежнюю проверку RuntimeValue.
+    internal static RuntimeCollectionKey Create(VmValue value, TypeSymbol keyType)
+    {
+        if (keyType == TypeSymbol.Integer && value.Kind == VmValueKind.Integer)
+            return new RuntimeCollectionKey(null, value.Integer, 0L, keyType);
+        if (keyType == TypeSymbol.Long && value.Kind == VmValueKind.Long)
+            return new RuntimeCollectionKey(null, 0, value.Long, keyType);
+        return Create(value.Materialize(), keyType);
+    }
+
     public RuntimeValue ToRuntimeValue(TypeSymbol keyType)
     {
         if (keyType == TypeSymbol.String)
@@ -55,6 +66,20 @@ internal readonly struct RuntimeCollectionKey : IEquatable<RuntimeCollectionKey>
         return keyType == TypeSymbol.Integer
             ? RuntimeValue.FromInteger(Integer)
             : RuntimeValue.FromLong(Long);
+    }
+
+    // Снимок коллекции уже имеет точный тип ключа и независимый массив.
+    // Для числовых буферов не создаём RuntimeValue на каждый элемент.
+    internal void WriteToArray(RuntimeArrayValue array, int index, TypeSymbol keyType)
+    {
+        if (keyType == TypeSymbol.String)
+            array.TrySetValue1(index, RuntimeValue.FromString(Text ?? string.Empty));
+        else if (keyType == TypeSymbol.Integer)
+            array.TrySetInteger1(index, Integer);
+        else if (keyType == TypeSymbol.Long)
+            array.TrySetLong1(index, Long);
+        else
+            array.TrySetValue1(index, ToRuntimeValue(keyType));
     }
 
     public bool Equals(RuntimeCollectionKey other)

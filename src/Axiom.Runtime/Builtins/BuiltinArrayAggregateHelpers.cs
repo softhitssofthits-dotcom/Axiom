@@ -83,6 +83,8 @@ internal static class BuiltinArrayAggregateHelpers
     {
         var count = 0L;
         Int128 lowestUnits = 0;
+        var primaryShift = 0;
+        Int128 primarySum = 0;
         Int128[]? exponentSums = null;
         Dictionary<int, Int128>? smallExponentSums = null;
         var useSmallGroups = array.Length < 128;
@@ -105,6 +107,13 @@ internal static class BuiltinArrayAggregateHelpers
                 // модуль суммы группы меньше 2^116 и точно помещается в Int128.
                 if (binaryShift == 0)
                     lowestUnits += signedMantissa;
+                else if (primaryShift == 0 || primaryShift == binaryShift)
+                {
+                    // Основная группа не требует таблицы из 2046 Int128
+                    // или словаря. Остальные группы складываются точно.
+                    primaryShift = binaryShift;
+                    primarySum += signedMantissa;
+                }
                 else if (useSmallGroups)
                 {
                     smallExponentSums ??= new Dictionary<int, Int128>();
@@ -150,6 +159,8 @@ internal static class BuiltinArrayAggregateHelpers
             throw new RuntimeFailureException();
         }
         var exactSum = (BigInteger)lowestUnits;
+        if (primarySum != 0)
+            exactSum += (BigInteger)primarySum << primaryShift;
         if (smallExponentSums is not null)
         {
             foreach (var group in smallExponentSums)

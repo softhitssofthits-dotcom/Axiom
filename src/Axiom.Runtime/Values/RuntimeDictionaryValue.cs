@@ -33,8 +33,10 @@ public sealed class RuntimeDictionaryValue
     public bool ContainsKey(RuntimeValue key)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _indexByKey.ContainsKey(NormalizeKey(key));
+        return ContainsKey(NormalizeKey(key));
     }
+
+    internal bool ContainsKey(RuntimeCollectionKey key) => _indexByKey.ContainsKey(key);
 
     /// <summary>
     /// Добавляет новую запись. Повторный ключ не создаёт вторую запись и
@@ -45,7 +47,11 @@ public sealed class RuntimeDictionaryValue
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
 
-        var normalizedKey = NormalizeKey(key);
+        return TryAdd(NormalizeKey(key), value);
+    }
+
+    internal bool TryAdd(RuntimeCollectionKey normalizedKey, RuntimeValue value)
+    {
         if (_indexByKey.ContainsKey(normalizedKey))
         {
             return false;
@@ -64,10 +70,24 @@ public sealed class RuntimeDictionaryValue
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(value);
 
-        var normalizedKey = NormalizeKey(key);
+        Set(NormalizeKey(key), value);
+    }
+
+    internal void Set(RuntimeCollectionKey normalizedKey, RuntimeValue value)
+    {
         if (_indexByKey.TryGetValue(normalizedKey, out var index))
         {
-            _entries[index] = new Entry(normalizedKey, PrepareValue(value));
+            var prepared = PrepareValue(value);
+            if (_entries[index] is not { } entry)
+            {
+                _entries[index] = new Entry(normalizedKey, prepared);
+                return;
+            }
+            entry.Key = normalizedKey;
+            entry.Value = prepared;
+            // Запись в List повышает его версию, как и прежняя замена
+            // экземпляра: перечислитель по-прежнему замечает изменение.
+            _entries[index] = entry;
             return;
         }
 
@@ -78,7 +98,12 @@ public sealed class RuntimeDictionaryValue
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        if (_indexByKey.TryGetValue(NormalizeKey(key), out var index))
+        return TryGetValue(NormalizeKey(key), out value);
+    }
+
+    internal bool TryGetValue(RuntimeCollectionKey key, out RuntimeValue value)
+    {
+        if (_indexByKey.TryGetValue(key, out var index))
         {
             value = _entries[index]!.Value;
             return true;
@@ -96,7 +121,11 @@ public sealed class RuntimeDictionaryValue
     {
         ArgumentNullException.ThrowIfNull(key);
 
-        var normalizedKey = NormalizeKey(key);
+        return Remove(NormalizeKey(key));
+    }
+
+    internal bool Remove(RuntimeCollectionKey normalizedKey)
+    {
         if (!_indexByKey.Remove(normalizedKey, out var index))
         {
             return false;
@@ -134,7 +163,7 @@ public sealed class RuntimeDictionaryValue
                 continue;
             }
 
-            array.TrySetValue1(position, entry.Key.ToRuntimeValue(keyType));
+            entry.Key.WriteToArray(array, position, keyType);
             position++;
         }
 
@@ -271,9 +300,9 @@ public sealed class RuntimeDictionaryValue
             Value = value;
         }
 
-        public RuntimeCollectionKey Key { get; }
+        public RuntimeCollectionKey Key { get; set; }
 
-        public RuntimeValue Value { get; }
+        public RuntimeValue Value { get; set; }
     }
 }
 

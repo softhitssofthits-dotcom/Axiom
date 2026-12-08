@@ -281,6 +281,10 @@ internal sealed class BytecodeCallFrame
     /// Возвращает текущее значение слота без изменения состояния. Нужен снимкам
     /// состояния: наблюдение не должно менять исполняемое состояние.
     /// </summary>
+    // Снимок читает только собственный слот; вызывающая сторона отдельно
+    // обрабатывает общие ячейки, чтобы не потерять идентичность BYREF.
+    internal VmValue PeekUnsharedLocalForSnapshot(int slot) => _locals[slot];
+
     public RuntimeValue PeekLocalValue(int slot)
     {
         if (!_hasSharedLocals)

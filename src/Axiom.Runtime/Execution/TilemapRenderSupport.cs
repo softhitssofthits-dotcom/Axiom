@@ -261,6 +261,31 @@ internal static class TilemapRenderSupport
             return true;
         }
 
+        // Равные округлённые DOUBLE компенсируются точно даже за пределами Int128.
+        if (roundedOffset == roundedCamera)
+        {
+            origin = mapOrigin;
+            return true;
+        }
+
+        // |operand| < 2^125: разность двух целых DOUBLE и LONG
+        // гарантированно помещается в Int128, без округления и выделений.
+        var safeMagnitude = Math.ScaleB(1d, 125);
+        if (Math.Abs(roundedOffset) < safeMagnitude && Math.Abs(roundedCamera) < safeMagnitude)
+        {
+            var difference128 = (Int128)roundedOffset - (Int128)roundedCamera + mapOrigin;
+            var bound128 = (Int128)1 << 100;
+            if (difference128 <= -bound128 || difference128 >= bound128) return false;
+            origin = difference128;
+            return true;
+        }
+
+        // У разных конечных DOUBLE с максимальным модулем >= 2^154
+        // расстояние не меньше 2^101 (включая соседа снизу у степени
+        // двойки). Даже LONG-смещение не вернёт разность внутрь +/-2^100.
+        if (Math.Max(Math.Abs(roundedOffset), Math.Abs(roundedCamera)) >= Math.ScaleB(1d, 154))
+            return false;
+
         // В редком большом случае сохраняем точную компенсацию округлённых DOUBLE.
         var difference = new BigInteger(roundedOffset) - new BigInteger(roundedCamera) + mapOrigin;
         // Координата вне этого диапазона заведомо не пересекает конечную карту.
