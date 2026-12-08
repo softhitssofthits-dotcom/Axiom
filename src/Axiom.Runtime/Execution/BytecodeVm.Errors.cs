@@ -75,12 +75,17 @@ public sealed partial class BytecodeVm
             return;
         }
 
-        if (!handler.HasPendingUnhandledFailure)
+        if (handler.PendingFailureDiagnostic is not { } pendingFailure)
         {
             return;
         }
 
         _ = frame.TryPopErrorHandler(out _);
+        // The cleanup completed normally. Resume the precise suspended
+        // failure, with its original location, call chain and user message.
+        _diagnostics.Report(pendingFailure);
+        _lastRuntimeFailureDiagnostic = pendingFailure;
+        _lastRuntimeErrorMessage = handler.PendingFailureMessage;
         throw new RuntimeFailureException();
     }
 
@@ -163,7 +168,18 @@ public sealed partial class BytecodeVm
                     case BytecodeErrorHandlerState.ExecutingCatch when handler.FinallyTarget >= 0:
                         frame.EvaluationStack.Clear();
                         handler.State = BytecodeErrorHandlerState.ExecutingFinally;
-                        handler.HasPendingUnhandledFailure = true;
+                        // Suspend the active failure in this handler, not in the VM's
+                        // single transient slot. A nested catch may consume a different
+                        // error; a replacement leaving this finally discards this one.
+                        handler.PendingFailureDiagnostic = _lastRuntimeFailureDiagnostic
+                            ?? new Diagnostic(DiagnosticCodes.InvalidRuntimeState, "Runtime failure.", FallbackRuntimeLocation);
+                        handler.PendingFailureMessage = _lastRuntimeErrorMessage;
+                        if (_lastRuntimeFailureDiagnostic is { } suspended)
+                        {
+                            _diagnostics.Remove(suspended);
+                        }
+                        _lastRuntimeFailureDiagnostic = null;
+                        _lastRuntimeErrorMessage = null;
                         frame.InstructionPointer = handler.FinallyTarget;
                         return true;
 
@@ -291,7 +307,12 @@ public sealed partial class BytecodeVm
 
     private void ReportRuntimeDiagnostic(string code, string message, TextLocation location, bool preserveMessage)
     {
-        var diagnostic = new Diagnostic(code, AppendCallChain(message), location);
+        // Diagnostic requires nonblank display text; ERROR.Message must retain
+        // the original user-provided text, including an empty string or spaces.
+        var displayMessage = preserveMessage && string.IsNullOrWhiteSpace(message)
+            ? $"User error {code}."
+            : message;
+        var diagnostic = new Diagnostic(code, AppendCallChain(displayMessage), location);
         _diagnostics.Report(diagnostic);
         _lastRuntimeFailureDiagnostic = diagnostic;
         _lastRuntimeErrorMessage = preserveMessage ? message : RuntimeErrorMessageFormatter.Format(code, diagnostic.Message);

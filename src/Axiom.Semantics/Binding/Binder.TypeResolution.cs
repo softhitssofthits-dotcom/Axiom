@@ -50,6 +50,7 @@ public sealed partial class Binder
         }
 
         if (DictionaryTypeSymbol.IsResourceType(valueType)
+            || valueType is DictionaryTypeSymbol
             || valueType is TupleTypeSymbol
             || valueType is SetTypeSymbol
             || valueType is FunctionTypeSymbol)

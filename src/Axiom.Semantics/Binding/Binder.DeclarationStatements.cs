@@ -11,10 +11,23 @@ public sealed partial class Binder
 
         foreach (var declaration in statement.Declarations)
         {
-            var (type, initializer, fixedStringLength) = BindDimDeclaration(declaration);
+            // The parser already diagnosed missing/reserved identifiers. Its
+            // recovery tokens have no name and must not become symbols.
+            var firstValid = declaration.Declarators.FirstOrDefault(d => !string.IsNullOrWhiteSpace(d.Identifier.Text));
+            if (firstValid is null)
+            {
+                continue;
+            }
+
+            var (type, initializer, fixedStringLength) = BindDimDeclaration(declaration, firstValid);
 
             foreach (var declarator in declaration.Declarators)
             {
+                if (string.IsNullOrWhiteSpace(declarator.Identifier.Text))
+                {
+                    continue;
+                }
+
                 var hasValidArrayDeclarator = ValidateArrayDeclaratorBrackets(declarator.Identifier.Text, declarator.ArrayBounds);
                 var arrayRank = declarator.ArrayBounds?.Rank ?? 0;
                 var elementType = declaration.TypeClause is null && type is ArrayTypeSymbol inferredArray
@@ -60,7 +73,7 @@ public sealed partial class Binder
             : new BoundVariableDeclarationsStatement(GetLocation(statement), declarations);
     }
 
-    private (TypeSymbol type, BoundExpression? initializer, int? fixedStringLength) BindDimDeclaration(VariableDeclarationSyntax declaration)
+    private (TypeSymbol type, BoundExpression? initializer, int? fixedStringLength) BindDimDeclaration(VariableDeclarationSyntax declaration, VariableDeclaratorSyntax firstValid)
     {
         if (declaration.TypeClause is not null)
         {
@@ -72,7 +85,7 @@ public sealed partial class Binder
             }
 
             if (!TryResolveFixedStringLength(
-                    declaration.Declarators[0].Identifier.Text,
+                    firstValid.Identifier.Text,
                     declaration.TypeClause,
                     allowGlobalForwardConstants: _currentFunction is null,
                     out var fixedStringLength))
@@ -89,7 +102,7 @@ public sealed partial class Binder
                 // проверялись бы по выведенному, а не по заявленному типу.
                 // Скобки вокруг литерала контекст не прерывают.
                 var expectedType = FindArrayLiteral(declaration.Initializer) is not null
-                    && declaration.Declarators[0].ArrayBounds is { } bounds
+                    && firstValid.ArrayBounds is { } bounds
                     && explicitType != TypeSymbol.Error
                         ? BindArrayVariableType(explicitType, bounds.Rank)
                         : null;
@@ -101,7 +114,7 @@ public sealed partial class Binder
 
         if (declaration.Initializer is null)
         {
-            var missingType = declaration.Declarators[0].Identifier;
+            var missingType = firstValid.Identifier;
             ReportMissingVariableType(missingType.Text, missingType.Location);
             return (TypeSymbol.Error, null, null);
         }

@@ -1,4 +1,4 @@
-' SELECT CASE диапазон TO допустим только для числовых или строковых значений.
+' SELECT CASE диапазон TO не допускает BOOLEAN; поддерживает числа, строки и однородные временные значения.
 DIM flag AS BOOLEAN = TRUE
 
 SELECT CASE flag

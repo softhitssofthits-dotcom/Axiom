@@ -1,0 +1,13 @@
+﻿' Пустое сообщение пользовательской ошибки сохраняется при перехвате.
+' Ожидается: EMPTY 0, SPACE 2, готово.
+TRY
+    ERROR "EMPTY", ""
+CATCH err
+    PRINT err.Code, LEN(err.Message)
+END TRY
+TRY
+    ERROR "SPACE", "  "
+CATCH err
+    PRINT err.Code, LEN(err.Message)
+END TRY
+PRINT "готово"

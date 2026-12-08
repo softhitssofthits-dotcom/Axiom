@@ -1,0 +1,26 @@
+﻿' Ошибка из FINALLY передаётся внешнему CATCH.
+' Если новая ошибка перехвачена внутри FINALLY, первоначальная сохраняется.
+' Ожидается: SECOND, FIRST исходная, THIRD, готово.
+TRY
+    TRY
+        ERROR "FIRST", "исходная"
+    FINALLY
+        TRY
+            ERROR "SECOND"
+        CATCH localError
+            PRINT localError.Code
+        END TRY
+    END TRY
+CATCH outer
+    PRINT outer.Code, outer.Message
+END TRY
+TRY
+    TRY
+        ERROR "OBSOLETE"
+    FINALLY
+        ERROR "THIRD"
+    END TRY
+CATCH outer
+    PRINT outer.Code
+END TRY
+PRINT "готово"

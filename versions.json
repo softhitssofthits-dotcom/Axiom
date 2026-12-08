@@ -1,32 +1,5 @@
 {
-    "language":  "0.12.29",
-    "compiler":  "0.14.4",
-    "ide":  "0.15.48",
-    "compilerOnlyChange":  {
-                               "version":  "0.14.4",
-                               "reason":  "Internal optimized collections, debugger snapshots, Unicode and numeric runtime operations; unchanged language and bytecode contracts.",
-                               "paths":  [
-                                             "src/Axiom.Runtime/Builtins/BuiltinArrayAggregateHelpers.cs",
-                                             "src/Axiom.Runtime/Builtins/BuiltinStringUnitHelpers.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeCallFrame.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.BuiltinCalls.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Debug.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Dictionary.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.NumericImmediate.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Records.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Set.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Storage.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVmStateSnapshot.cs",
-                                             "src/Axiom.Runtime/Execution/TilemapRenderSupport.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeCollectionKey.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeRecordValue.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeSetValue.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeValueCopier.cs"
-                                         ]
-                           }
+  "language": "0.12.31",
+  "compiler": "0.14.6",
+  "ide": "0.15.48"
 }

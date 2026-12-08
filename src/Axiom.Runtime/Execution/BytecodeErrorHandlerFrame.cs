@@ -1,3 +1,5 @@
+using Axiom.Core;
+
 namespace Axiom.Runtime;
 
 internal sealed class BytecodeErrorHandlerFrame
@@ -28,7 +30,8 @@ internal sealed class BytecodeErrorHandlerFrame
 
     public BytecodeErrorHandlerState State { get; set; }
 
-    public bool HasPendingUnhandledFailure { get; set; }
+    public Diagnostic? PendingFailureDiagnostic { get; set; }
+    public string? PendingFailureMessage { get; set; }
 
     public RuntimeValue? PendingReturnValue { get; set; }
 
@@ -39,7 +42,8 @@ internal sealed class BytecodeErrorHandlerFrame
         return new BytecodeErrorHandlerFrame(CatchTarget, FinallyTarget, EndTarget, CatchTargetKind, CatchTargetSlot)
         {
             State = State,
-            HasPendingUnhandledFailure = HasPendingUnhandledFailure,
+            PendingFailureDiagnostic = PendingFailureDiagnostic,
+            PendingFailureMessage = PendingFailureMessage,
             PendingReturnValue = PendingReturnValue,
             HasPendingReturn = HasPendingReturn
         };
