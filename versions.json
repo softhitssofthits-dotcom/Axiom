@@ -1,17 +1,18 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.21",
+  "compiler": "0.15.36",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.21",
-    "reason": "Session 2096–2105: блочное текстовое чтение, LINENUMBER, временные буферы и скалярная граница UTF-16; графовое копирование ссылочных массивов, прямые копии множеств, COW скалярных словарей и множеств, адаптивные страничные снимки нативных массивов, ограниченный слой замен плотных словарей, общие растущие префиксы множеств и атомарных словарей. Действующий договор языка, границы отмены, порядок коллекций и обратимость в адресном объёме сохранены.",
+    "version": "0.15.36",
+    "reason": "Session 2106–2120: префиксы разреженных коллекций, структурные слои, освобождение остановок, защита скрытых суффиксов, прямой индекс пересечения, копии атомарных листьев графа, единая вставка, накопитель READTOEND, REPEAT, TRIM, точное целочисленное накопление и прямой физический обход ARRAYAVERAGE, ARRAYSUM/ARRAYMIN/ARRAYMAX. Договор языка сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs",
+      "src/Axiom.Runtime/Builtins/BuiltinArrayAggregateHelpers.cs",
+      "src/Axiom.Runtime/Builtins/BuiltinStringHelpers.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVmStopState.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
       "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
       "src/Axiom.Runtime/Values/RuntimeSetValue.cs",
       "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs",
-      "src/Axiom.Runtime/Values/RuntimeTextFile.Lines.cs",
-      "src/Axiom.Runtime/Values/RuntimeTextFile.Position.cs",
       "src/Axiom.Runtime/Values/RuntimeTextFile.Read.cs",
       "src/Axiom.Runtime/Values/RuntimeValueCopier.cs"
     ]

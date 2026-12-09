@@ -345,6 +345,7 @@ internal sealed class RuntimeValueCopier
         Array = 1,
         Dictionary = 2,
         Set = 3,
+        Completed = 4,
     }
 
     /// <summary>
@@ -379,6 +380,10 @@ internal sealed class RuntimeValueCopier
     {
         switch (work.Kind)
         {
+            case FillKind.Completed:
+                _visited += work.Copy.Type is DictionaryTypeSymbol
+                    ? work.Copy.AsDictionary().Count : work.Copy.AsSet().Count;
+                break;
             case FillKind.Record:
             {
                 var source = (RuntimeRecordValue)work.Identity;
@@ -537,12 +542,29 @@ internal sealed class RuntimeValueCopier
                 break;
             case DictionaryTypeSymbol dictionaryType:
                 var dictionary = value.AsDictionary();
+                if (dictionary.Count >= 1024 && Cancellation.Value is null
+                    && IsAtomicDictionaryType(dictionaryType)
+                    && dictionary.TryShareAtomicStorage() is { } shared)
+                {
+                    // A completed leaf still participates in memo: repeated
+                    // links in the new graph must resolve to one new owner.
+                    copy = RuntimeValue.FromDictionary(dictionaryType, shared);
+                    kind = FillKind.Completed;
+                    break;
+                }
                 var dictionaryCopy = dictionary.CreateEmptyForSnapshot();
                 copy = RuntimeValue.FromDictionary(dictionaryType, dictionaryCopy);
                 kind = FillKind.Dictionary;
                 break;
             case SetTypeSymbol setType:
                 var set = value.AsSet();
+                if (set.Count >= 32 && Cancellation.Value is null
+                    && set.TryCopyDenseForValueCopy() is { } dense)
+                {
+                    copy = RuntimeValue.FromSet(setType, dense);
+                    kind = FillKind.Completed;
+                    break;
+                }
                 var setCopy = set.CreateEmptyForValueCopy();
                 copy = RuntimeValue.FromSet(setType, setCopy);
                 kind = FillKind.Set;

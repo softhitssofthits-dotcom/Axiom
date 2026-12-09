@@ -29,6 +29,7 @@ public sealed class RuntimeDictionaryValue
     private bool _indexShared;
     private int _liveCount;
     private int _removedCount;
+    private int VisibleSlotCount => _liveCount + _removedCount;
 
     public RuntimeDictionaryValue(DictionaryTypeSymbol type)
     {
@@ -44,6 +45,7 @@ public sealed class RuntimeDictionaryValue
         _entries = source._entries;
         _indexByKey = source._indexByKey;
         _liveCount = source._liveCount;
+        _removedCount = source._removedCount;
         _indexShared = source._indexShared = true;
 
         var overlay = source._privateState as SnapshotOverlay ?? new SnapshotOverlay();
@@ -54,9 +56,11 @@ public sealed class RuntimeDictionaryValue
 
     // Only the scalar types accepted by RuntimeSnapshotFactory may share
     // entries. Actual values matter, not the declared value type.
-    internal RuntimeDictionaryValue? TryShareAtomicStorage(int minimumCount = 1024)
+    internal RuntimeDictionaryValue? TryShareAtomicStorage(int minimumCount = 1024, bool allowSparse = false)
     {
-        if (_removedCount != 0 || _liveCount < minimumCount)
+        if (_liveCount < minimumCount || (_removedCount != 0 &&
+            (!allowSparse || _privateState is FlatPublication { SuppressSparseSharing: true }))
+            || HasDisproportionateHiddenSuffix())
             return null;
 
         // A published overlay was validated already. Only new replacement
@@ -70,7 +74,7 @@ public sealed class RuntimeDictionaryValue
             while (entries.MoveNext())
             {
                 var entry = entries.Current;
-                if (entry is null || !IsShareableValue(entry.Value))
+                if (entry is not null && !IsShareableValue(entry.Value))
                     return null;
             }
             overlay.Atomic = true;
@@ -78,10 +82,26 @@ public sealed class RuntimeDictionaryValue
         else
         {
             foreach (var entry in _entries)
-                if (entry is null || !IsShareableValue(entry.Value))
+                if (entry is not null && !IsShareableValue(entry.Value))
                     return null;
         }
         return new RuntimeDictionaryValue(this);
+    }
+
+    private bool HasDisproportionateHiddenSuffix()
+    {
+        if (!_indexShared)
+            return false;
+        var visible = (_privateState as SnapshotOverlay)?.Structure?.BaseSlots ?? VisibleSlotCount;
+        var hidden = _entries.Count - visible;
+        if (hidden >= 1024 && hidden > visible)
+            return true;
+        // A flattened generation can still share an index with a longer
+        // sibling. That index alone may retain large hidden string keys.
+        // Compare with physical slots, not live count: structural deltas
+        // and tombstones must not look like a large abandoned suffix.
+        var hiddenKeys = _indexByKey.Count - visible;
+        return hiddenKeys >= 1024 && hiddenKeys > visible;
     }
 
     private static bool IsShareableValue(RuntimeValue value)
@@ -98,7 +118,8 @@ public sealed class RuntimeDictionaryValue
 
     private sealed class SnapshotOverlay
     {
-        public Dictionary<int, Entry>? Changes;
+        public Dictionary<int, Entry?>? Changes;
+        public StructuralDelta? Structure;
         public HashSet<int>? PrivateEntries;
         public bool Published;
         public bool Atomic = true;
@@ -108,9 +129,25 @@ public sealed class RuntimeDictionaryValue
 
         public SnapshotOverlay(SnapshotOverlay source)
         {
-            Changes = source.Changes is null ? null : new Dictionary<int, Entry>(source.Changes);
+            Changes = source.Changes is null ? null : new Dictionary<int, Entry?>(source.Changes);
+            Structure = source.Structure is null ? null : new StructuralDelta(source.Structure);
             Atomic = source.Atomic;
 
+        }
+    }
+
+    // The base index and list remain append-only for sibling generations.
+    // Once a key is removed, positions in this generation are resolved by
+    // this bounded map; -1 means absent, and new slots follow BaseSlots.
+    private sealed class StructuralDelta(int baseSlots)
+    {
+        public readonly int BaseSlots = baseSlots;
+        public readonly Dictionary<RuntimeCollectionKey, int> Keys = [];
+
+        public StructuralDelta(StructuralDelta source) : this(source.BaseSlots)
+        {
+            foreach (var pair in source.Keys)
+                Keys.Add(pair.Key, pair.Value);
         }
     }
 
@@ -120,6 +157,7 @@ public sealed class RuntimeDictionaryValue
     {
         public int Count = count;
         public BitArray? PrivateEntries;
+        public bool SuppressSparseSharing;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -136,7 +174,8 @@ public sealed class RuntimeDictionaryValue
     {
         if (_privateState is not SnapshotOverlay overlay)
             return false;
-        if (overlay.Changes is { Count: >= MaxOverlayEntries } changes && !changes.ContainsKey(index))
+        if ((overlay.Structure is not null && !IsShareableValue(value))
+            || (overlay.Changes is { Count: >= MaxOverlayEntries } changes && !changes.ContainsKey(index)))
         {
             FlattenOverlay();
             return false;
@@ -145,7 +184,7 @@ public sealed class RuntimeDictionaryValue
             overlay = new SnapshotOverlay(overlay);
         if (overlay.PrivateEntries?.Contains(index) == true)
         {
-            var entry = overlay.Changes![index];
+            var entry = overlay.Changes![index]!;
             entry.Key = key;
             entry.Value = value;
         }
@@ -169,11 +208,29 @@ public sealed class RuntimeDictionaryValue
         if (_privateState is not SnapshotOverlay overlay) return;
         // A shared base may have grown beyond this generation. Copy only
         // visible positions, including any replacements from this overlay.
-        var list = _entries.GetRange(0, _liveCount);
+        var structure = overlay.Structure;
+        var list = _entries.GetRange(0, structure?.BaseSlots ?? VisibleSlotCount);
+        if (structure is not null)
+        {
+            while (list.Count < VisibleSlotCount)
+                list.Add(null);
+        }
         if (overlay.Changes is { } changes)
             foreach (var change in changes)
                 list[change.Key] = change.Value;
         var publication = new FlatPublication(list.Count);
+        if (structure is not null)
+        {
+            // Equal live counts do not imply equal membership after
+            // removal and insertion. Rebuild the index from visible slots.
+            var index = new Dictionary<RuntimeCollectionKey, int>(_liveCount, _indexByKey.Comparer);
+            for (var i = 0; i < list.Count; i++)
+                if (list[i] is { } entry)
+                    index.Add(entry.Key, i);
+            _indexByKey = index;
+            _indexShared = false;
+            publication.SuppressSparseSharing = true;
+        }
         _entries = list;
         _privateState = publication;
     }
@@ -209,8 +266,25 @@ public sealed class RuntimeDictionaryValue
     internal bool ContainsKey(RuntimeCollectionKey key) => TryGetVisibleIndex(key, out _);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryGetVisibleIndex(RuntimeCollectionKey key, out int index) =>
-        _indexByKey.TryGetValue(key, out index) && (index < _liveCount || !_indexShared);
+    private bool TryGetVisibleIndex(RuntimeCollectionKey key, out int index)
+    {
+        var found = _indexByKey.TryGetValue(key, out index);
+        if (_privateState is SnapshotOverlay { Structure: { } structure })
+            return TryResolveStructuralIndex(structure, key, found, ref index);
+        return found && (index < _liveCount || !_indexShared || index < VisibleSlotCount);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool TryResolveStructuralIndex(StructuralDelta structure,
+        RuntimeCollectionKey key, bool found, ref int index)
+    {
+        if (structure.Keys.TryGetValue(key, out var changed))
+        {
+            index = changed;
+            return index >= 0;
+        }
+        return found && index < structure.BaseSlots;
+    }
 
     /// <summary>
     /// Добавляет новую запись. Повторный ключ не создаёт вторую запись и
@@ -312,6 +386,10 @@ public sealed class RuntimeDictionaryValue
     {
         if (_indexShared && !ContainsKey(normalizedKey))
             return false;
+        if (_privateState is SnapshotOverlay { Atomic: true } overlay
+            && TryRemoveOverlay(overlay, normalizedKey))
+            return true;
+        var wasShared = _indexShared;
         FlattenOverlay();
         EnsureWritableIndex();
         if (!_indexByKey.Remove(normalizedKey, out var index))
@@ -319,6 +397,8 @@ public sealed class RuntimeDictionaryValue
             return false;
         }
 
+        if (wasShared && _privateState is FlatPublication publication)
+            publication.SuppressSparseSharing = true;
         _entries[index] = null;
         _revision = unchecked(_revision + 1);
         _liveCount--;
@@ -331,6 +411,31 @@ public sealed class RuntimeDictionaryValue
             Compact();
         }
 
+        return true;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryRemoveOverlay(SnapshotOverlay overlay, RuntimeCollectionKey key)
+    {
+        if (!TryGetVisibleIndex(key, out var index))
+            return false;
+        if (overlay.Changes is { Count: >= MaxOverlayEntries } changes && !changes.ContainsKey(index))
+            return false;
+        if (overlay.Published)
+            overlay = new SnapshotOverlay(overlay);
+        var structure = overlay.Structure ??= new StructuralDelta(VisibleSlotCount);
+        structure.Keys[key] = -1;
+        (overlay.Changes ??= [])[index] = null;
+        overlay.PrivateEntries?.Remove(index);
+        _privateState = overlay;
+        _liveCount--;
+        _removedCount++;
+        _revision = unchecked(_revision + 1);
+        if (_removedCount > _liveCount)
+        {
+            FlattenOverlay();
+            Compact();
+        }
         return true;
     }
 
@@ -390,6 +495,20 @@ public sealed class RuntimeDictionaryValue
     {
         ArgumentNullException.ThrowIfNull(value);
 
+        // A private target already contains normalized, copied values.
+        // TryAdd combines duplicate detection and index insertion.
+        // Shared targets and the limit boundary retain the general path.
+        if (_privateState is null && !_indexShared && _liveCount < MaxEntryCount)
+        {
+            if (_indexByKey.TryAdd(key, _entries.Count))
+            {
+                _entries.Add(new Entry(key, value));
+                _liveCount++;
+                _revision = unchecked(_revision + 1);
+            }
+            return;
+        }
+
         if (ContainsKey(key))
         {
             return;
@@ -427,7 +546,7 @@ public sealed class RuntimeDictionaryValue
         private readonly List<Entry?> _original;
         private readonly int _revision;
         private readonly int _count;
-        private readonly Dictionary<int, Entry>? _changes;
+        private readonly Dictionary<int, Entry?>? _changes;
         private int _index;
         private Entry? _current;
 
@@ -436,7 +555,7 @@ public sealed class RuntimeDictionaryValue
             _owner = owner;
             _original = owner._entries;
             _revision = owner._revision;
-            _count = owner._indexShared ? owner._liveCount : _original.Count;
+            _count = owner._indexShared ? owner.VisibleSlotCount : _original.Count;
             _changes = (owner._privateState as SnapshotOverlay)?.Changes;
             _index = 0;
             _current = null;
@@ -499,12 +618,18 @@ public sealed class RuntimeDictionaryValue
         }
 
         var stored = prepareValue ? PrepareValue(value) : value;
+        if (_privateState is SnapshotOverlay { Structure: not null } overlay)
+        {
+            if (overlay.Atomic && IsShareableValue(stored) && TryAppendOverlay(overlay, key, stored))
+                return;
+            FlattenOverlay();
+        }
         // Atomic append at the newest prefix changes no existing entry.
         // Old generations hide the suffix by their own count. Never put
         // composite values in a shared base, or grow an index that belongs
         // to a longer sibling list.
         if (_privateState is not SnapshotOverlay { Atomic: true }
-            || _entries.Count != _liveCount || _indexByKey.Count != _liveCount
+            || _entries.Count != VisibleSlotCount || _indexByKey.Count != _liveCount
             || !IsShareableValue(stored))
         {
             FlattenOverlay();
@@ -514,6 +639,23 @@ public sealed class RuntimeDictionaryValue
         _indexByKey[key] = _entries.Count - 1;
         _liveCount++;
         _revision = unchecked(_revision + 1);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryAppendOverlay(SnapshotOverlay overlay, RuntimeCollectionKey key, RuntimeValue stored)
+    {
+        if (overlay.Changes is { Count: >= MaxOverlayEntries })
+            return false;
+        if (overlay.Published)
+            overlay = new SnapshotOverlay(overlay);
+        var position = VisibleSlotCount;
+        overlay.Structure!.Keys[key] = position;
+        (overlay.Changes ??= [])[position] = new Entry(key, stored);
+        (overlay.PrivateEntries ??= []).Add(position);
+        _privateState = overlay;
+        _liveCount++;
+        _revision = unchecked(_revision + 1);
+        return true;
     }
 
     private void Compact()
@@ -539,6 +681,7 @@ public sealed class RuntimeDictionaryValue
         {
             publication.Count = _entries.Count;
             publication.PrivateEntries = null;
+            publication.SuppressSparseSharing = false;
         }
     }
 

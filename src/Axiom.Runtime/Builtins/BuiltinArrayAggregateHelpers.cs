@@ -19,6 +19,29 @@ internal static class BuiltinArrayAggregateHelpers
         Action<string, TextLocation> reportArgumentError,
         Action<string, TextLocation> reportResultError)
     {
+        try
+        {
+            if (array.TrySumNative(out var result))
+            {
+                if (result.Type == TypeSymbol.Double)
+                    RequireFinite("ARRAYSUM", result.AsDouble(), location, reportResultError);
+                return result;
+            }
+        }
+        catch (OverflowException)
+        {
+            reportResultError($"Результат функции ARRAYSUM выходит за диапазон типа {array.ElementType.Name}.", location);
+            throw new RuntimeFailureException();
+        }
+        return SumByCoordinates(array, location, reportArgumentError, reportResultError);
+    }
+
+    private static RuntimeValue SumByCoordinates(
+        RuntimeArrayValue array,
+        TextLocation location,
+        Action<string, TextLocation> reportArgumentError,
+        Action<string, TextLocation> reportResultError)
+    {
         var first = FirstValue(array, "ARRAYSUM", location, reportArgumentError);
         RequireNumeric("ARRAYSUM", first, location, reportArgumentError);
 
@@ -112,6 +135,17 @@ internal static class BuiltinArrayAggregateHelpers
         Action<string, TextLocation> reportArgumentError,
         Action<string, TextLocation> reportResultError)
     {
+        if (array.ElementType == TypeSymbol.Integer || array.ElementType == TypeSymbol.Long)
+            return AverageIntegral(array, location, reportArgumentError, reportResultError);
+        return AverageGrouped(array, location, reportArgumentError, reportResultError);
+    }
+
+    private static RuntimeValue AverageGrouped(
+        RuntimeArrayValue array,
+        TextLocation location,
+        Action<string, TextLocation> reportArgumentError,
+        Action<string, TextLocation> reportResultError)
+    {
         var count = 0L;
         Int128 lowestUnits = 0;
         var primaryShift = 0;
@@ -162,19 +196,9 @@ internal static class BuiltinArrayAggregateHelpers
             count++;
         }
 
-        if (array.ElementType == TypeSymbol.Integer)
+        if (array.ElementType == TypeSymbol.Double)
         {
-            BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => Accumulate(array.GetIntegerDirect(indices)));
-        }
-        else if (array.ElementType == TypeSymbol.Double)
-        {
-            // Прямое чтение double[]-хранилища: значения идентичны общему пути.
             BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => Accumulate(array.GetDoubleDirect(indices)));
-        }
-        else if (array.ElementType == TypeSymbol.Long)
-        {
-            // Прямое чтение long[]-хранилища с тем же преобразованием в DOUBLE.
-            BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => Accumulate((double)array.GetLongDirect(indices)));
         }
         else if (array.ElementType == TypeSymbol.Decimal)
         {
@@ -222,6 +246,63 @@ internal static class BuiltinArrayAggregateHelpers
                     exactSum += (BigInteger)exponentSums[binaryShift] << binaryShift;
             }
         }
+        return FinishAverage(exactSum, count, location, reportResultError);
+    }
+
+    private static RuntimeValue AverageIntegral(
+        RuntimeArrayValue array,
+        TextLocation location,
+        Action<string, TextLocation> reportArgumentError,
+        Action<string, TextLocation> reportResultError)
+    {
+        var count = array.Length;
+        if (count == 0)
+        {
+            // Use the existing traversal to preserve invalid-view checks.
+            BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, static _ => { });
+            reportArgumentError("не может быть пустым выделенным массивом.", location);
+            throw new RuntimeFailureException();
+        }
+
+        // Even int.MaxValue elements of INTEGER fit in a signed long.
+        // LONG keeps the documented per-element conversion to DOUBLE,
+        // including rounding long.MaxValue to 2^63. Converted values
+        // remain integral and their entire sum fits in Int128.
+        if (!array.TryAccumulateIntegralAverage(out var sum))
+            sum = AccumulateIntegralView(array);
+
+        // A single IEEE division is correctly rounded when both operands
+        // are exactly representable. Otherwise use the existing exact
+        // rounding path; avoid rounding the integer sum twice.
+        const long ExactDoubleInteger = 1L << 53;
+        if (sum >= -ExactDoubleInteger && sum <= ExactDoubleInteger)
+            return RuntimeValue.FromDouble((double)(long)sum / count);
+
+        return FinishAverage((BigInteger)sum << 1074, count, location, reportResultError);
+    }
+
+    private static Int128 AccumulateIntegralView(RuntimeArrayValue array)
+    {
+        if (array.ElementType == TypeSymbol.Integer)
+        {
+            long sum = 0;
+            BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array,
+                indices => sum += array.GetIntegerDirect(indices));
+            return sum;
+        }
+
+        Int128 longSum = 0;
+        BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array,
+            indices => longSum += (Int128)(double)array.GetLongDirect(indices));
+        return longSum;
+    }
+
+    private static RuntimeValue FinishAverage(
+        BigInteger exactSum,
+        long count,
+        TextLocation location,
+        Action<string, TextLocation> reportResultError)
+    {
         var magnitude = BigInteger.Abs(exactSum);
         var divisor = new BigInteger(count);
         // Выбираем шаг DOUBLE и округляем частное один раз, к ближайшему чётному.
@@ -254,6 +335,18 @@ internal static class BuiltinArrayAggregateHelpers
         Extreme(array, "ARRAYMAX", location, reportArgumentError, preferLarger: true);
 
     private static RuntimeValue Extreme(
+        RuntimeArrayValue array,
+        string functionName,
+        TextLocation location,
+        Action<string, TextLocation> reportArgumentError,
+        bool preferLarger)
+    {
+        if (array.TryExtremeNative(preferLarger, out var result))
+            return result;
+        return ExtremeByCoordinates(array, functionName, location, reportArgumentError, preferLarger);
+    }
+
+    private static RuntimeValue ExtremeByCoordinates(
         RuntimeArrayValue array,
         string functionName,
         TextLocation location,

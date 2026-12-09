@@ -78,10 +78,21 @@ internal static class BuiltinStringHelpers
             return RuntimeValue.FromString(string.Empty);
 
         var length = RuntimeStringLimits.Check((long)text.Length * count);
+        if (text.Length == 1)
+            return RuntimeValue.FromString(new string(text[0], length));
+
         return RuntimeValue.FromString(string.Create(length, text, static (destination, fragment) =>
         {
-            for (var offset = 0; offset < destination.Length; offset += fragment.Length)
-                fragment.AsSpan().CopyTo(destination[offset..]);
+            // Copy the original fragment once, then double the filled
+            // prefix. The final partial copy stays within the exact length.
+            fragment.AsSpan().CopyTo(destination);
+            var copied = fragment.Length;
+            while (copied < destination.Length)
+            {
+                var next = Math.Min(copied, destination.Length - copied);
+                destination[..next].CopyTo(destination.Slice(copied, next));
+                copied += next;
+            }
         }));
     }
 
@@ -136,6 +147,21 @@ internal static class BuiltinStringHelpers
             var trimChars = characters.AsSpan();
             if (trimStart) span = span.TrimStart(trimChars);
             if (trimEnd) span = span.TrimEnd(trimChars);
+            return span.Length == text.Length ? text : span.ToString();
+        }
+
+        // A non-matching boundary cannot be trimmed. Avoid constructing
+        // a membership table merely to discover an unchanged string.
+        var candidates = characters.AsSpan();
+        if ((!trimStart || !candidates.Contains(text[0])) &&
+            (!trimEnd || !candidates.Contains(text[^1])))
+            return text;
+
+        if (text.Length <= 16)
+        {
+            var span = text.AsSpan();
+            if (trimStart) span = span.TrimStart(candidates);
+            if (trimEnd) span = span.TrimEnd(candidates);
             return span.Length == text.Length ? text : span.ToString();
         }
 

@@ -4,7 +4,7 @@ public sealed record BytecodeVmForEachItem(string Name, string Type, string Valu
 
 public sealed class BytecodeVmStopState
 {
-    private readonly BytecodeVm? _vm;
+    private BytecodeVm? _vm;
     private bool _resumed;
 
     internal BytecodeVmStopState(
@@ -28,7 +28,16 @@ public sealed class BytecodeVmStopState
 
     public bool CanStepBack => _vm is not null && !_resumed && _vm.CanStepBackFrom(this);
 
-    internal BytecodeVmStateSnapshot? PreviousStateSnapshot { get; }
+    internal BytecodeVmStateSnapshot? PreviousStateSnapshot { get; private set; }
+
+    // A stop is a single-use continuation. Its public location metadata
+    // remains available, but a consumed handle must not root the VM or
+    // a discarded history chain. StepBack needs the chain until it returns.
+    private void ReleaseContinuation()
+    {
+        _vm = null;
+        PreviousStateSnapshot = null;
+    }
 
     public RuntimeResult StepBack()
     {
@@ -38,7 +47,14 @@ public sealed class BytecodeVmStopState
         }
 
         _resumed = true;
-        return _vm!.StepBackFrom(this);
+        try
+        {
+            return _vm!.StepBackFrom(this);
+        }
+        finally
+        {
+            ReleaseContinuation();
+        }
     }
 
     public RuntimeResult Resume()
@@ -49,7 +65,14 @@ public sealed class BytecodeVmStopState
         }
 
         _resumed = true;
-        return _vm!.ResumeFrom(this);
+        try
+        {
+            return _vm!.ResumeFrom(this);
+        }
+        finally
+        {
+            ReleaseContinuation();
+        }
     }
 
     public RuntimeResult StepOver()
@@ -60,7 +83,14 @@ public sealed class BytecodeVmStopState
         }
 
         _resumed = true;
-        return _vm!.StepOverFrom(this);
+        try
+        {
+            return _vm!.StepOverFrom(this);
+        }
+        finally
+        {
+            ReleaseContinuation();
+        }
     }
 
     public RuntimeResult StepInto()
@@ -71,7 +101,14 @@ public sealed class BytecodeVmStopState
         }
 
         _resumed = true;
-        return _vm!.StepIntoFrom(this);
+        try
+        {
+            return _vm!.StepIntoFrom(this);
+        }
+        finally
+        {
+            ReleaseContinuation();
+        }
     }
 
     public RuntimeResult StepOut()
@@ -82,6 +119,13 @@ public sealed class BytecodeVmStopState
         }
 
         _resumed = true;
-        return _vm!.StepOutFrom(this);
+        try
+        {
+            return _vm!.StepOutFrom(this);
+        }
+        finally
+        {
+            ReleaseContinuation();
+        }
     }
 }

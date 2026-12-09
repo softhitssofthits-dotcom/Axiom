@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 
 namespace Axiom.Runtime;
@@ -16,11 +17,13 @@ public sealed partial class RuntimeTextFile
         EnsureUtf16Alignment();
         _stream.Seek(startPosition, SeekOrigin.Begin);
 
+        // Small reads need only stack scratch and the final string.
+        // Full reads can rent one bounded accumulator, with the original
+        // 256-byte decode and cancellation boundaries left intact.
+        var result = new DecodedTextAccumulator(stackalloc char[256],
+            maxCharacters is null ? GetFullReadPoolCapacity(_length - startPosition) : 0);
         try
         {
-            // Small reads need only stack scratch and the final string.
-            // Keep the old 256-byte decode and cancellation boundaries.
-            var result = new DecodedTextAccumulator(stackalloc char[256]);
             var decoder = _strictEncoding.GetDecoder();
             Span<byte> byteBuffer = stackalloc byte[256];
             Span<char> charBuffer = stackalloc char[256];
@@ -116,6 +119,23 @@ public sealed partial class RuntimeTextFile
             RestoreReadPosition(startPosition);
             throw;
         }
+        finally
+        {
+            result.Dispose();
+        }
+    }
+
+    private const int MaximumPooledTextLength = 1_048_576;
+
+    private int GetFullReadPoolCapacity(long bytes)
+    {
+        var units = IsUtf16 ? (bytes + 1) / 2 : bytes;
+        // UTF-8 needs at most one UTF-16 unit per input byte, but mixed
+        // text can fit the cap even when its byte count exceeds it.
+        if (units <= 256 || units > (_strictEncoding.CodePage == 65001
+                ? 3L * MaximumPooledTextLength : MaximumPooledTextLength))
+            return 0;
+        return (int)Math.Min(units, MaximumPooledTextLength);
     }
 
     private void FlushDecoder(Decoder decoder, scoped ref DecodedTextAccumulator result, scoped Span<char> charBuffer, ref int? remainingCharacters)
@@ -166,9 +186,15 @@ public sealed partial class RuntimeTextFile
     private ref struct DecodedTextAccumulator
     {
         private readonly Span<char> initial;
-        public DecodedTextAccumulator(Span<char> buffer) { initial = buffer; }
+        private readonly int _poolCapacity;
+        public DecodedTextAccumulator(Span<char> buffer, int poolCapacity)
+        {
+            initial = buffer;
+            _poolCapacity = poolCapacity;
+        }
         private int _length;
         private StringBuilder? _builder;
+        private char[]? _pooled;
         public readonly int Length => _length;
 
         public void Append(scoped ReadOnlySpan<char> chunk)
@@ -178,20 +204,46 @@ public sealed partial class RuntimeTextFile
             {
                 chunk.CopyTo(initial[_length..]);
             }
+            else if (_builder is null && required <= _poolCapacity)
+            {
+                if (_pooled is null)
+                {
+                    _pooled = ArrayPool<char>.Shared.Rent(_poolCapacity);
+                    initial[.._length].CopyTo(_pooled);
+                }
+                chunk.CopyTo(_pooled.AsSpan(_length));
+            }
             else
             {
                 if (_builder is null)
                 {
                     _builder = new StringBuilder(256);
-                    _builder.Append(initial[.._length]);
+                    if (_pooled is not null)
+                    {
+                        _builder.Append(_pooled.AsSpan(0, _length));
+                        Dispose();
+                    }
+                    else
+                        _builder.Append(initial[.._length]);
                 }
                 _builder.Append(chunk);
             }
             _length = required;
         }
 
+        public void Dispose()
+        {
+            if (_pooled is { } buffer)
+            {
+                _pooled = null;
+                ArrayPool<char>.Shared.Return(buffer, clearArray: true);
+            }
+        }
+
         public override readonly string ToString() =>
-            _builder is null ? new string(initial[.._length]) : _builder.ToString();
+            _builder is not null ? _builder.ToString()
+                : _pooled is not null ? new string(_pooled, 0, _length)
+                : new string(initial[.._length]);
     }
 
     private static int CountUnicodeScalars(ReadOnlySpan<char> buffer)

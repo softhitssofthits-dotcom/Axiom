@@ -345,6 +345,146 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         return _elements!.ReadLong(GetLinearIndex(indices));
     }
 
+    // Native aggregates have no external callbacks while visiting cells.
+    // Keep higher-rank views and non-native storage on the coordinate path.
+    private bool TryGetNativeAggregateScan(out int position, out int stride)
+    {
+        position = 0;
+        stride = 1;
+        if (_visibleLength == 0 || (_isView && Rank != 1)
+            || (ElementType != TypeSymbol.Integer && ElementType != TypeSymbol.Long && ElementType != TypeSymbol.Double))
+            return false;
+        EnsureAllocated();
+        if (_isView)
+        {
+            position = GetLinearIndex(_lowerBounds!.AsSpan());
+            stride = _storageStrides![_visibleStorageDimensions![0]];
+        }
+        return true;
+    }
+
+    internal bool TrySumNative(out RuntimeValue result)
+    {
+        result = RuntimeValue.Void;
+        if (!TryGetNativeAggregateScan(out var position, out var stride))
+            return false;
+        var storage = _elements!;
+        if (ElementType == TypeSymbol.Integer)
+        {
+            int acc = 0;
+            for (var i = 0; i < _visibleLength; i++, position += stride)
+                acc = checked(acc + storage.ReadInteger(position));
+            result = RuntimeValue.FromInteger(acc);
+            return true;
+        }
+
+        if (ElementType == TypeSymbol.Long)
+        {
+            long acc = storage.ReadLong(position);
+            position += stride;
+            for (var i = 1; i < _visibleLength; i++, position += stride)
+                acc = checked(acc + storage.ReadLong(position));
+            result = RuntimeValue.FromLong(acc);
+            return true;
+        }
+
+        if (ElementType == TypeSymbol.Double)
+        {
+            double acc = storage.ReadDouble(position);
+            position += stride;
+            for (var i = 1; i < _visibleLength; i++, position += stride)
+                acc += storage.ReadDouble(position);
+            result = RuntimeValue.FromDouble(acc);
+            return true;
+        }
+        return false;
+    }
+
+    internal bool TryExtremeNative(bool preferLarger, out RuntimeValue result)
+    {
+        result = RuntimeValue.Void;
+        if (!TryGetNativeAggregateScan(out var position, out var stride))
+            return false;
+        var storage = _elements!;
+        if (ElementType == TypeSymbol.Integer)
+        {
+            var best = storage.ReadInteger(position);
+            position += stride;
+            for (var i = 1; i < _visibleLength; i++, position += stride)
+            {
+                var value = storage.ReadInteger(position);
+                if (preferLarger ? value > best : value < best)
+                    best = value;
+            }
+            result = RuntimeValue.FromInteger(best);
+            return true;
+        }
+
+        if (ElementType == TypeSymbol.Long)
+        {
+            var best = storage.ReadLong(position);
+            position += stride;
+            for (var i = 1; i < _visibleLength; i++, position += stride)
+            {
+                var value = storage.ReadLong(position);
+                if (preferLarger ? value > best : value < best)
+                    best = value;
+            }
+            result = RuntimeValue.FromLong(best);
+            return true;
+        }
+
+        if (ElementType == TypeSymbol.Double)
+        {
+            var best = storage.ReadDouble(position);
+            position += stride;
+            for (var i = 1; i < _visibleLength; i++, position += stride)
+            {
+                var value = storage.ReadDouble(position);
+                var comparison = best.CompareTo(value);
+                if (preferLarger ? comparison < 0 : comparison > 0)
+                    best = value;
+            }
+            result = RuntimeValue.FromDouble(best);
+            return true;
+        }
+        return false;
+    }
+
+    // Average has no callbacks while reading integral cells. For a root
+    // or a rank-one view, validate the lifetime once and walk physical
+    // positions in ascending visible order. Higher-rank views retain
+    // the coordinate visitor. The storage reader also handles COW pages.
+    internal bool TryAccumulateIntegralAverage(out Int128 sum)
+    {
+        EnsureAllocated();
+        sum = 0;
+        if (_isView && Rank != 1)
+            return false;
+        if (_visibleLength == 0)
+            return true;
+
+        var position = _isView ? GetLinearIndex(_lowerBounds!.AsSpan()) : 0;
+        var stride = _isView ? _storageStrides![_visibleStorageDimensions![0]] : 1;
+        var storage = _elements!;
+        if (ElementType == TypeSymbol.Integer)
+        {
+            long acc = 0;
+            for (var i = 0; i < _visibleLength; i++, position += stride)
+                acc += storage.ReadInteger(position);
+            sum = acc;
+            return true;
+        }
+
+        if (ElementType != TypeSymbol.Long)
+            return false;
+        Int128 longSum = 0;
+        for (var i = 0; i < _visibleLength; i++, position += stride)
+            longSum += (Int128)(double)storage.ReadLong(position);
+        sum = longSum;
+        return true;
+    }
+
     // Only numeric aggregates on declared DECIMAL arrays use this method.
     // Null represents the untouched 0m default, not a publicly visible value.
     // Actual non-default values (including mismatched types) remain authoritative.
