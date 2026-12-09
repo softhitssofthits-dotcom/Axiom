@@ -485,6 +485,77 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         return true;
     }
 
+    // These scalar arrays retain their public reference representation.
+    // Scan a contiguous root or one-dimensional view directly; more complex
+    // views and mixed actual types retain the coordinate/diagnostic path.
+    private bool TryGetScalarAggregateScan(out int position, out int stride)
+    {
+        position = 0;
+        stride = 1;
+        if (_visibleLength == 0 || (_isView && Rank != 1))
+            return false;
+        EnsureAllocated();
+        if (_isView)
+        {
+            position = GetLinearIndex(_lowerBounds!.AsSpan());
+            stride = _storageStrides![_visibleStorageDimensions![0]];
+        }
+        return true;
+    }
+
+    internal bool TrySumDecimal(out RuntimeValue result)
+    {
+        result = RuntimeValue.Void;
+        if (ElementType != TypeSymbol.Decimal || !TryGetScalarAggregateScan(out var position, out var stride))
+            return false;
+        var storage = _elements!;
+        // The coordinate path observes the first wrapper even if untouched.
+        var first = storage[position];
+        if (first.Type != TypeSymbol.Decimal)
+            return false;
+        var sum = first.AsDecimal();
+        position += stride;
+        for (var i = 1; i < _visibleLength; i++, position += stride)
+        {
+            var value = storage.ReadExistingReference(position);
+            if (value is null)
+                sum += 0m;
+            else if (value.Type == TypeSymbol.Decimal)
+                sum += value.AsDecimal();
+            else
+                return false;
+        }
+        result = RuntimeValue.FromDecimal(sum);
+        return true;
+    }
+
+    internal bool TryExtremeReferenceScalar(bool preferLarger, out RuntimeValue result)
+    {
+        result = RuntimeValue.Void;
+        var type = ElementType;
+        if (!ElementStorage.HasLazyDefaults(type) || !TryGetScalarAggregateScan(out var position, out var stride))
+            return false;
+        var storage = _elements!;
+        var best = storage[position];
+        if (best.Type != type)
+            return false;
+        position += stride;
+        for (var i = 1; i < _visibleLength; i++, position += stride)
+        {
+            // Unlike SUM, MIN/MAX can expose the actual default wrapper.
+            var value = storage[position];
+            if (value.Type != type)
+                return false;
+            var comparison = type == TypeSymbol.Decimal
+                ? best.AsDecimal().CompareTo(value.AsDecimal())
+                : RuntimeValueHelpers.Compare(best, value);
+            if (preferLarger ? comparison < 0 : comparison > 0)
+                best = value;
+        }
+        result = best;
+        return true;
+    }
+
     // Only numeric aggregates on declared DECIMAL arrays use this method.
     // Null represents the untouched 0m default, not a publicly visible value.
     // Actual non-default values (including mismatched types) remain authoritative.

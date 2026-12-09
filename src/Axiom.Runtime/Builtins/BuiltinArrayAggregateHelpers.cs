@@ -27,6 +27,8 @@ internal static class BuiltinArrayAggregateHelpers
                     RequireFinite("ARRAYSUM", result.AsDouble(), location, reportResultError);
                 return result;
             }
+            if (array.ElementType == TypeSymbol.Decimal && array.TrySumDecimal(out result))
+                return result;
         }
         catch (OverflowException)
         {
@@ -342,6 +344,8 @@ internal static class BuiltinArrayAggregateHelpers
         bool preferLarger)
     {
         if (array.TryExtremeNative(preferLarger, out var result))
+            return result;
+        if (array.TryExtremeReferenceScalar(preferLarger, out result))
             return result;
         return ExtremeByCoordinates(array, functionName, location, reportArgumentError, preferLarger);
     }

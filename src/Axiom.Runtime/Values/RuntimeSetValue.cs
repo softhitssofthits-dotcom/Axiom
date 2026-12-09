@@ -458,6 +458,17 @@ public sealed class RuntimeSetValue
         // Вторая фаза: изменение получателя после успешной проверки. Отмена
         // здесь не опрашивается: иначе получатель остался бы изменённым
         // частично, а договор требует отказа без частичного изменения.
+        // A broad union already has the exact missing count. Avoid repeated
+        // growth of both containers. A structural overlay cannot absorb
+        // more than MaxOverlaySlots keys; a hidden branch must detach before
+        // its first append anyway. Keep small unions on the existing path.
+        if (missing.Count >= 128)
+        {
+            if (_overlay is not null || HasHiddenSuffix)
+                EnsureWritableSnapshotBuffers();
+            _entries.EnsureCapacity(_entries.Count + missing.Count);
+            _indexByKey.EnsureCapacity(_liveCount + missing.Count);
+        }
         foreach (var key in missing)
         {
             Append(key);
