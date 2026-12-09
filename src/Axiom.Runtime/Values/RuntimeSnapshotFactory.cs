@@ -51,6 +51,13 @@ internal static class RuntimeSnapshotFactory
                 return true;
             }
 
+            if (record.TryShareAtomicFieldsForSnapshot() is { } sharedRecord)
+            {
+                visited[record] = sharedRecord;
+                snapshot = RuntimeValue.FromRecord(recordType, sharedRecord);
+                return true;
+            }
+
             var target = RuntimeRecordValue.CreateForSnapshot(recordType);
             visited[record] = target;
             foreach (var field in recordType.Fields)

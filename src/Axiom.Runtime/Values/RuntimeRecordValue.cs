@@ -4,7 +4,8 @@ namespace Axiom.Runtime;
 
 public sealed class RuntimeRecordValue : IRuntimeStoredValue
 {
-    private readonly RuntimeValue[] _fields;
+    private RuntimeValue[] _fields;
+    private static readonly object SharedSnapshotFields = new();
     // Состояние числовых записей занимает одну ссылку: null, общий
     // неизменяемый счётчик прогрева или принадлежащий записи буфер.
     private static readonly object[] NumericWriteMarkers =
@@ -16,6 +17,48 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
         ArgumentNullException.ThrowIfNull(type);
         Type = type;
         _fields = new RuntimeValue[type.Fields.Count];
+    }
+
+    private RuntimeRecordValue(RuntimeRecordValue source)
+    {
+        Type = source.Type;
+        _fields = source._fields;
+        _numericStorage = source._numericStorage = SharedSnapshotFields;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal RuntimeRecordValue? TryShareAtomicFieldsForSnapshot() =>
+        _fields.Length >= 64 ? ShareWideAtomicFields() : null;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private RuntimeRecordValue? ShareWideAtomicFields()
+    {
+        // Do not interfere with numeric warm-up markers or packed fields.
+        if (_numericStorage is not null && !ReferenceEquals(_numericStorage, SharedSnapshotFields))
+            return null;
+        if (!ReferenceEquals(_numericStorage, SharedSnapshotFields))
+        {
+            foreach (var field in Type.Fields)
+            {
+                var value = _fields[field.Ordinal];
+                if (field.FixedStringLength is not null || value is null || value.RequiresCopyForStorage)
+                    return null;
+                var type = value.Type;
+                if (type != TypeSymbol.Integer && type != TypeSymbol.Long && type != TypeSymbol.Double
+                    && type != TypeSymbol.Decimal && type != TypeSymbol.Boolean && type != TypeSymbol.String
+                    && type != TypeSymbol.Date && type != TypeSymbol.Time && type != TypeSymbol.DateTime
+                    && type != TypeSymbol.UtcDateTime && type != TypeSymbol.RuntimeError && type != TypeSymbol.Void)
+                    return null;
+            }
+        }
+        return new RuntimeRecordValue(this);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void DetachSnapshotFields()
+    {
+        _fields = (RuntimeValue[])_fields.Clone();
+        _numericStorage = null;
     }
 
     public UserDefinedTypeSymbol Type { get; }
@@ -91,8 +134,15 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(value);
+        var state = _numericStorage;
+        if (state is null)
+        {
+            _fields[field.Ordinal] = value;
+            return;
+        }
+        if (ReferenceEquals(state, SharedSnapshotFields)) DetachSnapshotFields();
         _fields[field.Ordinal] = value;
-        if (_numericStorage is VmValue[] numericFields) numericFields[field.Ordinal] = default;
+        if (state is VmValue[] numericFields) numericFields[field.Ordinal] = default;
     }
 
     public RuntimeValue GetField(TypeFieldSymbol field)
@@ -125,6 +175,7 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
         // Не выделяем буфер для одноразовой записи в холодный объект.
         // Широкая запись должна сначала накопить число числовых записей,
         // сравнимое с размером её буфера.
+        if (ReferenceEquals(_numericStorage, SharedSnapshotFields)) DetachSnapshotFields();
         if (_numericStorage is not VmValue[] numericFields)
         {
             var writes = _numericStorage is int previous ? previous : 0;

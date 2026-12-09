@@ -772,20 +772,18 @@ public sealed class RuntimeSetValue
 
     private void Compact()
     {
-        var compacted = new List<RuntimeCollectionKey?>(_liveCount);
-        foreach (var entry in _entries)
+        // This list has already been detached from published generations.
+        // Stable in-place compaction preserves order and clears the old tail.
+        var write = 0;
+        for (var read = 0; read < _entries.Count; read++)
         {
-            if (entry is null)
-            {
+            if (_entries[read] is not { } entry)
                 continue;
-            }
-
-            _indexByKey[entry.Value] = compacted.Count;
-            compacted.Add(entry);
+            if (write != read)
+                _entries[write] = entry;
+            _indexByKey[entry] = write++;
         }
-
-        _entries.Clear();
-        _entries.AddRange(compacted);
+        _entries.RemoveRange(write, _entries.Count - write);
         _removedCount = 0;
         _snapshotState &= ~2;
     }

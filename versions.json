@@ -1,14 +1,15 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.40",
+  "compiler": "0.15.42",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.40",
-    "reason": "Session 2126 и 2127: физический обход скалярных агрегатов и предвыделение UnionWith; договор языка сохранён в адресном объёме.",
+    "version": "0.15.42",
+    "reason": "Session 2128 и 2129: уплотнение коллекций на месте и COW полей широких скалярных записей; договор языка сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Builtins/BuiltinArrayAggregateHelpers.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
-      "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
+      "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
+      "src/Axiom.Runtime/Values/RuntimeSetValue.cs",
+      "src/Axiom.Runtime/Values/RuntimeRecordValue.cs",
+      "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs"
     ]
   }
 }
