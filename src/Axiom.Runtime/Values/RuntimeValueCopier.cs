@@ -12,8 +12,8 @@ namespace Axiom.Runtime;
 /// Для малых графов поиск соответствия линейный по узлам; после 32 узлов строится
 /// словарь соответствий, а сами узлы остаются списком работ в прежнем порядке.
 /// Функции с захватами и внешние ресурсы сохраняют прежнюю идентичность.
-/// Плоская запись (только скалярные поля и строки), плоский массив (элементы —
-/// скаляры и строки), корневое множество и запись с единственным составным полем-плоским массивом
+/// Плоская запись (только скалярные поля и строки), плоский массив (нативные числовые
+/// элементы), корневое множество и запись с единственным составным полем-нативным массивом
 /// копируются без узлов вовсе: совместные вершины и циклы в таких графах
 /// невозможны, а порядок визитов совпадает с общим путём.
 /// </summary>
@@ -51,9 +51,9 @@ internal sealed class RuntimeValueCopier
         }
 
         if (value.Type is ArrayTypeSymbol rootArrayType
-            && IsFlatScalarArrayType(rootArrayType.ElementType))
+            && IsNativeScalarArrayType(rootArrayType.ElementType))
         {
-            // Корневой плоский массив: элементы-атомы не дают повторов и циклов.
+            // Корневой нативный массив: фактические элементы-атомы не дают повторов и циклов.
             return CopyFlatScalarArrayRoot(value, rootArrayType, fixedStringLength);
         }
 
@@ -61,6 +61,11 @@ internal sealed class RuntimeValueCopier
         {
             // Элементы множества атомарны: повторные вершины и циклы невозможны.
             var source = value.AsSet();
+            // The no-cancellation path may copy a compact index and its
+            // ordered entries directly. The ordinary visit path remains
+            // mandatory when a cancellation provider is installed.
+            if (Cancellation.Value is null && source.TryCopyDenseForValueCopy() is { } dense)
+                return RuntimeValue.FromSet(rootSetType, dense);
             var target = source.CreateEmptyForValueCopy();
             long setVisited = 1;
             FillSetCore(source, target, ref setVisited);
@@ -69,13 +74,15 @@ internal sealed class RuntimeValueCopier
 
         if (fixedStringLength is null
             && value.Type is DictionaryTypeSymbol rootDictionaryType
-            && IsAtomicDictionaryType(rootDictionaryType)
-            && HasOnlyAtomicValues(value.AsDictionary()))
+            && IsAtomicDictionaryType(rootDictionaryType))
         {
-            // Ключи и значения атомарны по типу и по факту: повторные вершины
-            // и циклы невозможны. Хранимое значение может отличаться от
-            // заявленного типа, поэтому проверяются фактические записи.
-            return CopyFlatDictionaryRoot(value, rootDictionaryType);
+            var source = value.AsDictionary();
+            if (Cancellation.Value is null && source.TryShareAtomicStorage() is { } shared)
+                return RuntimeValue.FromDictionary(rootDictionaryType, shared);
+            // The fallback still checks actual values and retains the
+            // cancellation and enumerator contract.
+            if (HasOnlyAtomicValues(source))
+                return CopyFlatDictionaryRoot(value, rootDictionaryType);
         }
 
         if (fixedStringLength is null
@@ -445,7 +452,8 @@ internal sealed class RuntimeValueCopier
                 var element = entries.Current;
                 if (element is null)
                     continue;
-                CheckCancellationForBulkFillCore(ref visited, 1);
+                if ((++visited & 4095) == 0 && Cancellation.Value?.IsCancellationRequested == true)
+                    throw new ValueCopyCancelledException();
                 target.AppendForSnapshotRaw(element.Value);
             }
         }
@@ -626,6 +634,12 @@ internal sealed class RuntimeValueCopier
     }
 
     /// <summary>Атомарный элемент: составные элементы оставляют общий путь с узлами.</summary>
+    // Native numeric storage cannot contain a different actual composite
+    // value. Reference buffers can, so those must register their root and
+    // execute queued graph fills even when the declared type is scalar.
+    private static bool IsNativeScalarArrayType(TypeSymbol elementType) =>
+        elementType == TypeSymbol.Integer || elementType == TypeSymbol.Long || elementType == TypeSymbol.Double;
+
     private static bool IsFlatScalarArrayType(TypeSymbol elementType)
     {
         return elementType is not (UserDefinedTypeSymbol or ArrayTypeSymbol
@@ -633,7 +647,7 @@ internal sealed class RuntimeValueCopier
     }
 
     /// <summary>
-    /// Ровно одно составное поле, и это плоский массив: в таком графе нет
+    /// Ровно одно составное поле, и это нативный массив: в таком графе нет
     /// ни повторов, ни циклов, поэтому соответствия не требуются.
     /// </summary>
     private static bool IsSingleFlatArrayFieldRecordType(UserDefinedTypeSymbol type)
@@ -651,7 +665,7 @@ internal sealed class RuntimeValueCopier
             compositeCount++;
             if (compositeCount > 1
                 || fields[fieldIndex].Type is not ArrayTypeSymbol arrayFieldType
-                || !IsFlatScalarArrayType(arrayFieldType.ElementType))
+                || !IsNativeScalarArrayType(arrayFieldType.ElementType))
             {
                 return false;
             }

@@ -56,8 +56,21 @@ public sealed class RuntimeSetValue
         }
     }
 
-    private readonly List<RuntimeCollectionKey?> _entries = [];
-    private readonly Dictionary<RuntimeCollectionKey, int> _indexByKey = [];
+    private List<RuntimeCollectionKey?> _entries;
+    private Dictionary<RuntimeCollectionKey, int> _indexByKey;
+    // The low bit marks shared buffers; all other bits form the local
+    // enumeration revision. Publication never changes the revision.
+    private int _snapshotState;
+    private bool SnapshotBuffersShared
+    {
+        get => (_snapshotState & 1) != 0;
+        set => _snapshotState = value ? _snapshotState | 1 : _snapshotState & ~1;
+    }
+
+    private int Revision => _snapshotState & ~1;
+    private bool HasHiddenSuffix => SnapshotBuffersShared && _entries.Count != _liveCount;
+
+    private void AdvanceRevision() => _snapshotState = unchecked(_snapshotState + 2);
     private readonly int _maxEntryCount;
     private int _liveCount;
     private int _removedCount;
@@ -82,6 +95,67 @@ public sealed class RuntimeSetValue
 
         Type = type;
         _maxEntryCount = maxEntryCount;
+        _entries = [];
+        _indexByKey = [];
+    }
+
+    private RuntimeSetValue(RuntimeSetValue source, int maxEntryCount, bool shareSnapshotBuffers = false)
+    {
+        Type = source.Type;
+        _maxEntryCount = maxEntryCount;
+        if (shareSnapshotBuffers)
+        {
+            _entries = source._entries;
+            _indexByKey = source._indexByKey;
+            SnapshotBuffersShared = source.SnapshotBuffersShared = true;
+        }
+        else
+        {
+            source.CopyVisibleBuffers(out _entries, out _indexByKey);
+        }
+        _liveCount = source._liveCount;
+    }
+
+    // Only compact lists can reuse the index positions verbatim. Keep
+    // small sets on the existing path and preserve the applicable limit.
+    private RuntimeSetValue? TryCopyDense(int limit) =>
+        _removedCount == 0 && _liveCount >= 32 && _liveCount <= limit
+            ? new RuntimeSetValue(this, limit) : null;
+
+    internal RuntimeSetValue? TryCopyDenseForValueCopy() => TryCopyDense(_maxEntryCount);
+    internal RuntimeSetValue? TryCopyDenseForSnapshot()
+    {
+        var limit = EntryLimitOverride.Value ?? MaxEntryCount;
+        return _removedCount == 0 && _liveCount >= 32 && _liveCount <= limit
+            ? new RuntimeSetValue(this, limit, shareSnapshotBuffers: true)
+            : null;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private void EnsureWritableSnapshotBuffers()
+    {
+        if (!SnapshotBuffersShared) return;
+        CopyVisibleBuffers(out var entries, out var index);
+        _entries = entries;
+        _indexByKey = index;
+        SnapshotBuffersShared = false;
+    }
+
+    private void CopyVisibleBuffers(out List<RuntimeCollectionKey?> entries,
+        out Dictionary<RuntimeCollectionKey, int> index)
+    {
+        if (!HasHiddenSuffix)
+        {
+            entries = new List<RuntimeCollectionKey?>(_entries);
+            index = new Dictionary<RuntimeCollectionKey, int>(_indexByKey, _indexByKey.Comparer);
+            return;
+        }
+
+        // A historical prefix must never expose or copy future keys.
+        entries = _entries.GetRange(0, _liveCount);
+        index = new Dictionary<RuntimeCollectionKey, int>(_liveCount, _indexByKey.Comparer);
+        for (var i = 0; i < entries.Count; i++)
+            index.Add(entries[i]!.Value, i);
     }
 
     public SetTypeSymbol Type { get; }
@@ -94,7 +168,10 @@ public sealed class RuntimeSetValue
         return Contains(NormalizeElement(value));
     }
 
-    internal bool Contains(RuntimeCollectionKey key) => _indexByKey.ContainsKey(key);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool Contains(RuntimeCollectionKey key) =>
+        _indexByKey.TryGetValue(key, out var index)
+            && (index < _liveCount || !SnapshotBuffersShared);
 
     /// <summary>
     /// Добавляет элемент. Повторный элемент не создаёт второй записи и не
@@ -109,7 +186,7 @@ public sealed class RuntimeSetValue
 
     internal bool TryAdd(RuntimeCollectionKey normalized)
     {
-        if (_indexByKey.ContainsKey(normalized))
+        if (Contains(normalized))
         {
             return false;
         }
@@ -131,12 +208,17 @@ public sealed class RuntimeSetValue
 
     internal bool Remove(RuntimeCollectionKey normalized)
     {
+        if (SnapshotBuffersShared && !Contains(normalized))
+            return false;
+        if (SnapshotBuffersShared)
+            EnsureWritableSnapshotBuffers();
         if (!_indexByKey.Remove(normalized, out var index))
         {
             return false;
         }
 
         _entries[index] = null;
+        AdvanceRevision();
         _liveCount--;
         _removedCount++;
 
@@ -163,8 +245,10 @@ public sealed class RuntimeSetValue
 
         var position = 1;
         var inspected = 0;
-        foreach (var entry in _entries)
+        var entries = GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -203,8 +287,10 @@ public sealed class RuntimeSetValue
         // поэтому отказ не оставляет получателя частично изменённым.
         var missing = new List<RuntimeCollectionKey>();
         var inspected = 0;
-        foreach (var entry in other._entries)
+        var entries = other.GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -212,7 +298,7 @@ public sealed class RuntimeSetValue
 
             CheckCancellation(cancellation, ++inspected);
 
-            if (_indexByKey.ContainsKey(entry.Value))
+            if (Contains(entry.Value))
             {
                 continue;
             }
@@ -259,11 +345,21 @@ public sealed class RuntimeSetValue
         // Первая фаза: чистый расчёт. Пересечение не расширяет получателя,
         // поэтому предел здесь недостижим, но расчёт отделён от изменения.
         // Отмена опрашивается только здесь: получатель ещё не изменён.
-        var keep = new HashSet<RuntimeCollectionKey>(other._indexByKey.Keys);
+        HashSet<RuntimeCollectionKey> keep;
+        if (other.HasHiddenSuffix)
+        {
+            keep = new HashSet<RuntimeCollectionKey>(other._liveCount);
+            for (var i = 0; i < other._liveCount; i++)
+                keep.Add(other._entries[i]!.Value);
+        }
+        else
+            keep = new HashSet<RuntimeCollectionKey>(other._indexByKey.Keys);
         var removed = new List<RuntimeCollectionKey>();
         var inspected = 0;
-        foreach (var entry in _entries)
+        var entries = GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -281,10 +377,13 @@ public sealed class RuntimeSetValue
 
         // Вторая фаза: удаление после полного расчёта. Отмена здесь не
         // опрашивается, чтобы получатель не остался изменённым частично.
+        if (removed.Count != 0 && SnapshotBuffersShared)
+            EnsureWritableSnapshotBuffers();
         foreach (var key in removed)
         {
             _indexByKey.Remove(key, out var index);
             _entries[index] = null;
+            AdvanceRevision();
             _liveCount--;
             _removedCount++;
         }
@@ -323,7 +422,7 @@ public sealed class RuntimeSetValue
     /// </summary>
     internal void AppendForSnapshotRaw(RuntimeCollectionKey key)
     {
-        if (_indexByKey.ContainsKey(key))
+        if (Contains(key))
         {
             return;
         }
@@ -339,6 +438,9 @@ public sealed class RuntimeSetValue
     /// </summary>
     internal void ReserveForSnapshot(int count)
     {
+        // A reserve is only a capacity hint. Do not detach published
+        // buffers or invalidate an existing enumerator for that hint.
+        if (SnapshotBuffersShared) return;
         _entries.EnsureCapacity(count);
         _indexByKey.EnsureCapacity(count);
     }
@@ -347,12 +449,55 @@ public sealed class RuntimeSetValue
     /// Перечислитель исходного списка сохраняет порядок и проверку изменения
     /// коллекции во время обхода; null обозначает удалённый элемент.
     /// </summary>
-    internal List<RuntimeCollectionKey?>.Enumerator GetRawEntriesEnumerator() => _entries.GetEnumerator();
+    internal RawEntriesEnumerator GetRawEntriesEnumerator() => new(this);
+
+    internal struct RawEntriesEnumerator
+    {
+        private readonly RuntimeSetValue _owner;
+        private readonly List<RuntimeCollectionKey?> _original;
+        private readonly int _revision;
+        private readonly int _count;
+        private int _next;
+        private RuntimeCollectionKey? _current;
+
+        internal RawEntriesEnumerator(RuntimeSetValue owner)
+        {
+            _owner = owner;
+            _original = owner._entries;
+            _revision = owner.Revision;
+            _count = owner.SnapshotBuffersShared ? owner._liveCount : _original.Count;
+            _next = 0;
+            _current = null;
+        }
+
+        public readonly RuntimeCollectionKey? Current => _current;
+        public readonly void Dispose() { }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (_owner.Revision != _revision)
+                ThrowModified();
+            if ((uint)_next >= (uint)_count)
+            {
+                _current = null;
+                return false;
+            }
+            _current = _original[_next++];
+            return true;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ThrowModified() =>
+            throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
+    }
 
     public IEnumerable<RuntimeValue> Entries()
     {
-        foreach (var entry in _entries)
+        var entries = GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -398,9 +543,15 @@ public sealed class RuntimeSetValue
                 $"Не удалось добавить элемент в множество: число элементов превышает предел {_maxEntryCount}.");
         }
 
+        // At the newest dense prefix, appending never changes an existing
+        // key or its index. Older snapshots stop at their own visible count.
+        // Appending on an older branch must first discard the hidden suffix.
+        if (HasHiddenSuffix)
+            EnsureWritableSnapshotBuffers();
         _entries.Add(key);
         _indexByKey[key] = _entries.Count - 1;
         _liveCount++;
+        AdvanceRevision();
     }
 
     private void Compact()

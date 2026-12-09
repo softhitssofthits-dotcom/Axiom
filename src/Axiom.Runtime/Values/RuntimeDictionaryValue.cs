@@ -1,3 +1,5 @@
+using System.Collections;
+using System.Runtime.CompilerServices;
 using Axiom.Semantics;
 
 namespace Axiom.Runtime;
@@ -15,8 +17,16 @@ public sealed class RuntimeDictionaryValue
     /// </summary>
     internal const int MaxEntryCount = RuntimeArrayValue.MaxElementCount;
 
-    private readonly List<Entry?> _entries = [];
-    private readonly Dictionary<RuntimeCollectionKey, int> _indexByKey = [];
+    private List<Entry?> _entries;
+    private Dictionary<RuntimeCollectionKey, int> _indexByKey;
+    // Flat lists use the published prefix and a lazy private-entry bitmap.
+    // A dense atomic generation can instead share the list and use a
+    // bounded overlay. Reuse the same reference slot to keep small copies
+    // at their existing object size.
+    private int _revision;
+    private object? _privateState;
+    private const int MaxOverlayEntries = 64;
+    private bool _indexShared;
     private int _liveCount;
     private int _removedCount;
 
@@ -24,6 +34,166 @@ public sealed class RuntimeDictionaryValue
     {
         ArgumentNullException.ThrowIfNull(type);
         Type = type;
+        _entries = [];
+        _indexByKey = [];
+    }
+
+    private RuntimeDictionaryValue(RuntimeDictionaryValue source)
+    {
+        Type = source.Type;
+        _entries = source._entries;
+        _indexByKey = source._indexByKey;
+        _liveCount = source._liveCount;
+        _indexShared = source._indexShared = true;
+
+        var overlay = source._privateState as SnapshotOverlay ?? new SnapshotOverlay();
+        overlay.Published = true;
+        overlay.PrivateEntries = null;
+        _privateState = source._privateState = overlay;
+    }
+
+    // Only the scalar types accepted by RuntimeSnapshotFactory may share
+    // entries. Actual values matter, not the declared value type.
+    internal RuntimeDictionaryValue? TryShareAtomicStorage(int minimumCount = 1024)
+    {
+        if (_removedCount != 0 || _liveCount < minimumCount)
+            return null;
+
+        // A published overlay was validated already. Only new replacement
+        // values can invalidate that fact; the base is never written.
+        if (_privateState is SnapshotOverlay { Atomic: true })
+            return new RuntimeDictionaryValue(this);
+
+        if (_privateState is SnapshotOverlay overlay)
+        {
+            var entries = GetRawEntriesEnumerator();
+            while (entries.MoveNext())
+            {
+                var entry = entries.Current;
+                if (entry is null || !IsShareableValue(entry.Value))
+                    return null;
+            }
+            overlay.Atomic = true;
+        }
+        else
+        {
+            foreach (var entry in _entries)
+                if (entry is null || !IsShareableValue(entry.Value))
+                    return null;
+        }
+        return new RuntimeDictionaryValue(this);
+    }
+
+    private static bool IsShareableValue(RuntimeValue value)
+    {
+        var type = value.Type;
+        return type == TypeSymbol.String ? !value.RequiresCopyForStorage
+            : type == TypeSymbol.Integer || type == TypeSymbol.Long
+                || type == TypeSymbol.Double || type == TypeSymbol.Decimal
+                || type == TypeSymbol.Boolean || type == TypeSymbol.Date
+                || type == TypeSymbol.Time || type == TypeSymbol.DateTime
+                || type == TypeSymbol.UtcDateTime || type == TypeSymbol.RuntimeError
+                || type == TypeSymbol.Void;
+    }
+
+    private sealed class SnapshotOverlay
+    {
+        public Dictionary<int, Entry>? Changes;
+        public HashSet<int>? PrivateEntries;
+        public bool Published;
+        public bool Atomic = true;
+
+
+        public SnapshotOverlay() { }
+
+        public SnapshotOverlay(SnapshotOverlay source)
+        {
+            Changes = source.Changes is null ? null : new Dictionary<int, Entry>(source.Changes);
+            Atomic = source.Atomic;
+
+        }
+    }
+
+    // Allocated only when a published overlay must become a flat list.
+    // New entries beyond Count are private; old positions use the bitmap.
+    private sealed class FlatPublication(int count)
+    {
+        public int Count = count;
+        public BitArray? PrivateEntries;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Entry? ReadEntry(int index)
+    {
+        if (_privateState is SnapshotOverlay { Changes: { } changes }
+            && changes.TryGetValue(index, out var replacement))
+            return replacement;
+        return _entries[index];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryWriteOverlay(int index, RuntimeCollectionKey key, RuntimeValue value)
+    {
+        if (_privateState is not SnapshotOverlay overlay)
+            return false;
+        if (overlay.Changes is { Count: >= MaxOverlayEntries } changes && !changes.ContainsKey(index))
+        {
+            FlattenOverlay();
+            return false;
+        }
+        if (overlay.Published)
+            overlay = new SnapshotOverlay(overlay);
+        if (overlay.PrivateEntries?.Contains(index) == true)
+        {
+            var entry = overlay.Changes![index];
+            entry.Key = key;
+            entry.Value = value;
+        }
+        else
+        {
+            var replacement = new Entry(key, value);
+            (overlay.Changes ??= [])[index] = replacement;
+            (overlay.PrivateEntries ??= []).Add(index);
+        }
+        overlay.Atomic &= IsShareableValue(value);
+
+        _privateState = overlay;
+        return true;
+    }
+
+    // Structural operations need an ordinary list with stable positions.
+    // Entries from either layer are still published and must be replaced
+    // on their first subsequent write.
+    private void FlattenOverlay()
+    {
+        if (_privateState is not SnapshotOverlay overlay) return;
+        // A shared base may have grown beyond this generation. Copy only
+        // visible positions, including any replacements from this overlay.
+        var list = _entries.GetRange(0, _liveCount);
+        if (overlay.Changes is { } changes)
+            foreach (var change in changes)
+                list[change.Key] = change.Value;
+        var publication = new FlatPublication(list.Count);
+        _entries = list;
+        _privateState = publication;
+    }
+
+    private void EnsureWritableIndex()
+    {
+        if (!_indexShared) return;
+        if (_indexByKey.Count == _liveCount)
+            _indexByKey = new Dictionary<RuntimeCollectionKey, int>(_indexByKey, _indexByKey.Comparer);
+        else
+        {
+            // A flat generation may still share an index with a sibling
+            // whose list has grown independently. Rebuild only visible keys.
+            var index = new Dictionary<RuntimeCollectionKey, int>(_liveCount, _indexByKey.Comparer);
+            for (var i = 0; i < _entries.Count; i++)
+                if (_entries[i] is { } entry)
+                    index.Add(entry.Key, i);
+            _indexByKey = index;
+        }
+        _indexShared = false;
     }
 
     public DictionaryTypeSymbol Type { get; }
@@ -36,7 +206,11 @@ public sealed class RuntimeDictionaryValue
         return ContainsKey(NormalizeKey(key));
     }
 
-    internal bool ContainsKey(RuntimeCollectionKey key) => _indexByKey.ContainsKey(key);
+    internal bool ContainsKey(RuntimeCollectionKey key) => TryGetVisibleIndex(key, out _);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool TryGetVisibleIndex(RuntimeCollectionKey key, out int index) =>
+        _indexByKey.TryGetValue(key, out index) && (index < _liveCount || !_indexShared);
 
     /// <summary>
     /// Добавляет новую запись. Повторный ключ не создаёт вторую запись и
@@ -52,7 +226,7 @@ public sealed class RuntimeDictionaryValue
 
     internal bool TryAdd(RuntimeCollectionKey normalizedKey, RuntimeValue value)
     {
-        if (_indexByKey.ContainsKey(normalizedKey))
+        if (ContainsKey(normalizedKey))
         {
             return false;
         }
@@ -75,19 +249,29 @@ public sealed class RuntimeDictionaryValue
 
     internal void Set(RuntimeCollectionKey normalizedKey, RuntimeValue value)
     {
-        if (_indexByKey.TryGetValue(normalizedKey, out var index))
+        if (TryGetVisibleIndex(normalizedKey, out var index))
         {
             var prepared = PrepareValue(value);
-            if (_entries[index] is not { } entry)
+            if (_privateState is SnapshotOverlay && TryWriteOverlay(index, normalizedKey, prepared))
             {
-                _entries[index] = new Entry(normalizedKey, prepared);
+                _revision = unchecked(_revision + 1);
                 return;
             }
-            entry.Key = normalizedKey;
-            entry.Value = prepared;
-            // Запись в List повышает его версию, как и прежняя замена
-            // экземпляра: перечислитель по-прежнему замечает изменение.
-            _entries[index] = entry;
+            var publication = _privateState as FlatPublication;
+            if (_entries[index] is not { } entry
+                || (publication is not null && index < publication.Count && publication.PrivateEntries?[index] != true))
+            {
+                var replacement = new Entry(normalizedKey, prepared);
+                if (publication is not null && index < publication.Count)
+                    (publication.PrivateEntries ??= new BitArray(publication.Count))[index] = true;
+                _entries[index] = replacement;
+            }
+            else
+            {
+                entry.Key = normalizedKey;
+                entry.Value = prepared;
+            }
+            _revision = unchecked(_revision + 1);
             return;
         }
 
@@ -103,9 +287,9 @@ public sealed class RuntimeDictionaryValue
 
     internal bool TryGetValue(RuntimeCollectionKey key, out RuntimeValue value)
     {
-        if (_indexByKey.TryGetValue(key, out var index))
+        if (TryGetVisibleIndex(key, out var index))
         {
-            value = _entries[index]!.Value;
+            value = ReadEntry(index)!.Value;
             return true;
         }
 
@@ -126,12 +310,17 @@ public sealed class RuntimeDictionaryValue
 
     internal bool Remove(RuntimeCollectionKey normalizedKey)
     {
+        if (_indexShared && !ContainsKey(normalizedKey))
+            return false;
+        FlattenOverlay();
+        EnsureWritableIndex();
         if (!_indexByKey.Remove(normalizedKey, out var index))
         {
             return false;
         }
 
         _entries[index] = null;
+        _revision = unchecked(_revision + 1);
         _liveCount--;
         _removedCount++;
 
@@ -156,8 +345,10 @@ public sealed class RuntimeDictionaryValue
         array.Allocate([1], [_liveCount]);
 
         var position = 1;
-        foreach (var entry in _entries)
+        var entries = GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -199,7 +390,7 @@ public sealed class RuntimeDictionaryValue
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (_indexByKey.ContainsKey(key))
+        if (ContainsKey(key))
         {
             return;
         }
@@ -211,8 +402,10 @@ public sealed class RuntimeDictionaryValue
 
     public IEnumerable<(RuntimeValue Key, RuntimeValue Value)> Entries()
     {
-        foreach (var entry in _entries)
+        var entries = GetRawEntriesEnumerator();
+        while (entries.MoveNext())
         {
+            var entry = entries.Current;
             if (entry is null)
             {
                 continue;
@@ -226,7 +419,52 @@ public sealed class RuntimeDictionaryValue
     /// Записи в порядке добавления без обёрток ключей: путь независимого
     /// копирования, где ключ уже хранится в приведённом виде.
     /// </summary>
-    internal List<Entry?>.Enumerator GetRawEntriesEnumerator() => _entries.GetEnumerator();
+    internal RawEntriesEnumerator GetRawEntriesEnumerator() => new(this);
+
+    internal struct RawEntriesEnumerator
+    {
+        private readonly RuntimeDictionaryValue _owner;
+        private readonly List<Entry?> _original;
+        private readonly int _revision;
+        private readonly int _count;
+        private readonly Dictionary<int, Entry>? _changes;
+        private int _index;
+        private Entry? _current;
+
+        internal RawEntriesEnumerator(RuntimeDictionaryValue owner)
+        {
+            _owner = owner;
+            _original = owner._entries;
+            _revision = owner._revision;
+            _count = owner._indexShared ? owner._liveCount : _original.Count;
+            _changes = (owner._privateState as SnapshotOverlay)?.Changes;
+            _index = 0;
+            _current = null;
+        }
+
+        public readonly Entry? Current => _current;
+        public readonly void Dispose() { }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool MoveNext()
+        {
+            if (_owner._revision != _revision)
+                ThrowModified();
+            if ((uint)_index >= (uint)_count)
+            {
+                _current = null;
+                return false;
+            }
+            _current = _changes is not null && _changes.TryGetValue(_index, out var replacement)
+                ? replacement : _original[_index];
+            _index++;
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void ThrowModified() =>
+            throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
+    }
 
     /// <summary>
     /// Предвыделяет место под известное число записей при независимом
@@ -235,7 +473,9 @@ public sealed class RuntimeDictionaryValue
     /// </summary>
     internal void ReserveForSnapshot(int count)
     {
+        if (_privateState is SnapshotOverlay) return;
         _entries.EnsureCapacity(count);
+        EnsureWritableIndex();
         _indexByKey.EnsureCapacity(count);
     }
 
@@ -258,9 +498,22 @@ public sealed class RuntimeDictionaryValue
                 $"Не удалось добавить запись в словарь: число записей превышает предел {MaxEntryCount}.");
         }
 
-        _entries.Add(new Entry(key, prepareValue ? PrepareValue(value) : value));
+        var stored = prepareValue ? PrepareValue(value) : value;
+        // Atomic append at the newest prefix changes no existing entry.
+        // Old generations hide the suffix by their own count. Never put
+        // composite values in a shared base, or grow an index that belongs
+        // to a longer sibling list.
+        if (_privateState is not SnapshotOverlay { Atomic: true }
+            || _entries.Count != _liveCount || _indexByKey.Count != _liveCount
+            || !IsShareableValue(stored))
+        {
+            FlattenOverlay();
+            EnsureWritableIndex();
+        }
+        _entries.Add(new Entry(key, stored));
         _indexByKey[key] = _entries.Count - 1;
         _liveCount++;
+        _revision = unchecked(_revision + 1);
     }
 
     private void Compact()
@@ -280,6 +533,13 @@ public sealed class RuntimeDictionaryValue
         _entries.Clear();
         _entries.AddRange(compacted);
         _removedCount = 0;
+        // Indices changed: discard private markers rather than accidentally
+        // treating another generation's entry as writable.
+        if (_privateState is FlatPublication publication)
+        {
+            publication.Count = _entries.Count;
+            publication.PrivateEntries = null;
+        }
     }
 
     private RuntimeCollectionKey NormalizeKey(RuntimeValue key)
@@ -303,6 +563,7 @@ public sealed class RuntimeDictionaryValue
         public RuntimeCollectionKey Key { get; set; }
 
         public RuntimeValue Value { get; set; }
+
     }
 }
 

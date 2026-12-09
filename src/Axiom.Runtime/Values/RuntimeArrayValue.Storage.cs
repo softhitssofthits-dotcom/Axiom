@@ -154,8 +154,13 @@ public sealed partial class RuntimeArrayValue
         private int[]? _integers;
         private long[]? _longs;
         private double[]? _doubles;
-        private RuntimeValue[]? _values;
+        // Reference arrays hold their RuntimeValue[] here. Native arrays
+        // normally leave this slot empty; a published native buffer may
+        // instead use it for a page table. The storage object does not grow.
+        private object? _valuesOrPages;
+        private RuntimeValue[] ReferenceValues => (RuntimeValue[])_valuesOrPages!;
         private bool _sharedSnapshotBuffer;
+        private const int MinimumPagedSnapshotLength = 16_384;
 
         // Only a debugger snapshot can share a physical buffer between two
         // independent storage objects. All views of one generation still
@@ -167,7 +172,7 @@ public sealed partial class RuntimeArrayValue
             _integers = source._integers;
             _longs = source._longs;
             _doubles = source._doubles;
-            _values = source._values;
+            _valuesOrPages = source._valuesOrPages;
             _sharedSnapshotBuffer = source._sharedSnapshotBuffer = true;
         }
 
@@ -212,17 +217,179 @@ public sealed partial class RuntimeArrayValue
         {
             try
             {
-                if (_integers is not null) _integers = (int[])_integers.Clone();
+                // Bulk destinations must be contiguous, including overlapping
+                // moves. Flatten only this generation, never a shared table.
+                if (_valuesOrPages is NativePages<int> integers) _integers = integers.Flatten();
+                else if (_valuesOrPages is NativePages<long> longs) _longs = longs.Flatten();
+                else if (_valuesOrPages is NativePages<double> doubles) _doubles = doubles.Flatten();
+                else if (_integers is not null) _integers = (int[])_integers.Clone();
                 else if (_longs is not null) _longs = (long[])_longs.Clone();
                 else if (_doubles is not null) _doubles = (double[])_doubles.Clone();
-                else _values = (RuntimeValue[])_values!.Clone();
+                else _valuesOrPages = ReferenceValues.Clone();
             }
             catch (OutOfMemoryException)
             {
                 throw new ArrayAllocationFailureException(
                     $"Не удалось выделить массив из {Length} элементов: недостаточно памяти.");
             }
+            if (_valuesOrPages is NativePages) _valuesOrPages = null;
             _sharedSnapshotBuffer = false;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void WriteNative<T>(ref T[]? buffer, int index, T value) where T : unmanaged
+        {
+            try
+            {
+                if (_valuesOrPages is NativePages<T> pages)
+                {
+                    if (_sharedSnapshotBuffer)
+                        pages = new NativePages<T>(pages);
+                    else if (pages.ShouldFlatten)
+                    {
+                        // A broad write pass no longer benefits from sparse
+                        // detachment. Resume contiguous writes for this generation.
+                        var contiguous = pages.Flatten();
+                        contiguous[index] = value;
+                        buffer = contiguous;
+                        _valuesOrPages = null;
+                        return;
+                    }
+                    pages.Write(index, value);
+                    _valuesOrPages = pages;
+                    _sharedSnapshotBuffer = false;
+                }
+                else if (_sharedSnapshotBuffer && buffer!.Length >= MinimumPagedSnapshotLength)
+                {
+                    var next = new NativePages<T>(buffer);
+                    next.Write(index, value);
+                    _valuesOrPages = next;
+                    // Retain the native-kind marker without duplicating
+                    // ownership of the old contiguous buffer.
+                    buffer = Array.Empty<T>();
+                    _sharedSnapshotBuffer = false;
+                }
+                else
+                {
+                    EnsureWritable();
+                    buffer![index] = value;
+                }
+            }
+            catch (OutOfMemoryException)
+            {
+                throw new ArrayAllocationFailureException(
+                    $"Не удалось выделить массив из {Length} элементов: недостаточно памяти.");
+            }
+        }
+
+        private abstract class NativePages(int length)
+        {
+            public int Length { get; } = length;
+        }
+
+        // A sparse page table overlays an immutable base. Only the table and
+        // touched pages are copied when a debugger generation is published.
+        // No paged storage is allocated on an ordinary, unshared array.
+        private sealed class NativePages<T> : NativePages where T : unmanaged
+        {
+            private const int PageShift = 10;
+            private const int PageSize = 1 << PageShift;
+            private const int PageMask = PageSize - 1;
+            private T[]? _base;
+            private readonly T[]?[] _pages;
+            private readonly bool[] _privatePages;
+            private int _populated;
+            private int _privateCount;
+            public bool ShouldFlatten => _privateCount >= 4;
+
+            public NativePages(T[] buffer) : base(buffer.Length)
+            {
+                _base = buffer;
+                _pages = new T[]?[(buffer.Length + PageMask) / PageSize];
+                _privatePages = new bool[_pages.Length];
+            }
+
+            public NativePages(NativePages<T> source) : base(source.Length)
+            {
+                _base = source._base;
+                _pages = (T[]?[])source._pages.Clone();
+                _privatePages = new bool[_pages.Length];
+                _populated = source._populated;
+            }
+
+            public T Read(int index)
+            {
+                var page = _pages[index >> PageShift];
+                return page is null ? _base![index] : page[index & PageMask];
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            public bool TryWritePrivate(int index, T value)
+            {
+                var number = index >> PageShift;
+                if (!_privatePages[number]) return false;
+                _pages[number]![index & PageMask] = value;
+                return true;
+            }
+
+            public void Write(int index, T value)
+            {
+                var number = index >> PageShift;
+                var page = _pages[number];
+                if (!_privatePages[number])
+                    page = DetachPage(number, page);
+                page![index & PageMask] = value;
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private T[] DetachPage(int number, T[]? page)
+            {
+                try
+                {
+                    var start = number << PageShift;
+                    var copy = new T[Math.Min(PageSize, Length - start)];
+                    if (page is null)
+                    {
+                        Array.Copy(_base!, start, copy, 0, copy.Length);
+                        _populated++;
+                    }
+                    else
+                        Array.Copy(page, copy, copy.Length);
+                    _pages[number] = copy;
+                    _privatePages[number] = true;
+                    _privateCount++;
+                    if (_populated == _pages.Length)
+                        _base = null;
+                    return copy;
+                }
+                catch (OutOfMemoryException)
+                {
+                    throw new ArrayAllocationFailureException(
+                        $"Не удалось выделить массив из {Length} элементов: недостаточно памяти.");
+                }
+            }
+
+            public void CopyTo(int sourceIndex, T[] target, int targetIndex, int count)
+            {
+                while (count > 0)
+                {
+                    var offset = sourceIndex & PageMask;
+                    var block = Math.Min(count, PageSize - offset);
+                    var page = _pages[sourceIndex >> PageShift];
+                    if (page is null) Array.Copy(_base!, sourceIndex, target, targetIndex, block);
+                    else Array.Copy(page, offset, target, targetIndex, block);
+                    sourceIndex += block;
+                    targetIndex += block;
+                    count -= block;
+                }
+            }
+
+            public T[] Flatten()
+            {
+                var result = new T[Length];
+                CopyTo(0, result, 0, Length);
+                return result;
+            }
         }
 
         public ElementStorage(int length, TypeSymbol elementType)
@@ -230,7 +397,7 @@ public sealed partial class RuntimeArrayValue
             if (elementType == TypeSymbol.Integer) _integers = new int[length];
             else if (elementType == TypeSymbol.Long) _longs = new long[length];
             else if (elementType == TypeSymbol.Double) _doubles = new double[length];
-            else _values = new RuntimeValue[length];
+            else _valuesOrPages = new RuntimeValue[length];
         }
 
         public static ElementStorage Create(int length, TypeSymbol elementType) =>
@@ -261,10 +428,11 @@ public sealed partial class RuntimeArrayValue
 
         private RuntimeValue ReadReference(int index)
         {
-            var existing = _values![index];
+            var values = ReferenceValues;
+            var existing = values[index];
             if (existing is not null || this is not LazyElementStorage lazy) return existing!;
             var created = RuntimeValue.Default(lazy.DefaultType);
-            return Interlocked.CompareExchange(ref _values[index], created, null) ?? created;
+            return Interlocked.CompareExchange(ref values[index], created, null) ?? created;
         }
 
         // При переносе в другое хранилище сохраняем не только значение,
@@ -279,38 +447,56 @@ public sealed partial class RuntimeArrayValue
 
         // Numeric aggregate readers may observe the absent wrapper as the
         // scalar default, without publishing an otherwise invisible object.
-        public RuntimeValue? ReadExistingReference(int index) => _values![index];
+        public RuntimeValue? ReadExistingReference(int index) => ReferenceValues[index];
 
-        public int Length => _integers?.Length ?? _longs?.Length ?? _doubles?.Length ?? _values!.Length;
-        public int ReadInteger(int index) => _integers![index];
-        public long ReadLong(int index) => _longs![index];
-        public double ReadDouble(int index) => _doubles![index];
+        public int Length => _valuesOrPages is NativePages pages ? pages.Length : _integers?.Length ?? _longs?.Length ?? _doubles?.Length ?? ReferenceValues.Length;
+        public int ReadInteger(int index) => _valuesOrPages is null ? _integers![index] : ((NativePages<int>)_valuesOrPages).Read(index);
+        public long ReadLong(int index) => _valuesOrPages is null ? _longs![index] : ((NativePages<long>)_valuesOrPages).Read(index);
+        public double ReadDouble(int index) => _valuesOrPages is null ? _doubles![index] : ((NativePages<double>)_valuesOrPages).Read(index);
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public void WriteInteger(int index, int value) { EnsureWritable(); _integers![index] = value; }
+        public void WriteInteger(int index, int value)
+        {
+            if (_sharedSnapshotBuffer) WriteNative(ref _integers, index, value);
+            else if (_valuesOrPages is null) _integers![index] = value;
+            else if (!((NativePages<int>)_valuesOrPages).TryWritePrivate(index, value)) WriteNative(ref _integers, index, value);
+        }
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public void WriteLong(int index, long value) { EnsureWritable(); _longs![index] = value; }
+        public void WriteLong(int index, long value)
+        {
+            if (_sharedSnapshotBuffer) WriteNative(ref _longs, index, value);
+            else if (_valuesOrPages is null) _longs![index] = value;
+            else if (!((NativePages<long>)_valuesOrPages).TryWritePrivate(index, value)) WriteNative(ref _longs, index, value);
+        }
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public void WriteDouble(int index, double value) { EnsureWritable(); _doubles![index] = value; }
+        public void WriteDouble(int index, double value)
+        {
+            if (_sharedSnapshotBuffer) WriteNative(ref _doubles, index, value);
+            else if (_valuesOrPages is null) _doubles![index] = value;
+            else if (!((NativePages<double>)_valuesOrPages).TryWritePrivate(index, value)) WriteNative(ref _doubles, index, value);
+        }
         public void FillValue(RuntimeValue value)
         {
             EnsureWritable();
-            Array.Fill(_values!, value);
+            Array.Fill(ReferenceValues, value);
         }
 
         public void Clear(int index)
         {
-            EnsureWritable();
-            if (_integers is not null) _integers[index] = 0;
-            else if (_longs is not null) _longs[index] = 0L;
-            else if (_doubles is not null) _doubles[index] = 0d;
-            else _values![index] = RuntimeValue.Void;
+            if (_integers is not null) WriteInteger(index, 0);
+            else if (_longs is not null) WriteLong(index, 0L);
+            else if (_doubles is not null) WriteDouble(index, 0d);
+            else
+            {
+                EnsureWritable();
+                ReferenceValues[index] = RuntimeValue.Void;
+            }
         }
 
         public RuntimeValue this[int index]
         {
-            get => _integers is not null ? RuntimeValue.FromInteger(_integers[index])
-                : _longs is not null ? RuntimeValue.FromLong(_longs[index])
-                : _doubles is not null ? RuntimeValue.FromDouble(_doubles[index])
+            get => _integers is not null ? RuntimeValue.FromInteger(ReadInteger(index))
+                : _longs is not null ? RuntimeValue.FromLong(ReadLong(index))
+                : _doubles is not null ? RuntimeValue.FromDouble(ReadDouble(index))
                 : ReadReference(index);
             set
             {
@@ -320,43 +506,55 @@ public sealed partial class RuntimeArrayValue
                 else
                 {
                     EnsureWritable();
-                    _values![index] = value;
+                    ReferenceValues[index] = value;
                 }
             }
         }
 
         public void CopyTo(int sourceIndex, RuntimeValue[] target, int targetIndex, int count)
         {
-            if (_values is not null)
+            if (_valuesOrPages is RuntimeValue[] values)
             {
                 MaterializeRange(sourceIndex, count);
-                Array.Copy(_values, sourceIndex, target, targetIndex, count);
+                Array.Copy(values, sourceIndex, target, targetIndex, count);
             }
             else if (_integers is not null)
-                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromInteger(_integers[sourceIndex + i]);
+                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromInteger(ReadInteger(sourceIndex + i));
             else if (_doubles is not null)
-                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromDouble(_doubles[sourceIndex + i]);
+                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromDouble(ReadDouble(sourceIndex + i));
             else
-                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromLong(_longs![sourceIndex + i]);
+                for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromLong(ReadLong(sourceIndex + i));
         }
 
         public static void Copy(ElementStorage source, int sourceIndex, ElementStorage target, int targetIndex, int count)
         {
-            if (count != 0) target.EnsureWritable();
+            if (count == 0) return;
+            if (target._valuesOrPages is NativePages)
+                target.DetachSnapshotBuffer();
+            else
+                target.EnsureWritable();
             if (source._integers is not null && target._integers is not null)
-                Array.Copy(source._integers, sourceIndex, target._integers, targetIndex, count);
+                CopyNative(source, source._integers, sourceIndex, target._integers, targetIndex, count);
             else if (source._longs is not null && target._longs is not null)
-                Array.Copy(source._longs, sourceIndex, target._longs, targetIndex, count);
+                CopyNative(source, source._longs, sourceIndex, target._longs, targetIndex, count);
             else if (source._doubles is not null && target._doubles is not null)
-                Array.Copy(source._doubles, sourceIndex, target._doubles, targetIndex, count);
-            else if (source._values is not null && target._values is not null)
+                CopyNative(source, source._doubles, sourceIndex, target._doubles, targetIndex, count);
+            else if (source._valuesOrPages is RuntimeValue[] sourceValues && target._valuesOrPages is RuntimeValue[] targetValues)
             {
                 source.MaterializeRange(sourceIndex, count);
-
-                Array.Copy(source._values, sourceIndex, target._values, targetIndex, count);
+                Array.Copy(sourceValues, sourceIndex, targetValues, targetIndex, count);
             }
             else
                 for (var i = 0; i < count; i++) target[targetIndex + i] = source[sourceIndex + i];
+        }
+
+        private static void CopyNative<T>(ElementStorage source, T[] buffer, int sourceIndex,
+            T[] target, int targetIndex, int count) where T : unmanaged
+        {
+            if (source._valuesOrPages is NativePages<T> pages)
+                pages.CopyTo(sourceIndex, target, targetIndex, count);
+            else
+                Array.Copy(buffer, sourceIndex, target, targetIndex, count);
         }
     }
 

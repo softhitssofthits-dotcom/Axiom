@@ -1,27 +1,19 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.11",
+  "compiler": "0.15.21",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.11",
-    "reason": "Накопленные внутренние оптимизации 20А: READLINE, блочное REDIM PRESERVE, скалярные снимки, индексация FOR EACH, переиспользование поколений и адресов BYREF, COW буферов снимков, однопроходные координаты, полное клонирование без временных defaults, прямое заполнение REVERSE/CENTER и малые наборы TRIM, машинные агрегаты и адаптер сравнения, упакованный RND, SUM/AVERAGE DECIMAL без материализации нетронутых ячеек. Договор языка, формат байткода и обратимость в адресном объёме сохранены.",
+    "version": "0.15.21",
+    "reason": "Session 2096–2105: блочное текстовое чтение, LINENUMBER, временные буферы и скалярная граница UTF-16; графовое копирование ссылочных массивов, прямые копии множеств, COW скалярных словарей и множеств, адаптивные страничные снимки нативных массивов, ограниченный слой замен плотных словарей, общие растущие префиксы множеств и атомарных словарей. Действующий договор языка, границы отмены, порядок коллекций и обратимость в адресном объёме сохранены.",
     "paths": [
-      "src/Axiom.Runtime/Builtins/BuiltinArrayAggregateHelpers.cs",
-      "src/Axiom.Runtime/Builtins/BuiltinNumericHelpers.cs",
-      "src/Axiom.Runtime/Builtins/BuiltinStringHelpers.cs",
-      "src/Axiom.Runtime/Execution/BytecodeArrayElementVariableSlot.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVariableSlot.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVm.Arrays.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVm.BuiltinCalls.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.Numeric.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.String.Fill.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVm.Debug.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Shape.cs",
       "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs",
+      "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
+      "src/Axiom.Runtime/Values/RuntimeSetValue.cs",
       "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs",
-      "src/Axiom.Runtime/Values/RuntimeTextFile.Lines.cs"
+      "src/Axiom.Runtime/Values/RuntimeTextFile.Lines.cs",
+      "src/Axiom.Runtime/Values/RuntimeTextFile.Position.cs",
+      "src/Axiom.Runtime/Values/RuntimeTextFile.Read.cs",
+      "src/Axiom.Runtime/Values/RuntimeValueCopier.cs"
     ]
   }
 }

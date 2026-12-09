@@ -82,6 +82,13 @@ internal static class RuntimeSnapshotFactory
                 return true;
             }
 
+            if (dictionary.TryShareAtomicStorage(minimumCount: 32) is { } shared)
+            {
+                visited[dictionary] = shared;
+                snapshot = RuntimeValue.FromDictionary(dictionaryType, shared);
+                return true;
+            }
+
             var target = dictionary.CreateEmptyForSnapshot();
             visited[dictionary] = target;
 
@@ -115,6 +122,13 @@ internal static class RuntimeSnapshotFactory
 
             // Объект регистрируется в общем графе до обхода элементов: два имени
             // одного множества после восстановления обозначают один экземпляр.
+            if (set.TryCopyDenseForSnapshot() is { } dense)
+            {
+                visited[set] = dense;
+                snapshot = RuntimeValue.FromSet(setType, dense);
+                return true;
+            }
+
             var target = set.CreateEmptyForSnapshot();
             visited[set] = target;
 

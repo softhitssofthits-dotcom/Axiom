@@ -18,11 +18,12 @@ public sealed partial class RuntimeTextFile
 
         try
         {
-            // Предел чтения не требует выделения памяти для отсутствующего текста.
-            var builder = new StringBuilder(Math.Min(maxCharacters ?? 256, 256));
+            // Small reads need only stack scratch and the final string.
+            // Keep the old 256-byte decode and cancellation boundaries.
+            var result = new DecodedTextAccumulator(stackalloc char[256]);
             var decoder = _strictEncoding.GetDecoder();
-            var byteBuffer = new byte[256];
-            var charBuffer = new char[256];
+            Span<byte> byteBuffer = stackalloc byte[256];
+            Span<char> charBuffer = stackalloc char[256];
             var consumedBytes = 0L;
             var remainingCharacters = maxCharacters;
 
@@ -31,7 +32,7 @@ public sealed partial class RuntimeTextFile
                 _checkCancellation?.Invoke();
                 var remainingFileBytes = _length - (startPosition + consumedBytes);
                 var bytesToRead = (int)Math.Min(byteBuffer.Length, remainingFileBytes);
-                var bytesRead = _stream.Read(byteBuffer, 0, bytesToRead);
+                var bytesRead = _stream.Read(byteBuffer[..bytesToRead]);
 
                 if (bytesRead == 0)
                 {
@@ -44,9 +45,13 @@ public sealed partial class RuntimeTextFile
                 {
                     if (remainingCharacters == 0)
                     {
-                        _stream.Seek(bufferOffset - bytesRead, SeekOrigin.Current);
-                        _position = startPosition + consumedBytes;
-                        return builder.ToString();
+                        // UTF-16 Decoder.Convert can consume the high
+                        // surrogate of the next scalar without emitting it.
+                        // Only the bytes represented by the result belong to
+                        // this bounded read.
+                        _position = startPosition + (IsUtf16 ? 2L * result.Length : consumedBytes);
+                        _stream.Seek(_position, SeekOrigin.Begin);
+                        return result.ToString();
                     }
 
                     var charCapacity = remainingCharacters.HasValue
@@ -64,12 +69,8 @@ public sealed partial class RuntimeTextFile
                     try
                     {
                         decoder.Convert(
-                            byteBuffer,
-                            bufferOffset,
-                            bytesToConvert,
-                            charBuffer,
-                            0,
-                            charCapacity,
+                            byteBuffer.Slice(bufferOffset, bytesToConvert),
+                            charBuffer[..charCapacity],
                             flush: false,
                             out bytesUsed,
                             out charsUsed,
@@ -87,12 +88,11 @@ public sealed partial class RuntimeTextFile
 
                     if (charsUsed > 0)
                     {
-                        RuntimeStringLimits.Check((long)builder.Length + charsUsed);
-                        builder.Append(charBuffer, 0, charsUsed);
+                        result.Append(charBuffer[..charsUsed]);
 
                         if (remainingCharacters.HasValue)
                         {
-                            remainingCharacters -= CountUnicodeScalars(charBuffer, charsUsed);
+                            remainingCharacters -= CountUnicodeScalars(charBuffer[..charsUsed]);
                         }
                     }
 
@@ -106,10 +106,10 @@ public sealed partial class RuntimeTextFile
                 }
             }
 
-            FlushDecoder(decoder, builder, charBuffer, ref remainingCharacters);
-            _position = startPosition + consumedBytes;
+            FlushDecoder(decoder, ref result, charBuffer, ref remainingCharacters);
+            _position = startPosition + (remainingCharacters == 0 && IsUtf16 ? 2L * result.Length : consumedBytes);
             _stream.Seek(_position, SeekOrigin.Begin);
-            return builder.ToString();
+            return result.ToString();
         }
         catch
         {
@@ -118,7 +118,7 @@ public sealed partial class RuntimeTextFile
         }
     }
 
-    private void FlushDecoder(Decoder decoder, StringBuilder builder, char[] charBuffer, ref int? remainingCharacters)
+    private void FlushDecoder(Decoder decoder, scoped ref DecodedTextAccumulator result, scoped Span<char> charBuffer, ref int? remainingCharacters)
     {
         while (true)
         {
@@ -134,12 +134,8 @@ public sealed partial class RuntimeTextFile
             try
             {
                 decoder.Convert(
-                    Array.Empty<byte>(),
-                    0,
-                    0,
-                    charBuffer,
-                    0,
-                    charCapacity,
+                    ReadOnlySpan<byte>.Empty,
+                    charBuffer[..charCapacity],
                     flush: true,
                     out _,
                     out var charsUsed,
@@ -147,12 +143,11 @@ public sealed partial class RuntimeTextFile
 
                 if (charsUsed > 0)
                 {
-                    RuntimeStringLimits.Check((long)builder.Length + charsUsed);
-                    builder.Append(charBuffer, 0, charsUsed);
+                    result.Append(charBuffer[..charsUsed]);
 
                     if (remainingCharacters.HasValue)
                     {
-                        remainingCharacters -= CountUnicodeScalars(charBuffer, charsUsed);
+                        remainingCharacters -= CountUnicodeScalars(charBuffer[..charsUsed]);
                     }
                 }
 
@@ -168,10 +163,41 @@ public sealed partial class RuntimeTextFile
         }
     }
 
-    private static int CountUnicodeScalars(char[] buffer, int length)
+    private ref struct DecodedTextAccumulator
+    {
+        private readonly Span<char> initial;
+        public DecodedTextAccumulator(Span<char> buffer) { initial = buffer; }
+        private int _length;
+        private StringBuilder? _builder;
+        public readonly int Length => _length;
+
+        public void Append(scoped ReadOnlySpan<char> chunk)
+        {
+            var required = RuntimeStringLimits.Check((long)_length + chunk.Length);
+            if (_builder is null && required <= initial.Length)
+            {
+                chunk.CopyTo(initial[_length..]);
+            }
+            else
+            {
+                if (_builder is null)
+                {
+                    _builder = new StringBuilder(256);
+                    _builder.Append(initial[.._length]);
+                }
+                _builder.Append(chunk);
+            }
+            _length = required;
+        }
+
+        public override readonly string ToString() =>
+            _builder is null ? new string(initial[.._length]) : _builder.ToString();
+    }
+
+    private static int CountUnicodeScalars(ReadOnlySpan<char> buffer)
     {
         var count = 0;
-        foreach (var rune in buffer.AsSpan(0, length).EnumerateRunes())
+        foreach (var rune in buffer.EnumerateRunes())
         {
             count++;
         }
