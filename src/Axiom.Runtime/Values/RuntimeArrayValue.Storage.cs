@@ -100,8 +100,15 @@ public sealed partial class RuntimeArrayValue
 
     private void RenewStorageLifetime()
     {
-        InvalidateStorageLifetime();
         _shapeRevision = unchecked(_shapeRevision + 1);
+        // Until a view or snapshot map has observed this token, only the root
+        // owns it. Numeric revisions still invalidate all saved BYREF addresses.
+        if (_storageLifetime is { Published: false, Invalidated: false } privateLifetime)
+        {
+            privateLifetime.Revision = _shapeRevision;
+            return;
+        }
+        InvalidateStorageLifetime();
         _storageLifetime = new StorageLifetime(_shapeRevision);
     }
 
@@ -130,6 +137,7 @@ public sealed partial class RuntimeArrayValue
         }
 
         public bool Invalidated;
+        public bool Published;
 
         public long Revision;
     }
@@ -143,10 +151,79 @@ public sealed partial class RuntimeArrayValue
     }
     private class ElementStorage
     {
-        private readonly int[]? _integers;
-        private readonly long[]? _longs;
-        private readonly double[]? _doubles;
-        private readonly RuntimeValue[]? _values;
+        private int[]? _integers;
+        private long[]? _longs;
+        private double[]? _doubles;
+        private RuntimeValue[]? _values;
+        private bool _sharedSnapshotBuffer;
+
+        // Only a debugger snapshot can share a physical buffer between two
+        // independent storage objects. All views of one generation still
+        // reference the same storage object, so detachment is visible to them.
+        private const int MinimumSharedSnapshotLength = 1024;
+
+        private ElementStorage(ElementStorage source)
+        {
+            _integers = source._integers;
+            _longs = source._longs;
+            _doubles = source._doubles;
+            _values = source._values;
+            _sharedSnapshotBuffer = source._sharedSnapshotBuffer = true;
+        }
+
+        public ElementStorage? TryShareForSnapshot(int length)
+        {
+            if (length < MinimumSharedSnapshotLength || length != Length)
+                return null;
+
+            if (_integers is not null || _longs is not null || _doubles is not null)
+                return new ElementStorage(this);
+
+            if (this is LazyElementStorage lazy)
+            {
+                // An unchanged shared buffer has already been validated.
+                // Otherwise validate actual values (public setters need not
+                // enforce the declared type) and publish default wrappers.
+                // No type tracking is needed on the normal write path.
+                if (!_sharedSnapshotBuffer)
+                {
+                    for (var index = 0; index < length; index++)
+                    {
+                        var value = ReadReference(index);
+                        if (value.Type != lazy.DefaultType && value.Type != TypeSymbol.Void)
+                            return null;
+                    }
+                }
+                return new LazyElementStorage(lazy);
+            }
+
+            return null;
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private void EnsureWritable()
+        {
+            if (_sharedSnapshotBuffer)
+                DetachSnapshotBuffer();
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void DetachSnapshotBuffer()
+        {
+            try
+            {
+                if (_integers is not null) _integers = (int[])_integers.Clone();
+                else if (_longs is not null) _longs = (long[])_longs.Clone();
+                else if (_doubles is not null) _doubles = (double[])_doubles.Clone();
+                else _values = (RuntimeValue[])_values!.Clone();
+            }
+            catch (OutOfMemoryException)
+            {
+                throw new ArrayAllocationFailureException(
+                    $"Не удалось выделить массив из {Length} элементов: недостаточно памяти.");
+            }
+            _sharedSnapshotBuffer = false;
+        }
 
         public ElementStorage(int length, TypeSymbol elementType)
         {
@@ -163,9 +240,19 @@ public sealed partial class RuntimeArrayValue
 
         // Дополнительный тип по умолчанию нужен только этим пяти типам.
         // Размер обычного числового или ссылочного ElementStorage не растёт.
-        private sealed class LazyElementStorage(int length, TypeSymbol type) : ElementStorage(length, type)
+        private sealed class LazyElementStorage : ElementStorage
         {
-            public TypeSymbol DefaultType { get; } = type;
+            public LazyElementStorage(int length, TypeSymbol type) : base(length, type)
+            {
+                DefaultType = type;
+            }
+
+            public LazyElementStorage(LazyElementStorage source) : base(source)
+            {
+                DefaultType = source.DefaultType;
+            }
+
+            public TypeSymbol DefaultType { get; }
         }
 
         public static bool HasLazyDefaults(TypeSymbol type) =>
@@ -185,22 +272,34 @@ public sealed partial class RuntimeArrayValue
         // наблюдавшейся) обёрткой. Это важно и при перекрывающихся копиях.
         private void MaterializeRange(int index, int count)
         {
-            if (this is not LazyElementStorage) return;
+            if (this is not LazyElementStorage || _sharedSnapshotBuffer) return;
             for (var i = 0; i < count; i++)
                 _ = ReadReference(index + i);
         }
+
+        // Numeric aggregate readers may observe the absent wrapper as the
+        // scalar default, without publishing an otherwise invisible object.
+        public RuntimeValue? ReadExistingReference(int index) => _values![index];
 
         public int Length => _integers?.Length ?? _longs?.Length ?? _doubles?.Length ?? _values!.Length;
         public int ReadInteger(int index) => _integers![index];
         public long ReadLong(int index) => _longs![index];
         public double ReadDouble(int index) => _doubles![index];
-        public void WriteInteger(int index, int value) => _integers![index] = value;
-        public void WriteLong(int index, long value) => _longs![index] = value;
-        public void WriteDouble(int index, double value) => _doubles![index] = value;
-        public void FillValue(RuntimeValue value) => Array.Fill(_values!, value);
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public void WriteInteger(int index, int value) { EnsureWritable(); _integers![index] = value; }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public void WriteLong(int index, long value) { EnsureWritable(); _longs![index] = value; }
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        public void WriteDouble(int index, double value) { EnsureWritable(); _doubles![index] = value; }
+        public void FillValue(RuntimeValue value)
+        {
+            EnsureWritable();
+            Array.Fill(_values!, value);
+        }
 
         public void Clear(int index)
         {
+            EnsureWritable();
             if (_integers is not null) _integers[index] = 0;
             else if (_longs is not null) _longs[index] = 0L;
             else if (_doubles is not null) _doubles[index] = 0d;
@@ -215,10 +314,14 @@ public sealed partial class RuntimeArrayValue
                 : ReadReference(index);
             set
             {
-                if (_integers is not null) _integers[index] = value.AsInteger();
-                else if (_longs is not null) _longs[index] = value.AsLong();
-                else if (_doubles is not null) _doubles[index] = value.AsDouble();
-                else _values![index] = value;
+                if (_integers is not null) WriteInteger(index, value.AsInteger());
+                else if (_longs is not null) WriteLong(index, value.AsLong());
+                else if (_doubles is not null) WriteDouble(index, value.AsDouble());
+                else
+                {
+                    EnsureWritable();
+                    _values![index] = value;
+                }
             }
         }
 
@@ -239,6 +342,7 @@ public sealed partial class RuntimeArrayValue
 
         public static void Copy(ElementStorage source, int sourceIndex, ElementStorage target, int targetIndex, int count)
         {
+            if (count != 0) target.EnsureWritable();
             if (source._integers is not null && target._integers is not null)
                 Array.Copy(source._integers, sourceIndex, target._integers, targetIndex, count);
             else if (source._longs is not null && target._longs is not null)
@@ -248,6 +352,7 @@ public sealed partial class RuntimeArrayValue
             else if (source._values is not null && target._values is not null)
             {
                 source.MaterializeRange(sourceIndex, count);
+
                 Array.Copy(source._values, sourceIndex, target._values, targetIndex, count);
             }
             else

@@ -94,33 +94,32 @@ public sealed partial class BytecodeVm
             return cached;
         }
 
-        var instructions = frame.DecodedInstructions;
-        var ranges = new List<(int Start, int End, int Slot)>();
-        for (var start = 0; start < instructions.Length; start++)
-        {
-            var instruction = instructions[start];
-            if (instruction.Opcode is not (Opcode.FreshLocal or Opcode.BindArrayElement))
-            {
-                continue;
-            }
-
-            var slot = instruction.GetOperand(0);
-            for (var end = start + 1; end < instructions.Length; end++)
-            {
-                var clear = instructions[end];
-                if (clear.Opcode != Opcode.ClearForEachItem || clear.GetOperand(0) != slot)
-                {
-                    continue;
-                }
-
-                ranges.Add((start, end, slot));
-                break;
-            }
-        }
-
-        IReadOnlyList<(int, int, int)> result = ranges;
+        var result = BuildForEachItemRanges(frame.DecodedInstructions);
         _forEachItemRangesByRoutineId[routineId] = result;
         return result;
+    }
+    // Reverse scan: each start matches the nearest following clear for its
+    // slot, exactly as in the old forward search. Restore ascending start order.
+    internal static List<(int Start, int End, int Slot)> BuildForEachItemRanges(VmInstruction[] instructions)
+    {
+        var ranges = new List<(int Start, int End, int Slot)>();
+        Dictionary<int, int>? nextClear = null;
+        for (var index = instructions.Length - 1; index >= 0; index--)
+        {
+            var instruction = instructions[index];
+            if (instruction.Opcode == Opcode.ClearForEachItem)
+            {
+                (nextClear ??= new Dictionary<int, int>())[instruction.GetOperand(0)] = index;
+            }
+            else if (instruction.Opcode is Opcode.FreshLocal or Opcode.BindArrayElement)
+            {
+                var slot = instruction.GetOperand(0);
+                if (nextClear is not null && nextClear.TryGetValue(slot, out var end))
+                    ranges.Add((index, end, slot));
+            }
+        }
+        ranges.Reverse();
+        return ranges;
     }
 
     private BytecodeVmExecutionSnapshot CreateExecutionSnapshot(

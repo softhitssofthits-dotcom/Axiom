@@ -1,12 +1,27 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.2",
+  "compiler": "0.15.11",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.2",
-    "reason": "Внутренний адаптер отладочных контрольных точек сохраняет независимый transcript writer; синтаксис, связывание, байт-код и обычное исполнение не изменены.",
+    "version": "0.15.11",
+    "reason": "Накопленные внутренние оптимизации 20А: READLINE, блочное REDIM PRESERVE, скалярные снимки, индексация FOR EACH, переиспользование поколений и адресов BYREF, COW буферов снимков, однопроходные координаты, полное клонирование без временных defaults, прямое заполнение REVERSE/CENTER и малые наборы TRIM, машинные агрегаты и адаптер сравнения, упакованный RND, SUM/AVERAGE DECIMAL без материализации нетронутых ячеек. Договор языка, формат байткода и обратимость в адресном объёме сохранены.",
     "paths": [
-      "src/Axiom.Execution/Hosting/ExecutionRuntimeHostAdapter.cs"
+      "src/Axiom.Runtime/Builtins/BuiltinArrayAggregateHelpers.cs",
+      "src/Axiom.Runtime/Builtins/BuiltinNumericHelpers.cs",
+      "src/Axiom.Runtime/Builtins/BuiltinStringHelpers.cs",
+      "src/Axiom.Runtime/Execution/BytecodeArrayElementVariableSlot.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVariableSlot.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Arrays.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.BuiltinCalls.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.Numeric.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.String.Fill.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Debug.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.Shape.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs",
+      "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs",
+      "src/Axiom.Runtime/Values/RuntimeTextFile.Lines.cs"
     ]
   }
 }

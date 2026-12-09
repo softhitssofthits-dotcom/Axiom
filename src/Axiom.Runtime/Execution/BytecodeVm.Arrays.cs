@@ -34,17 +34,30 @@ public sealed partial class BytecodeVm
         }
 
         var array = sourceValue.AsArray();
-        var expectedVersion = frame.LoadLocalValue(expectedVersionSlot).AsLong();
-        var indices = new int[rank];
+        if (!frame.TryReadLocalLong(expectedVersionSlot, out var expectedVersion))
+            expectedVersion = frame.LoadLocalValue(expectedVersionSlot).AsLong();
+        Span<int> indices = rank <= 16 ? stackalloc int[rank] : new int[rank];
         for (var dimension = 0; dimension < rank; dimension++)
         {
-            indices[dimension] = frame.LoadLocalValue(instruction.GetOperand(dimension + 4)).AsInteger();
+            var indexSlot = instruction.GetOperand(dimension + 4);
+            indices[dimension] = frame.TryReadLocalInteger(indexSlot, out var index)
+                ? index : frame.LoadLocalValue(indexSlot).AsInteger();
         }
 
-        _ = array.GetValue(indices);
+        if (array.ElementType == TypeSymbol.Integer || array.ElementType == TypeSymbol.Long || array.ElementType == TypeSymbol.Double)
+            array.ValidateElementIndex(indices);
+        else
+            _ = array.GetValue(indices);
+
+        if (frame.GetExistingLocalSlot(targetSlot) is BytecodeArrayElementVariableSlot previous
+            && previous.TryRebind(arrayType, array, indices, expectedVersion))
+        {
+            frame.ReplaceLocalSlot(targetSlot, previous);
+            return;
+        }
         frame.ReplaceLocalSlot(
             targetSlot,
-            new BytecodeArrayElementVariableSlot(arrayType, array, indices, expectedVersion));
+            new BytecodeArrayElementVariableSlot(arrayType, array, indices, expectedVersion, reusable: true));
     }
 
     private void ExecuteRedimArray(BytecodeCallFrame frame,  VmInstruction instruction, int instructionIndex)

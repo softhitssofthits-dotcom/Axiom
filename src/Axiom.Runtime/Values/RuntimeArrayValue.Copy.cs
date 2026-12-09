@@ -25,14 +25,26 @@ public sealed partial class RuntimeArrayValue
     // A root can retain its physical buffer after a length change while older
     // views still point at that buffer with an invalidated lifetime. Snapshot
     // identity follows the lifetime generation, not only the array buffer.
-    internal object SnapshotStorageIdentity => (object?)_storageLifetime ?? (object?)_elements ?? this;
+    internal object SnapshotStorageIdentity
+    {
+        get
+        {
+            if (_storageLifetime is { } lifetime)
+            {
+                lifetime.Published = true;
+                return lifetime;
+            }
+            return (object?)_elements ?? this;
+        }
+    }
 
     /// <summary>
     /// Создаёт корневое хранилище снимка для массива или его представления.
     /// Представления одного массива используют общую физическую область.
     /// </summary>
-    internal RuntimeArrayValue CreateEmptyStorageForSnapshot()
+    internal RuntimeArrayValue CreateStorageForSnapshot(out bool storageCopied)
     {
+        storageCopied = false;
         if (!IsAllocated)
         {
             return CreateEmptyForSnapshot();
@@ -40,6 +52,9 @@ public sealed partial class RuntimeArrayValue
 
         var lowerBounds = _storageLowerBounds!.ToArray();
         var upperBounds = _storageUpperBounds!.ToArray();
+        var length = CalculateLength(lowerBounds, upperBounds);
+        var sharedStorage = _elements!.TryShareForSnapshot(length);
+        storageCopied = sharedStorage is not null;
         var clone = new RuntimeArrayValue(ElementType, FixedStringLength, lowerBounds.Length)
         {
             _lowerBounds = lowerBounds,
@@ -48,8 +63,8 @@ public sealed partial class RuntimeArrayValue
             _storageUpperBounds = upperBounds,
             _fixedStorageIndices = CreateEmptyFixedStorageIndices(lowerBounds.Length),
             _visibleStorageDimensions = CreateIdentityStorageDimensions(lowerBounds.Length),
-            _elements = CreateElementStorage(CalculateLength(lowerBounds, upperBounds)),
-            _capacity = CalculateLength(lowerBounds, upperBounds),
+            _elements = sharedStorage ?? CreateElementStorage(length),
+            _capacity = length,
             _isView = false,
             _shapeRevision = _storageLifetime?.Revision ?? _shapeRevision,
             _storageLifetime = new StorageLifetime(_storageLifetime?.Revision ?? _shapeRevision)
@@ -126,8 +141,20 @@ public sealed partial class RuntimeArrayValue
         clone._storageUpperBounds = clone._upperBounds;
         clone._fixedStorageIndices = CreateEmptyFixedStorageIndices(clone.Rank);
         clone._visibleStorageDimensions = CreateIdentityStorageDimensions(clone.Rank);
-        clone.AttachStorage(clone.CreateDefaultElements(clone._storageLowerBounds, clone._storageUpperBounds));
+        // A nonempty one-dimensional root is dense. The whole visible
+        // buffer is overwritten below, so defaults would only be discarded.
+        var directRootCopy = Rank == 1 && !IsView && Length > 0
+            && !RequiresElementCopy(clone.FixedStringLength);
+        clone.AttachStorage(directRootCopy
+            ? clone.CreateElementStorage(Length)
+            : clone.CreateDefaultElements(clone._storageLowerBounds, clone._storageUpperBounds));
         clone.RefreshShapeMetadata();
+
+        if (directRootCopy)
+        {
+            ElementStorage.Copy(_elements!, 0, clone._elements!, 0, Length);
+            return clone;
+        }
 
         if (RequiresElementCopy(clone.FixedStringLength) || !TryCopyVisibleValuesToClone(clone))
         {
@@ -430,10 +457,10 @@ public sealed partial class RuntimeArrayValue
 
         var sourceStrides = CalculateStrides(sourceLowerBounds, sourceUpperBounds);
         var targetStrides = CalculateStrides(targetLowerBounds, targetUpperBounds);
-        var indices = new int[Rank];
         CopyIntersectionRecursive(
             dimension: 0,
-            indices,
+            sourceOffset: 0,
+            targetOffset: 0,
             sourceElements,
             sourceLowerBounds,
             sourceStrides,
@@ -446,7 +473,8 @@ public sealed partial class RuntimeArrayValue
 
     private void CopyIntersectionRecursive(
         int dimension,
-        int[] indices,
+        int sourceOffset,
+        int targetOffset,
         ElementStorage sourceElements,
         IReadOnlyList<int> sourceLowerBounds,
         IReadOnlyList<int> sourceStrides,
@@ -456,22 +484,23 @@ public sealed partial class RuntimeArrayValue
         IReadOnlyList<int> copyLowerBounds,
         IReadOnlyList<int> copyUpperBounds)
     {
-        if (dimension == Rank)
+        // Последнее измерение непрерывно в обоих корневых буферах.
+        // Переносим весь пересекающийся ряд без упаковки скаляров.
+        if (dimension == Rank - 1)
         {
-            var sourceIndex = GetLinearIndexWithStrides(indices, sourceLowerBounds, sourceStrides);
-            var targetIndex = GetLinearIndexWithStrides(indices, targetLowerBounds, targetStrides);
-            targetElements[targetIndex] = sourceElements[sourceIndex];
+            var sourceIndex = checked(sourceOffset + (copyLowerBounds[dimension] - sourceLowerBounds[dimension]));
+            var targetIndex = checked(targetOffset + (copyLowerBounds[dimension] - targetLowerBounds[dimension]));
+            var count = checked(copyUpperBounds[dimension] - copyLowerBounds[dimension] + 1);
+            ElementStorage.Copy(sourceElements, sourceIndex, targetElements, targetIndex, count);
             return;
         }
-
         var index = copyLowerBounds[dimension];
-
         while (true)
         {
-            indices[dimension] = index;
             CopyIntersectionRecursive(
                 dimension + 1,
-                indices,
+                checked(sourceOffset + (index - sourceLowerBounds[dimension]) * sourceStrides[dimension]),
+                checked(targetOffset + (index - targetLowerBounds[dimension]) * targetStrides[dimension]),
                 sourceElements,
                 sourceLowerBounds,
                 sourceStrides,

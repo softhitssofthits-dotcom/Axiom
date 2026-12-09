@@ -38,6 +38,12 @@ internal static class BuiltinArrayAggregateHelpers
                 case var t when t == TypeSymbol.Long:
                 {
                     var acc = first.AsLong();
+                    if (array.ElementType == TypeSymbol.Long)
+                    {
+                        ForEachIndexAfterFirst(array, indices =>
+                            acc = checked(acc + array.GetLongDirect(indices)));
+                        return RuntimeValue.FromLong(acc);
+                    }
                     ForEachAfterFirst(array, v =>
                     {
                         RequireNumeric("ARRAYSUM", v, location, reportArgumentError);
@@ -48,6 +54,25 @@ internal static class BuiltinArrayAggregateHelpers
                 case var t when t == TypeSymbol.Decimal:
                 {
                     var acc = first.AsDecimal();
+                    if (array.ElementType == TypeSymbol.Decimal)
+                    {
+                        ForEachIndexAfterFirst(array, indices =>
+                        {
+                            var value = array.ReadExistingDecimalCell(indices);
+                            if (value is null)
+                            {
+                                // Keep the addition and its exact DECIMAL
+                                // representation, rather than skipping zeros.
+                                acc += 0m;
+                            }
+                            else
+                            {
+                                RequireNumeric("ARRAYSUM", value, location, reportArgumentError);
+                                acc += value.AsDecimal();
+                            }
+                        });
+                        return RuntimeValue.FromDecimal(acc);
+                    }
                     ForEachAfterFirst(array, v =>
                     {
                         RequireNumeric("ARRAYSUM", v, location, reportArgumentError);
@@ -58,6 +83,12 @@ internal static class BuiltinArrayAggregateHelpers
                 default:
                 {
                     var acc = first.AsDouble();
+                    if (array.ElementType == TypeSymbol.Double)
+                    {
+                        ForEachIndexAfterFirst(array, indices => acc += array.GetDoubleDirect(indices));
+                        RequireFinite("ARRAYSUM", acc, location, reportResultError);
+                        return RuntimeValue.FromDouble(acc);
+                    }
                     ForEachAfterFirst(array, v =>
                     {
                         RequireNumeric("ARRAYSUM", v, location, reportArgumentError);
@@ -145,6 +176,20 @@ internal static class BuiltinArrayAggregateHelpers
             // Прямое чтение long[]-хранилища с тем же преобразованием в DOUBLE.
             BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => Accumulate((double)array.GetLongDirect(indices)));
         }
+        else if (array.ElementType == TypeSymbol.Decimal)
+        {
+            BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices =>
+            {
+                var value = array.ReadExistingDecimalCell(indices);
+                if (value is null)
+                    Accumulate(0d);
+                else
+                {
+                    RequireNumeric("ARRAYAVERAGE", value, location, reportArgumentError);
+                    Accumulate(value.Type == TypeSymbol.Decimal ? (double)value.AsDecimal() : value.AsDouble());
+                }
+            });
+        }
         else
         {
             ForEach(array, v =>
@@ -230,9 +275,43 @@ internal static class BuiltinArrayAggregateHelpers
             return RuntimeValue.FromInteger(extreme);
         }
 
+        if (array.ElementType == TypeSymbol.Long && best.Type == TypeSymbol.Long)
+        {
+            var extreme = best.AsLong();
+            ForEachIndexAfterFirst(array, indices =>
+            {
+                var value = array.GetLongDirect(indices);
+                if (preferLarger ? value > extreme : value < extreme)
+                    extreme = value;
+            });
+            return RuntimeValue.FromLong(extreme);
+        }
+
+        if (array.ElementType == TypeSymbol.Double && best.Type == TypeSymbol.Double)
+        {
+            var extreme = best.AsDouble();
+            ForEachIndexAfterFirst(array, indices =>
+            {
+                var value = array.GetDoubleDirect(indices);
+                // CompareTo, not relational operators: retain NaN ordering
+                // and the first value's bits on equality (including zero).
+                var comparison = extreme.CompareTo(value);
+                if (preferLarger ? comparison < 0 : comparison > 0)
+                    extreme = value;
+            });
+            return RuntimeValue.FromDouble(extreme);
+        }
+
+        int ReportInvalidComparison(string message, TextLocation errorLocation)
+        {
+            reportArgumentError(message, errorLocation);
+            throw new RuntimeFailureException();
+        }
+        // Construct the diagnostic adapter once, not for each comparison.
+        Func<string, TextLocation, int> invalidComparison = ReportInvalidComparison;
         ForEachAfterFirst(array, v =>
         {
-            var comparison = Compare(functionName, best, v, comparisonKind, location, reportArgumentError);
+            var comparison = Compare(functionName, best, v, comparisonKind, location, reportArgumentError, invalidComparison);
             if ((preferLarger && comparison < 0) || (!preferLarger && comparison > 0))
             {
                 best = v;
@@ -282,7 +361,8 @@ internal static class BuiltinArrayAggregateHelpers
         RuntimeValue right,
         ExtremeComparisonKind comparisonKind,
         TextLocation location,
-        Action<string, TextLocation> reportArgumentError)
+        Action<string, TextLocation> reportArgumentError,
+        Func<string, TextLocation, int> reportInvalidComparison)
     {
         if (comparisonKind == ExtremeComparisonKind.String)
         {
@@ -309,11 +389,7 @@ internal static class BuiltinArrayAggregateHelpers
             ReportUnsupportedElement(functionName, left.Type == TypeSymbol.String ? left : right, location, reportArgumentError);
         }
 
-        return BuiltinNumericHelpers.CompareNumericValues(left, right, location, (message, errorLocation) =>
-        {
-            reportArgumentError(message, errorLocation);
-            throw new RuntimeFailureException();
-        });
+        return BuiltinNumericHelpers.CompareNumericValues(left, right, location, reportInvalidComparison);
     }
 
     private static RuntimeValue FirstValue(
@@ -328,22 +404,9 @@ internal static class BuiltinArrayAggregateHelpers
             throw new RuntimeFailureException();
         }
 
-        RuntimeValue first = RuntimeValue.Void;
-        var found = false;
-        ForEachArrayUntil(array, v =>
-        {
-            first = v;
-            found = true;
-            return true;
-        });
-
-        if (!found)
-        {
-            reportArgumentError("не может быть пустым выделенным массивом.", location);
-            throw new RuntimeFailureException();
-        }
-
-        return first;
+        // The first visible coordinate is the vector of lower bounds.
+        // GetValue also validates the storage lifetime of a view.
+        return array.GetValue(array.LowerBounds);
     }
 
     private static void ForEach(RuntimeArrayValue array, Action<RuntimeValue> action)
@@ -351,15 +414,17 @@ internal static class BuiltinArrayAggregateHelpers
         BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => action(array.GetValue(indices)));
     }
 
-    private static void ForEachArrayUntil(RuntimeArrayValue array, Func<RuntimeValue, bool> action)
+    private static void ForEachIndexAfterFirst(RuntimeArrayValue array, Action<IReadOnlyList<int>> action)
     {
-        var stop = false;
+        var skippedFirst = false;
         BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices =>
         {
-            if (!stop && action(array.GetValue(indices)))
+            if (!skippedFirst)
             {
-                stop = true;
+                skippedFirst = true;
+                return;
             }
+            action(indices);
         });
     }
 

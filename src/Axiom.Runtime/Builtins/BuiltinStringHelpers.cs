@@ -34,21 +34,25 @@ internal static class BuiltinStringHelpers
 
     public static RuntimeValue EvaluateReverse(string text)
     {
-        var result = new StringBuilder(text.Length);
-        for (var index = text.Length - 1; index >= 0; index--)
-        {
-            if (char.IsLowSurrogate(text[index]) && index > 0 && char.IsHighSurrogate(text[index - 1]))
+        return RuntimeValue.FromString(string.Create(RuntimeStringLimits.Check(text.Length), text,
+            static (destination, source) =>
             {
-                result.Append(text[index - 1]).Append(text[index]);
-                index--;
-            }
-            else
-            {
-                // Изолированные единицы UTF-16 сохраняются без подмены U+FFFD.
-                result.Append(text[index]);
-            }
-        }
-        return RuntimeValue.FromString(result.ToString());
+                var offset = 0;
+                for (var index = source.Length - 1; index >= 0; index--)
+                {
+                    if (char.IsLowSurrogate(source[index]) && index > 0 && char.IsHighSurrogate(source[index - 1]))
+                    {
+                        destination[offset++] = source[index - 1];
+                        destination[offset++] = source[index];
+                        index--;
+                    }
+                    else
+                    {
+                        // Изолированные единицы UTF-16 сохраняются без подмены U+FFFD.
+                        destination[offset++] = source[index];
+                    }
+                }
+            }));
     }
 
     public static RuntimeValue EvaluateInsert(string text, int start, string insert)
@@ -123,6 +127,17 @@ internal static class BuiltinStringHelpers
     {
         if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(characters))
             return text;
+
+        // For small sets a span scan avoids allocating a hash table.
+        // The empty-set case above must retain Axiom's no-op semantics.
+        if (characters.Length <= 8)
+        {
+            var span = text.AsSpan();
+            var trimChars = characters.AsSpan();
+            if (trimStart) span = span.TrimStart(trimChars);
+            if (trimEnd) span = span.TrimEnd(trimChars);
+            return span.Length == text.Length ? text : span.ToString();
+        }
 
         var charSet = new HashSet<char>(characters);
         var start = 0;

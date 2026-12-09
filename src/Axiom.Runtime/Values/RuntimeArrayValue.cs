@@ -209,6 +209,7 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         _elements = elements;
         _capacity = elements.Length;
         _storageLifetime = storageLifetime;
+        storageLifetime.Published = true;
         _isView = true;
         RefreshShapeMetadata();
     }
@@ -230,6 +231,7 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         _elements = source._elements;
         _capacity = source._elements!.Length;
         _storageLifetime = source._storageLifetime;
+        _storageLifetime!.Published = true;
         _isView = true;
         // Границы хранения клонированы без изменений, поэтому шаги совпадают
         // с источником; вычисляются только длина и базовое смещение.
@@ -341,6 +343,23 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
     {
         EnsureAllocated();
         return _elements!.ReadLong(GetLinearIndex(indices));
+    }
+
+    // Only numeric aggregates on declared DECIMAL arrays use this method.
+    // Null represents the untouched 0m default, not a publicly visible value.
+    // Actual non-default values (including mismatched types) remain authoritative.
+    internal RuntimeValue? ReadExistingDecimalCell(IReadOnlyList<int> indices)
+    {
+        System.Diagnostics.Debug.Assert(ElementType == TypeSymbol.Decimal);
+        EnsureAllocated();
+        return _elements!.ReadExistingReference(GetLinearIndex(indices));
+    }
+
+    // BindArrayElement only needs to check coordinates, not box a numeric cell.
+    internal void ValidateElementIndex(ReadOnlySpan<int> indices)
+    {
+        EnsureAllocated();
+        _ = GetLinearIndex(indices);
     }
 
     public RuntimeValue GetValue(int index)

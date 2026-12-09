@@ -124,6 +124,18 @@ public sealed partial class BytecodeVm
                     return;
                 break;
 
+            case BuiltinFastPathKind.PackedRnd:
+                // RND is an external observation, not a reversible numeric
+                // operation. Preserve both history barriers and call the
+                // host exactly once; only the result representation changes.
+                if (argumentCount == 0 && executionInfo.ReturnsValue && !executionInfo.IsReverseExecutionSafe)
+                {
+                    frame.EvaluationStack.PushDouble(_host.NextRandomDouble());
+                    InvalidateReverseExecutionHistory();
+                    return;
+                }
+                break;
+
             case BuiltinFastPathKind.None:
             default:
                 break;
@@ -1247,7 +1259,8 @@ public sealed partial class BytecodeVm
         FastGraphics,
         ArrayCallbackDirect,
         PackedTemporalNow,
-        PackedDateAddDay
+        PackedDateAddDay,
+        PackedRnd
     }
 
     private sealed class BuiltinExecutionInfo
@@ -1311,6 +1324,8 @@ public sealed partial class BytecodeVm
                     return BuiltinFastPathKind.NumericImmediate;
                 case BuiltinFunctionId.CInt:
                     return BuiltinFastPathKind.CIntImmediate;
+                case BuiltinFunctionId.Rnd:
+                    return BuiltinFastPathKind.PackedRnd;
                 case BuiltinFunctionId.CLng:
                     return BuiltinFastPathKind.CLngImmediate;
                 case BuiltinFunctionId.Abs:

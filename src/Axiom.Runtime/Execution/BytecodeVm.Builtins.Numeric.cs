@@ -8,7 +8,7 @@ public sealed partial class BytecodeVm
 {
     private RuntimeValue EvaluateRndBuiltin()
     {
-        return BuiltinNumericHelpers.EvaluateRnd(() => _host.NextRandomDouble());
+        return RuntimeValue.FromDouble(_host.NextRandomDouble());
     }
 
     private RuntimeValue EvaluateCintBuiltin(RuntimeValue value, TextLocation location)

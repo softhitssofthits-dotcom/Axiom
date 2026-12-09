@@ -70,54 +70,7 @@ internal static class RuntimeSnapshotFactory
 
         if (value.Type is ArrayTypeSymbol arrayType)
         {
-            var array = value.AsArray();
-            if (visited.TryGetValue(array, out var existing))
-            {
-                snapshot = RuntimeValue.FromArray(arrayType, (RuntimeArrayValue)existing);
-                return true;
-            }
-
-            if (!array.IsAllocated)
-            {
-                var unallocatedTarget = array.CreateEmptyForSnapshot();
-                visited[array] = unallocatedTarget;
-                snapshot = RuntimeValue.FromArray(arrayType, unallocatedTarget);
-                return true;
-            }
-
-            var storageIdentity = array.SnapshotStorageIdentity;
-            if (visited.TryGetValue(storageIdentity, out existing))
-            {
-                var sharedStorage = (RuntimeArrayValue)existing;
-                var sharedTarget = array.IsView
-                    ? array.CreateViewForSnapshot(sharedStorage)
-                    : sharedStorage;
-                visited[array] = sharedTarget;
-                snapshot = RuntimeValue.FromArray(arrayType, sharedTarget);
-                return true;
-            }
-
-            var storageTarget = array.CreateEmptyStorageForSnapshot();
-            visited[storageIdentity] = storageTarget;
-            var target = array.IsView
-                ? array.CreateViewForSnapshot(storageTarget)
-                : storageTarget;
-            visited[array] = target;
-
-            var succeeded = true;
-            array.FillStorageSnapshotInto(storageTarget, element =>
-            {
-                if (TryCreateValueSnapshot(element, array.FixedStringLength, visited, out var elementSnapshot))
-                {
-                    return elementSnapshot;
-                }
-
-                succeeded = false;
-                return RuntimeValue.Void;
-            }, copyNativeDouble: true);
-
-            snapshot = RuntimeValue.FromArray(arrayType, target);
-            return succeeded;
+            return TryCreateArraySnapshot(value, arrayType, visited, out snapshot);
         }
 
         if (value.Type is DictionaryTypeSymbol dictionaryType)
@@ -250,6 +203,69 @@ internal static class RuntimeSnapshotFactory
 
         snapshot = RuntimeValue.Void;
         return false;
+    }
+
+    // Keep the array fill callback's captured state off the scalar path.
+    private static bool TryCreateArraySnapshot(
+        RuntimeValue value,
+        ArrayTypeSymbol arrayType,
+        Dictionary<object, object> visited,
+        out RuntimeValue snapshot)
+    {
+        var array = value.AsArray();
+        if (visited.TryGetValue(array, out var existing))
+        {
+            snapshot = RuntimeValue.FromArray(arrayType, (RuntimeArrayValue)existing);
+            return true;
+        }
+
+        if (!array.IsAllocated)
+        {
+            var unallocatedTarget = array.CreateEmptyForSnapshot();
+            visited[array] = unallocatedTarget;
+            snapshot = RuntimeValue.FromArray(arrayType, unallocatedTarget);
+            return true;
+        }
+
+        var storageIdentity = array.SnapshotStorageIdentity;
+        if (visited.TryGetValue(storageIdentity, out existing))
+        {
+            var sharedStorage = (RuntimeArrayValue)existing;
+            var sharedTarget = array.IsView
+                ? array.CreateViewForSnapshot(sharedStorage)
+                : sharedStorage;
+            visited[array] = sharedTarget;
+            snapshot = RuntimeValue.FromArray(arrayType, sharedTarget);
+            return true;
+        }
+
+        var storageTarget = array.CreateStorageForSnapshot(out var storageCopied);
+        visited[storageIdentity] = storageTarget;
+        var target = array.IsView
+            ? array.CreateViewForSnapshot(storageTarget)
+            : storageTarget;
+        visited[array] = target;
+
+        if (storageCopied)
+        {
+            snapshot = RuntimeValue.FromArray(arrayType, target);
+            return true;
+        }
+
+        var succeeded = true;
+        array.FillStorageSnapshotInto(storageTarget, element =>
+        {
+            if (TryCreateValueSnapshot(element, array.FixedStringLength, visited, out var elementSnapshot))
+            {
+                return elementSnapshot;
+            }
+
+            succeeded = false;
+            return RuntimeValue.Void;
+        }, copyNativeDouble: true);
+
+        snapshot = RuntimeValue.FromArray(arrayType, target);
+        return succeeded;
     }
 
     public static bool TryCreateSlotSnapshot(

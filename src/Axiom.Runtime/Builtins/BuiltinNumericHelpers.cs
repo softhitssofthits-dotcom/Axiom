@@ -5,10 +5,6 @@ namespace Axiom.Runtime.Builtins;
 
 internal static class BuiltinNumericHelpers
 {
-    public static RuntimeValue EvaluateRnd(Func<double> nextRandom)
-    {
-        return RuntimeValue.FromDouble(nextRandom());
-    }
 
     public static RuntimeValue EvaluateCint(RuntimeValue value, TextLocation location, Action<string, string, TextLocation> reportOverflow)
     {

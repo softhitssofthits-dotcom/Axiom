@@ -107,6 +107,12 @@ public sealed partial class RuntimeArrayValue
 
     private int GetLinearIndex(IReadOnlyList<int> localIndices)
     {
+        // The visible-index visitor supplies a reusable int[] through the
+        // interface. Use the existing single-pass bounds/offset calculation.
+        // Arbitrary IReadOnlyList implementations keep their previous path.
+        if (localIndices is int[] coordinates)
+            return GetLinearIndex(coordinates.AsSpan());
+
         if (!ContainsIndices(localIndices))
         {
             throw new ArgumentOutOfRangeException(nameof(localIndices), "Indices must stay within array bounds.");

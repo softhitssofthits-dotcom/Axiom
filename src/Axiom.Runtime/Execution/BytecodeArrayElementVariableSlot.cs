@@ -4,55 +4,73 @@ namespace Axiom.Runtime;
 
 /// <summary>
 /// Address of one array element captured by a FOR EACH BYREF iteration.
+/// An unescaped address can be rebound for the next iteration; a captured
+/// or passed-by-reference cell remains independent of all later iterations.
 /// </summary>
 internal sealed class BytecodeArrayElementVariableSlot : BytecodeVariableSlot
 {
+    private readonly ElementAddress _address;
+
     public BytecodeArrayElementVariableSlot(
         ArrayTypeSymbol arrayType,
         RuntimeArrayValue array,
-        IReadOnlyList<int> indices,
-        long expectedStructuralVersion)
-        : base(
-            () => Read(array, indices, expectedStructuralVersion),
-            value => Write(array, indices, expectedStructuralVersion, value),
-            array.FixedStringLength,
-            isForEachItem: true)
+        ReadOnlySpan<int> indices,
+        long expectedStructuralVersion,
+        bool reusable = false)
+        : this(arrayType, new ElementAddress(array, indices.ToArray(), expectedStructuralVersion), reusable)
+    {
+    }
+
+    private BytecodeArrayElementVariableSlot(ArrayTypeSymbol arrayType, ElementAddress address, bool reusable)
+        : base(address.Read, address.Write, address.Array.FixedStringLength, isForEachItem: true)
     {
         ArgumentNullException.ThrowIfNull(arrayType);
-        ArgumentNullException.ThrowIfNull(array);
-        ArgumentNullException.ThrowIfNull(indices);
+        ArrayType = arrayType;
+        _address = address;
+        ReusableForEach = reusable;
+    }
+
+    public ArrayTypeSymbol ArrayType { get; private set; }
+    public RuntimeArrayValue Array => _address.Array;
+    public ReadOnlySpan<int> Indices => _address.Indices;
+    public long ExpectedStructuralVersion => _address.ExpectedVersion;
+
+    internal bool TryRebind(ArrayTypeSymbol arrayType, RuntimeArrayValue array, ReadOnlySpan<int> indices, long expectedVersion)
+    {
+        if (!ReusableForEach || indices.Length != _address.Indices.Length || array.FixedStringLength != FixedStringLength)
+            return false;
 
         ArrayType = arrayType;
-        Array = array;
-        Indices = indices.ToArray();
-        ExpectedStructuralVersion = expectedStructuralVersion;
+        _address.Array = array;
+        indices.CopyTo(_address.Indices);
+        _address.ExpectedVersion = expectedVersion;
+        IsForEachItem = true;
+        IsForEachItemPending = false;
+        return true;
     }
 
-    public ArrayTypeSymbol ArrayType { get; }
-
-    public RuntimeArrayValue Array { get; }
-
-    public IReadOnlyList<int> Indices { get; }
-
-    public long ExpectedStructuralVersion { get; }
-
-    private static RuntimeValue Read(RuntimeArrayValue array, IReadOnlyList<int> indices, long expectedVersion)
+    private sealed class ElementAddress(RuntimeArrayValue array, int[] indices, long expectedVersion)
     {
-        EnsureCurrent(array, expectedVersion);
-        return array.GetValue(indices);
-    }
+        public RuntimeArrayValue Array = array;
+        public readonly int[] Indices = indices;
+        public long ExpectedVersion = expectedVersion;
 
-    private static void Write(RuntimeArrayValue array, IReadOnlyList<int> indices, long expectedVersion, RuntimeValue value)
-    {
-        EnsureCurrent(array, expectedVersion);
-        array.SetValue(indices, value);
-    }
-
-    private static void EnsureCurrent(RuntimeArrayValue array, long expectedVersion)
-    {
-        if (!array.IsStructuralVersionCurrent(expectedVersion))
+        public RuntimeValue Read()
         {
-            throw new ExpiredArrayViewException();
+            EnsureCurrent();
+            return Array.GetValue(Indices.AsSpan());
+        }
+
+        public void Write(RuntimeValue value)
+        {
+            EnsureCurrent();
+            Array.SetValue(Indices.AsSpan(), value);
+        }
+
+        private void EnsureCurrent()
+        {
+            if (!Array.IsStructuralVersionCurrent(ExpectedVersion))
+                throw new ExpiredArrayViewException();
         }
     }
 }

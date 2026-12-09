@@ -67,10 +67,7 @@ public sealed partial class BytecodeVm
             return value;
         }
 
-        var padLeft = (width - text.Length) / 2;
-        return RuntimeValue.FromString(
-            text.PadLeft(text.Length + padLeft)
-                .PadRight(width));
+        return CreateCenteredString(text, width, ' ');
     }
 
     private RuntimeValue EvaluateCenterFillBuiltin(RuntimeValue value, int width, string fill, TextLocation location)
@@ -82,9 +79,18 @@ public sealed partial class BytecodeVm
             return value;
         }
 
-        var padLeft = (width - text.Length) / 2;
-        return RuntimeValue.FromString(
-            text.PadLeft(text.Length + padLeft, fillCharacter)
-                .PadRight(width, fillCharacter));
+        return CreateCenteredString(text, width, fillCharacter);
+    }
+
+    private static RuntimeValue CreateCenteredString(string text, int width, char fill)
+    {
+        return RuntimeValue.FromString(string.Create(RuntimeStringLimits.Check(width), (text, fill),
+            static (destination, state) =>
+            {
+                var left = (destination.Length - state.text.Length) / 2;
+                destination[..left].Fill(state.fill);
+                state.text.AsSpan().CopyTo(destination[left..]);
+                destination[(left + state.text.Length)..].Fill(state.fill);
+            }));
     }
 }

@@ -15,8 +15,10 @@ public sealed partial class RuntimeTextFile
         var start = _position;
         var bytes = _lineReadBuffer ??= new byte[4096];
         var characters = _lineCharacters ??= new char[4098];
-        var decoder = _strictEncoding.GetDecoder();
-        var result = skip ? null : new StringBuilder();
+        // A complete line in one block needs neither an incremental decoder
+        // nor a builder. Allocate both only when the line spans blocks.
+        Decoder? decoder = null;
+        StringBuilder? result = null;
         var unitSize = IsUtf16 ? 2 : 1;
         long consumed = 0;
         try
@@ -51,8 +53,13 @@ public sealed partial class RuntimeTextFile
                     break;
                 }
 
-                var written = decoder.GetChars(bytes.AsSpan(bufferOffset, end), characters, flush: terminator >= 0 || count == 0);
-                if (result is not null) RuntimeStringLimits.Append(result, characters.AsSpan(0, written));
+                var complete = terminator >= 0 || count == 0;
+                var input = bytes.AsSpan(bufferOffset, end);
+                var written = decoder is null && complete
+                    ? _strictEncoding.GetChars(input, characters)
+                    : (decoder ??= _strictEncoding.GetDecoder()).GetChars(input, characters, flush: complete);
+                if (!skip && (!complete || result is not null))
+                    RuntimeStringLimits.Append(result ??= new StringBuilder(), characters.AsSpan(0, written));
                 consumed += end;
                 if (terminator >= 0)
                 {
@@ -64,11 +71,14 @@ public sealed partial class RuntimeTextFile
                         if (next == '\n') consumed += unitSize;
                     }
                 }
-                if (terminator >= 0 || count == 0)
+                if (complete)
                 {
                     _position = start + consumed;
                     _stream.Position = _position;
-                    return result?.ToString() ?? string.Empty;
+                    if (skip) return string.Empty;
+                    return result is null
+                        ? new string(characters, 0, RuntimeStringLimits.Check(written))
+                        : result.ToString();
                 }
             }
         }

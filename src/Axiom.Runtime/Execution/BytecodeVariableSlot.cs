@@ -13,6 +13,7 @@ internal class BytecodeVariableSlot
     private bool _immediateDouble;
     // Признак права на сброс слота следующей итерацией FOR EACH.
     private bool _reusableForEach;
+    protected bool ReusableForEach { get => _reusableForEach; set => _reusableForEach = value; }
     private readonly Func<RuntimeValue>? _getter;
     private readonly Action<RuntimeValue>? _setter;
 
@@ -102,7 +103,7 @@ internal class BytecodeVariableSlot
     /// </summary>
     internal bool TryResetForEach(TypeSymbol type, int? fixedStringLength)
     {
-        if (!_reusableForEach) return false;
+        if (!_reusableForEach || _getter is not null) return false;
 
         if (ReferenceEquals(type, TypeSymbol.Integer))
         {
