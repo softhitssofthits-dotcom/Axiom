@@ -106,20 +106,33 @@ internal static class BuiltinArrayHelpers
             return;
         }
 
-        var fixedLowerBounds = lowerBounds.ToArray();
-        var fixedUpperBounds = upperBounds.ToArray();
-        fixedLowerBounds[selectedIndex] = lowerBound;
-        fixedUpperBounds[selectedIndex] = lowerBound;
+        ReverseArrayLines(array, selectedIndex, lowerBounds, upperBounds);
+    }
 
-        ForEachIndexSetAscending(fixedLowerBounds, fixedUpperBounds, baseIndices =>
+    private static void ReverseArrayLines(RuntimeArrayValue array, int selectedIndex, int[] lowerBounds, int[] upperBounds)
+    {
+        var lowerBound = lowerBounds[selectedIndex];
+        var upperBound = upperBounds[selectedIndex];
+        // These are private copies from the caller.
+        lowerBounds[selectedIndex] = lowerBound;
+        upperBounds[selectedIndex] = lowerBound;
+
+        // Reuse the two coordinate buffers for every pair and line.
+        // GetValue/SetValue consume coordinates synchronously.
+        var leftIndices = new int[array.Rank];
+        var rightIndices = new int[array.Rank];
+        ForEachIndexSetAscending(lowerBounds, upperBounds, baseIndices =>
         {
+            for (var index = 0; index < baseIndices.Count; index++)
+            {
+                leftIndices[index] = baseIndices[index];
+                rightIndices[index] = baseIndices[index];
+            }
             var left = lowerBound;
             var right = upperBound;
 
             while (left < right)
             {
-                var leftIndices = baseIndices.ToArray();
-                var rightIndices = baseIndices.ToArray();
                 leftIndices[selectedIndex] = left;
                 rightIndices[selectedIndex] = right;
 

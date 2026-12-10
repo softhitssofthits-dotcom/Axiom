@@ -1,12 +1,12 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.48",
+  "compiler": "0.15.49",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.48",
-    "reason": "Session 2139: исключение лишнего массива одного разделителя SPLIT; договор языка сохранён в адресном объёме.",
+    "version": "0.15.49",
+    "reason": "Session 2146: повторное использование координат ARRAYREVERSE; договор языка сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.String.cs"
+      "src/Axiom.Runtime/Builtins/BuiltinArrayHelpers.cs"
     ]
   }
 }
