@@ -492,7 +492,7 @@ public sealed class RuntimeSetValue
         // its first append anyway. Keep small unions on the existing path.
         if (missing.Count >= 128)
         {
-            if (_overlay is not null || HasHiddenSuffix)
+            if (_overlay is not null || HasHiddenSuffix || WouldExceedSharedTextBudget(missing))
                 EnsureWritableSnapshotBuffers();
             _entries.EnsureCapacity(_entries.Count + missing.Count);
             _indexByKey.EnsureCapacity(_liveCount + missing.Count);
@@ -764,6 +764,23 @@ public sealed class RuntimeSetValue
         {
             throw new SetOperationCancelledException();
         }
+    }
+
+    private bool WouldExceedSharedTextBudget(List<RuntimeCollectionKey> missing)
+    {
+        if (!SnapshotBuffersShared || Type.ElementType != TypeSymbol.String)
+            return false;
+        int remaining = _sharedAppendBudget is { Closed: false } budget
+            ? SharedTextBudget - budget.AppendedTextLength : 0;
+        foreach (var key in missing)
+        {
+            if (key.Text is not { Length: > 0 } text)
+                continue;
+            remaining -= text.Length;
+            if (remaining <= 0)
+                return true;
+        }
+        return false;
     }
 
     private bool ShouldUsePrivateAppend(int length)
