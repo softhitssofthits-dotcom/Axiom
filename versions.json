@@ -1,12 +1,12 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.66",
+    "compiler":  "0.15.67",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.66",
-                               "reason":  "Session 2167: типизированный CompareTo для календарных экстремумов; порядок, идентичность обёрток, fallback и пользовательский договор сохранены.",
+                               "version":  "0.15.67",
+                               "reason":  "Session 2168: отложенная материализация shared scalar defaults, публичная идентичность и COW сохранены.",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.cs"
+                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs"
                                          ]
                            }
 }

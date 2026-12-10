@@ -189,17 +189,23 @@ public sealed partial class RuntimeArrayValue
             if (this is LazyElementStorage lazy)
             {
                 // An unchanged shared buffer has already been validated.
-                // Otherwise validate actual values (public setters need not
-                // enforce the declared type) and publish default wrappers.
+                // Otherwise validate actual non-null values (public setters need
+                // not enforce the declared type). Shared defaults are published
+                // only on observation or before a physical copy.
                 // No type tracking is needed on the normal write path.
                 if (!_sharedSnapshotBuffer && !_referencePages)
                 {
+                    var values = ReferenceValues;
+                    var allMaterialized = true;
                     for (var index = 0; index < length; index++)
                     {
-                        var value = ReadReference(index);
-                        if (value.Type != lazy.DefaultType && value.Type != TypeSymbol.Void)
+                        var value = values[index];
+                        if (value is null)
+                            allMaterialized = false;
+                        else if (value.Type != lazy.DefaultType && value.Type != TypeSymbol.Void)
                             return null;
                     }
+                    lazy.AllMaterialized = allMaterialized;
                 }
                 return new LazyElementStorage(lazy);
             }
@@ -221,6 +227,8 @@ public sealed partial class RuntimeArrayValue
             {
                 // Bulk destinations must be contiguous, including overlapping
                 // moves. Flatten only this generation, never a shared table.
+                if (this is LazyElementStorage { AllMaterialized: false })
+                    MaterializeRange(0, Length);
                 if (_valuesOrPages is SnapshotPages<int> integers) _integers = integers.Flatten();
                 else if (_valuesOrPages is SnapshotPages<long> longs) _longs = longs.Flatten();
                 else if (_valuesOrPages is SnapshotPages<double> doubles) _doubles = doubles.Flatten();
@@ -297,7 +305,7 @@ public sealed partial class RuntimeArrayValue
         private sealed class SnapshotPages<T> : SnapshotPages
         {
             private const int PageShift = 10;
-            private const int PageSize = 1 << PageShift;
+            public const int PageSize = 1 << PageShift;
             private const int PageMask = PageSize - 1;
             private T[]? _base;
             private readonly T[]?[] _pages;
@@ -335,6 +343,13 @@ public sealed partial class RuntimeArrayValue
             {
                 var page = _pages[index >> PageShift];
                 return page is null ? _base![index] : page[index & PageMask];
+            }
+
+            public ref T GetCellReference(int index)
+            {
+                var page = _pages[index >> PageShift];
+                if (page is null) return ref _base![index];
+                return ref page[index & PageMask];
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
@@ -433,9 +448,11 @@ public sealed partial class RuntimeArrayValue
             public LazyElementStorage(LazyElementStorage source) : base(source)
             {
                 DefaultType = source.DefaultType;
+                AllMaterialized = source.AllMaterialized;
             }
 
             public TypeSymbol DefaultType { get; }
+            public bool AllMaterialized;
         }
 
         public static bool HasLazyDefaults(TypeSymbol type) =>
@@ -445,7 +462,7 @@ public sealed partial class RuntimeArrayValue
         private RuntimeValue ReadReference(int index)
         {
             if (_referencePages)
-                return ((SnapshotPages<RuntimeValue>)_valuesOrPages!).Read(index);
+                return ReadPagedReference(index);
             var values = ReferenceValues;
             var existing = values[index];
             if (existing is not null || this is not LazyElementStorage lazy) return existing!;
@@ -456,11 +473,28 @@ public sealed partial class RuntimeArrayValue
         // При переносе в другое хранилище сохраняем не только значение,
         // но и прежнее совместное владение уже созданной (или ещё не
         // наблюдавшейся) обёрткой. Это важно и при перекрывающихся копиях.
+        private RuntimeValue ReadPagedReference(int index)
+        {
+            ref var cell = ref ((SnapshotPages<RuntimeValue>)_valuesOrPages!).GetCellReference(index);
+            var existing = cell;
+            if (existing is not null) return existing;
+            var created = RuntimeValue.Default(((LazyElementStorage)this).DefaultType);
+            return Interlocked.CompareExchange(ref cell, created, null!) ?? created;
+        }
+
         private void MaterializeRange(int index, int count)
         {
-            if (this is not LazyElementStorage || _sharedSnapshotBuffer || _referencePages) return;
+            if (this is not LazyElementStorage lazy || lazy.AllMaterialized) return;
             for (var i = 0; i < count; i++)
                 _ = ReadReference(index + i);
+            if (index == 0 && count == Length) lazy.AllMaterialized = true;
+        }
+
+        private void MaterializePageForDetach(int index)
+        {
+            const int size = SnapshotPages<RuntimeValue>.PageSize;
+            var start = index & ~(size - 1);
+            MaterializeRange(start, Math.Min(size, Length - start));
         }
 
         // Numeric aggregate readers may observe the absent wrapper as the
@@ -482,9 +516,9 @@ public sealed partial class RuntimeArrayValue
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private void WriteSharedReference(int index, RuntimeValue value)
         {
-            // A reference page generation starts only after all cells have
-            // been validated/materialized by TryShareForSnapshot. Keep that
-            // invariant: foreign values must return to the graph-safe path.
+            // A reference page generation contains only validated scalar/void
+            // wrappers and unobserved defaults. Before copying a page publish
+            // its defaults into the shared origin, preserving reference identity.
             if (this is LazyElementStorage lazy &&
                 (value.Type == lazy.DefaultType || value.Type == TypeSymbol.Void))
             {
@@ -492,6 +526,10 @@ public sealed partial class RuntimeArrayValue
                 {
                     if (!_sharedSnapshotBuffer && pages.TryWritePrivate(index, value))
                         return;
+                    if (!lazy.AllMaterialized && !_sharedSnapshotBuffer && pages.ShouldFlatten)
+                        MaterializeRange(0, Length);
+                    else if (!lazy.AllMaterialized)
+                        MaterializePageForDetach(index);
                     RuntimeValue[]? buffer = null;
                     WriteNative(ref buffer, index, value);
                     if (_valuesOrPages is null)
@@ -503,6 +541,7 @@ public sealed partial class RuntimeArrayValue
                 }
                 if (_sharedSnapshotBuffer && ReferenceValues.Length >= MinimumPagedSnapshotLength)
                 {
+                    if (!lazy.AllMaterialized) MaterializePageForDetach(index);
                     RuntimeValue[]? buffer = ReferenceValues;
                     WriteNative(ref buffer, index, value);
                     _referencePages = true;
@@ -595,7 +634,10 @@ public sealed partial class RuntimeArrayValue
                 Array.Copy(values, sourceIndex, target, targetIndex, count);
             }
             else if (_valuesOrPages is SnapshotPages<RuntimeValue> referencePages)
+            {
+                MaterializeRange(sourceIndex, count);
                 referencePages.CopyTo(sourceIndex, target, targetIndex, count);
+            }
             else if (_integers is not null)
                 for (var i = 0; i < count; i++) target[targetIndex + i] = RuntimeValue.FromInteger(ReadInteger(sourceIndex + i));
             else if (_doubles is not null)
@@ -623,7 +665,10 @@ public sealed partial class RuntimeArrayValue
                 Array.Copy(sourceValues, sourceIndex, targetValues, targetIndex, count);
             }
             else if (source._valuesOrPages is SnapshotPages<RuntimeValue> referencePages && target._valuesOrPages is RuntimeValue[] referenceTarget)
+            {
+                source.MaterializeRange(sourceIndex, count);
                 referencePages.CopyTo(sourceIndex, referenceTarget, targetIndex, count);
+            }
             else
                 for (var i = 0; i < count; i++) target[targetIndex + i] = source[sourceIndex + i];
         }
