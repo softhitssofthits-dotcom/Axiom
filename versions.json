@@ -1,13 +1,12 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.69",
+    "compiler":  "0.15.70",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.69",
-                               "reason":  "Session 2170: обход полей снимков без временных перечислителей, прежние графовые контракты сохранены.",
+                               "version":  "0.15.70",
+                               "reason":  "Session 2171: прямые проекции типов и режимов параметров, независимость сигнатур и семантика сохранены.",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeRecordValue.cs",
-                                             "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs"
+                                             "src/Axiom.Semantics/Symbols/Symbols.cs"
                                          ]
                            }
 }

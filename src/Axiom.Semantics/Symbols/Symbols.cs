@@ -632,10 +632,35 @@ public sealed class FunctionTypeSymbol : TypeSymbol
             return Create(new TypeSymbol[] { parameterType }, returnType, new ParameterPassingMode[] { passingMode });
         }
 
+        // Arrays and exact lists have cheap indexed access. Preserve two
+        // independent projections, not a cached signature of a mutable list.
+        var source = function.Parameters;
+        if (source is ParameterSymbol[] || source.GetType() == typeof(List<ParameterSymbol>))
+        {
+            var count = source.Count;
+            if (count == 0)
+                return Create(Array.Empty<TypeSymbol>(), function.ReturnType, Array.Empty<ParameterPassingMode>());
+
+            var types = new TypeSymbol[count];
+            var modes = new ParameterPassingMode[count];
+            if (source is ParameterSymbol[] array)
+            {
+                for (var i = 0; i < count; i++) types[i] = array[i].Type;
+                for (var i = 0; i < count; i++) modes[i] = array[i].PassingMode;
+            }
+            else
+            {
+                var list = (List<ParameterSymbol>)source;
+                for (var i = 0; i < count; i++) types[i] = list[i].Type;
+                for (var i = 0; i < count; i++) modes[i] = list[i].PassingMode;
+            }
+            return Create(types, function.ReturnType, modes);
+        }
+
         return Create(
-            function.Parameters.Select(static parameter => parameter.Type).ToArray(),
+            source.Select(static parameter => parameter.Type).ToArray(),
             function.ReturnType,
-            function.Parameters.Select(static parameter => parameter.PassingMode).ToArray());
+            source.Select(static parameter => parameter.PassingMode).ToArray());
     }
 
     public override bool Equals(object? obj)
