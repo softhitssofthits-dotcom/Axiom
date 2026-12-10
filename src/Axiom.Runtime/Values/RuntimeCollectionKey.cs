@@ -34,7 +34,10 @@ internal readonly struct RuntimeCollectionKey : IEquatable<RuntimeCollectionKey>
 
         if (keyType == TypeSymbol.String)
         {
-            return new RuntimeCollectionKey(value.AsString(), 0, 0L, keyType);
+            var text = value.AsString();
+            // The INTEGER slot is unused for STRING keys. Cache the exact
+            // ordinal hash once; copying a normalized key preserves it.
+            return new RuntimeCollectionKey(text, StringComparer.Ordinal.GetHashCode(text), 0L, keyType);
         }
 
         if (keyType == TypeSymbol.Integer)
@@ -105,7 +108,7 @@ internal readonly struct RuntimeCollectionKey : IEquatable<RuntimeCollectionKey>
     {
         if (KeyType == TypeSymbol.String)
         {
-            return StringComparer.Ordinal.GetHashCode(Text ?? string.Empty);
+            return Integer;
         }
 
         return KeyType == TypeSymbol.Integer

@@ -206,8 +206,7 @@ public sealed class RuntimeDictionaryValue
 
         public StructuralDelta(StructuralDelta source) : this(source.BaseSlots)
         {
-            foreach (var pair in source.Keys)
-                Keys.Add(pair.Key, pair.Value);
+            Keys = new Dictionary<RuntimeCollectionKey, int>(source.Keys);
         }
     }
 
@@ -701,6 +700,15 @@ public sealed class RuntimeDictionaryValue
             FlattenOverlay();
             EnsureWritableIndex();
         }
+        else if (IsHeavySharedAppend(key, stored))
+        {
+            // A large future payload must not become reachable through
+            // older published prefixes. Reuse the bounded structural delta.
+            if (TryAppendHeavyShared((SnapshotOverlay)_privateState, key, stored))
+                return;
+            FlattenOverlay();
+            EnsureWritableIndex();
+        }
         _entries.Add(new Entry(key, stored));
         _indexByKey[key] = _entries.Count - 1;
         if (_indexShared && key.Text is { } text
@@ -709,6 +717,21 @@ public sealed class RuntimeDictionaryValue
             bounds.MaxAppendedLength = text.Length;
         _liveCount++;
         _revision = unchecked(_revision + 1);
+    }
+
+    private static bool IsHeavySharedAppend(RuntimeCollectionKey key, RuntimeValue stored) =>
+        key.Text is { Length: >= 131072 }
+        || stored.Type == TypeSymbol.String && stored.Value is string { Length: >= 131072 };
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryAppendHeavyShared(SnapshotOverlay overlay, RuntimeCollectionKey key, RuntimeValue stored)
+    {
+        if (overlay.Changes is { Count: >= MaxOverlayEntries })
+            return false;
+        if (overlay.Published)
+            overlay = new SnapshotOverlay(overlay);
+        overlay.Structure = new StructuralDelta(VisibleSlotCount);
+        return TryAppendOverlay(overlay, key, stored);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

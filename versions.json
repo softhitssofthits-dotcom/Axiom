@@ -1,12 +1,14 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.74",
+    "compiler":  "0.15.75",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.74",
-                               "reason":  "Session 2180: READTOEND overflow without intermediate copy of pooled prefix",
+                               "version":  "0.15.75",
+                               "reason":  "Session 2183: bounded collection overlays for heavy future strings and cached ordinal hash",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeTextFile.Read.cs"
+                                             "src/Axiom.Runtime/Values/RuntimeCollectionKey.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
                                          ]
                            }
 }

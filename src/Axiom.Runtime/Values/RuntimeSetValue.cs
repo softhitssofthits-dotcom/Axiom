@@ -71,15 +71,14 @@ public sealed class RuntimeSetValue
         public readonly List<RuntimeCollectionKey> Added = [];
         public bool Published;
 
-        public RemovalOverlay Clone()
+        private RemovalOverlay(RemovalOverlay source) : this(source.BaseSlots)
         {
-            var copy = new RemovalOverlay(BaseSlots);
-            foreach (var pair in Changes)
-                copy.Changes.Add(pair.Key, pair.Value);
-            copy.Removed.AddRange(Removed);
-            copy.Added.AddRange(Added);
-            return copy;
+            Changes = new Dictionary<RuntimeCollectionKey, int>(source.Changes);
+            Removed.AddRange(source.Removed);
+            Added.AddRange(source.Added);
         }
+
+        public RemovalOverlay Clone() => new(this);
     }
 
     private RemovalOverlay WritableOverlay()
@@ -762,7 +761,9 @@ public sealed class RuntimeSetValue
                 $"Не удалось добавить элемент в множество: число элементов превышает предел {_maxEntryCount}.");
         }
 
-        if (_overlay is not null)
+        // Keep a large future key out of the published append-only base.
+        if (_overlay is not null || (SnapshotBuffersShared && !HasHiddenSuffix
+            && key.Text is { Length: >= 131072 }))
         {
             if (OverlayHasRoom)
             {
