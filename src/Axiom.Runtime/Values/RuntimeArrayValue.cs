@@ -540,6 +540,15 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         if (best.Type != type)
             return false;
         position += stride;
+        // Specialize calendar comparisons once per scan, while validating
+        // each actual cell type, keeping the authoritative wrapper and re-reading its
+        // boxed value (public .NET callers can mutate that box).
+        if (type == TypeSymbol.Date)
+            return TryExtremeCalendar<DateOnly>(storage, type, best, position, stride, preferLarger, out result);
+        if (type == TypeSymbol.Time)
+            return TryExtremeCalendar<TimeOnly>(storage, type, best, position, stride, preferLarger, out result);
+        if (type == TypeSymbol.DateTime || type == TypeSymbol.UtcDateTime)
+            return TryExtremeCalendar<DateTime>(storage, type, best, position, stride, preferLarger, out result);
         for (var i = 1; i < _visibleLength; i++, position += stride)
         {
             // Unlike SUM, MIN/MAX can expose the actual default wrapper.
@@ -549,6 +558,25 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
             var comparison = type == TypeSymbol.Decimal
                 ? best.AsDecimal().CompareTo(value.AsDecimal())
                 : RuntimeValueHelpers.Compare(best, value);
+            if (preferLarger ? comparison < 0 : comparison > 0)
+                best = value;
+        }
+        result = best;
+        return true;
+    }
+
+    private bool TryExtremeCalendar<T>(ElementStorage storage, TypeSymbol type, RuntimeValue best,
+        int position, int stride, bool preferLarger, out RuntimeValue result) where T : struct, IComparable<T>
+    {
+        result = RuntimeValue.Void;
+        for (var i = 1; i < _visibleLength; i++, position += stride)
+        {
+            var value = storage[position];
+            if (value.Type != type)
+                return false;
+            if (ReferenceEquals(best, value))
+                continue;
+            var comparison = ((T)best.Value!).CompareTo((T)value.Value!);
             if (preferLarger ? comparison < 0 : comparison > 0)
                 best = value;
         }
