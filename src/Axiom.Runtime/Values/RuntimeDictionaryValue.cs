@@ -50,10 +50,11 @@ public sealed class RuntimeDictionaryValue
 
         var overlay = source._privateState as SnapshotOverlay ?? new SnapshotOverlay
         {
-            StringKeyBounds = (source._privateState as FlatPublication)?.StringKeyBounds
+            AppendBounds = (source._privateState as FlatPublication)?.AppendBounds
         };
-        if (Type.KeyType == TypeSymbol.String)
-            overlay.StringKeyBounds ??= new SharedStringKeyBounds();
+        if (Type.KeyType == TypeSymbol.String || Type.ValueType == TypeSymbol.String
+            || Type.ValueType == TypeSymbol.RuntimeError)
+            overlay.AppendBounds ??= new SharedAppendBounds();
         overlay.Published = true;
         overlay.PrivateEntries = null;
         _privateState = source._privateState = overlay;
@@ -106,6 +107,14 @@ public sealed class RuntimeDictionaryValue
         // Compare with physical slots, not live count: structural deltas
         // and tombstones must not look like a large abandoned suffix.
         var hiddenKeys = _indexByKey.Count - visible;
+        // A budget-triggered private append stops the shared tail growing.
+        // The already-published tail may still retain text that the old
+        // full-tail heuristic would have released when copying a prefix.
+        // Do not republish a hidden text-bearing prefix of a closed base.
+        if ((hidden > 0 || hiddenKeys > 0)
+            && ((_privateState as FlatPublication)?.AppendBounds
+                ?? (_privateState as SnapshotOverlay)?.AppendBounds) is { Closed: true })
+            return true;
         if (hiddenKeys >= 1024 && hiddenKeys > visible)
             return true;
         // Also check a moderate hidden suffix comparable to the visible prefix.
@@ -127,8 +136,7 @@ public sealed class RuntimeDictionaryValue
                 if (_entries[i] is not { } entry) continue;
                 var key = entry.Key.Text;
                 remaining -= key?.Length ?? 0;
-                if (entry.Value.Value is string text && !ReferenceEquals(key, text))
-                    remaining -= text.Length;
+                remaining -= ValueTextLength(entry.Value, key);
                 if (remaining <= 0) return true;
             }
         }
@@ -137,8 +145,8 @@ public sealed class RuntimeDictionaryValue
             // All future physical keys were appended to the shared index.
             // Account for tombstones as well as the count beyond the prefix:
             // Count - visible alone can underestimate the actual suffix.
-            var bounds = (_privateState as FlatPublication)?.StringKeyBounds
-                ?? (_privateState as SnapshotOverlay)?.StringKeyBounds;
+            var bounds = (_privateState as FlatPublication)?.AppendBounds
+                ?? (_privateState as SnapshotOverlay)?.AppendBounds;
             if (bounds is not null &&
                 ((long)_indexByKey.Count - visible + _removedCount) * bounds.MaxAppendedLength < remaining)
                 return false;
@@ -167,16 +175,18 @@ public sealed class RuntimeDictionaryValue
                 || type == TypeSymbol.Void;
     }
 
-    // One monotonically increasing summary per shared STRING index.
-    // Owners that keep the index after flattening keep the same summary.
-    private sealed class SharedStringKeyBounds
+    // One monotonically increasing summary per published append-only base.
+    // A flat owner that keeps the index also keeps its conservative budget.
+    private sealed class SharedAppendBounds
     {
         public int MaxAppendedLength;
+        public int AppendedTextLength;
+        public bool Closed;
     }
 
     private sealed class SnapshotOverlay
     {
-        public SharedStringKeyBounds? StringKeyBounds;
+        public SharedAppendBounds? AppendBounds;
         public Dictionary<int, Entry?>? Changes;
         public StructuralDelta? Structure;
         public HashSet<int>? PrivateEntries;
@@ -191,7 +201,7 @@ public sealed class RuntimeDictionaryValue
             Changes = source.Changes is null ? null : new Dictionary<int, Entry?>(source.Changes);
             Structure = source.Structure is null ? null : new StructuralDelta(source.Structure);
             Atomic = source.Atomic;
-            StringKeyBounds = source.StringKeyBounds;
+            AppendBounds = source.AppendBounds;
 
         }
     }
@@ -214,7 +224,7 @@ public sealed class RuntimeDictionaryValue
     // New entries beyond Count are private; old positions use the bitmap.
     private sealed class FlatPublication(int count)
     {
-        public SharedStringKeyBounds? StringKeyBounds;
+        public SharedAppendBounds? AppendBounds;
         public int Count = count;
         public BitArray? PrivateEntries;
         public bool SuppressSparseSharing;
@@ -280,7 +290,7 @@ public sealed class RuntimeDictionaryValue
                 list[change.Key] = change.Value;
         var publication = new FlatPublication(list.Count)
         {
-            StringKeyBounds = structure is null ? overlay.StringKeyBounds : null
+            AppendBounds = structure is null ? overlay.AppendBounds : null
         };
         if (structure is not null)
         {
@@ -315,7 +325,7 @@ public sealed class RuntimeDictionaryValue
         }
         _indexShared = false;
         if (_privateState is FlatPublication publication)
-            publication.StringKeyBounds = null;
+            publication.AppendBounds = null;
     }
 
     public DictionaryTypeSymbol Type { get; }
@@ -700,11 +710,11 @@ public sealed class RuntimeDictionaryValue
             FlattenOverlay();
             EnsureWritableIndex();
         }
-        else if (IsHeavySharedAppend(key, stored))
+        else if (ShouldUsePrivateAppend((SnapshotOverlay)_privateState, key, stored))
         {
-            // A large future payload must not become reachable through
+            // An over-budget future payload must not become reachable through
             // older published prefixes. Reuse the bounded structural delta.
-            if (TryAppendHeavyShared((SnapshotOverlay)_privateState, key, stored))
+            if (TryAppendPrivateShared((SnapshotOverlay)_privateState, key, stored))
                 return;
             FlattenOverlay();
             EnsureWritableIndex();
@@ -712,19 +722,44 @@ public sealed class RuntimeDictionaryValue
         _entries.Add(new Entry(key, stored));
         _indexByKey[key] = _entries.Count - 1;
         if (_indexShared && key.Text is { } text
-            && _privateState is SnapshotOverlay { StringKeyBounds: { } bounds }
+            && _privateState is SnapshotOverlay { AppendBounds: { } bounds }
             && text.Length > bounds.MaxAppendedLength)
             bounds.MaxAppendedLength = text.Length;
         _liveCount++;
         _revision = unchecked(_revision + 1);
     }
 
-    private static bool IsHeavySharedAppend(RuntimeCollectionKey key, RuntimeValue stored) =>
-        key.Text is { Length: >= 131072 }
-        || stored.Type == TypeSymbol.String && stored.Value is string { Length: >= 131072 };
+    private const int SharedTextBudget = 131072;
+
+    private static long ValueTextLength(RuntimeValue value, string? key) =>
+        value.Value switch
+        {
+            string text when !ReferenceEquals(key, text) => text.Length,
+            RuntimeErrorValue error => (long)error.Code.Length + error.Message.Length
+                + (error.Document?.Length ?? 0),
+            _ => 0
+        };
+
+    private static bool ShouldUsePrivateAppend(SnapshotOverlay overlay, RuntimeCollectionKey key, RuntimeValue stored)
+    {
+        var length = (long)(key.Text?.Length ?? 0) + ValueTextLength(stored, key.Text);
+        if (length == 0)
+            return false;
+        // Unexpected actual text in a non-text dictionary is conservative:
+        // do not publish it into an untracked base.
+        if (overlay.AppendBounds is not { } bounds)
+            return true;
+        if (bounds.Closed || length >= SharedTextBudget - bounds.AppendedTextLength)
+        {
+            bounds.Closed = true;
+            return true;
+        }
+        bounds.AppendedTextLength += (int)length;
+        return false;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryAppendHeavyShared(SnapshotOverlay overlay, RuntimeCollectionKey key, RuntimeValue stored)
+    private bool TryAppendPrivateShared(SnapshotOverlay overlay, RuntimeCollectionKey key, RuntimeValue stored)
     {
         if (overlay.Changes is { Count: >= MaxOverlayEntries })
             return false;

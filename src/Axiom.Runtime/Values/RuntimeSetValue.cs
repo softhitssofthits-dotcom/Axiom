@@ -61,6 +61,14 @@ public sealed class RuntimeSetValue
     // Small structural deltas are private until published. The base list
     // and index are append-only for all owners of that generation.
     private RemovalOverlay? _overlay;
+    private SharedAppendBudget? _sharedAppendBudget;
+    private const int SharedTextBudget = 131072;
+
+    private sealed class SharedAppendBudget
+    {
+        public int AppendedTextLength;
+        public bool Closed;
+    }
     private const int MaxOverlaySlots = 64;
 
     private sealed class RemovalOverlay(int baseSlots)
@@ -148,6 +156,8 @@ public sealed class RuntimeSetValue
             _entries = source._entries;
             _indexByKey = source._indexByKey;
             SnapshotBuffersShared = source.SnapshotBuffersShared = true;
+            if (Type.ElementType == TypeSymbol.String)
+                _sharedAppendBudget = source._sharedAppendBudget ??= new SharedAppendBudget();
             _overlay = source._overlay;
             if (_overlay is not null)
                 _overlay.Published = true;
@@ -183,6 +193,8 @@ public sealed class RuntimeSetValue
             return false;
         var visible = _overlay?.BaseSlots ?? VisibleSlotCount;
         var hidden = _entries.Count - visible;
+        if (hidden > 0 && _sharedAppendBudget is { Closed: true })
+            return true;
         // Do not propagate an oversized, potentially abandoned suffix
         // into a new owner. Existing owners remain completely untouched.
         if (hidden >= 1024 && hidden > visible)
@@ -212,6 +224,7 @@ public sealed class RuntimeSetValue
         _entries = entries;
         _indexByKey = index;
         SnapshotBuffersShared = false;
+        _sharedAppendBudget = null;
         if (_overlay is not null)
         {
             _overlay = null;
@@ -753,6 +766,19 @@ public sealed class RuntimeSetValue
         }
     }
 
+    private bool ShouldUsePrivateAppend(int length)
+    {
+        if (_sharedAppendBudget is not { } budget)
+            return true;
+        if (budget.Closed || length >= SharedTextBudget - budget.AppendedTextLength)
+        {
+            budget.Closed = true;
+            return true;
+        }
+        budget.AppendedTextLength += length;
+        return false;
+    }
+
     private void Append(RuntimeCollectionKey key)
     {
         if (_liveCount >= _maxEntryCount)
@@ -761,9 +787,9 @@ public sealed class RuntimeSetValue
                 $"Не удалось добавить элемент в множество: число элементов превышает предел {_maxEntryCount}.");
         }
 
-        // Keep a large future key out of the published append-only base.
+        // Keep future keys beyond the shared text budget out of the base.
         if (_overlay is not null || (SnapshotBuffersShared && !HasHiddenSuffix
-            && key.Text is { Length: >= 131072 }))
+            && key.Text is { Length: > 0 } text && ShouldUsePrivateAppend(text.Length)))
         {
             if (OverlayHasRoom)
             {

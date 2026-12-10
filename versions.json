@@ -1,12 +1,11 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.75",
+    "compiler":  "0.15.76",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.75",
-                               "reason":  "Session 2183: bounded collection overlays for heavy future strings and cached ordinal hash",
+                               "version":  "0.15.76",
+                               "reason":  "Session 2184: bounded cumulative future UTF-16 payload and RuntimeError in shared collection snapshots",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeCollectionKey.cs",
                                              "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs",
                                              "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
                                          ]
