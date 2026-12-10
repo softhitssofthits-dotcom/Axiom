@@ -1,12 +1,12 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.44",
+  "compiler": "0.15.46",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.44",
-    "reason": "Session 2131: снижение порога COW полей записей; договор языка сохранён в адресном объёме.",
+    "version": "0.15.46",
+    "reason": "Session 2135: исключение повторного обхода общего STRING-индекса при доказанно малом суффиксе; договор языка сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Values/RuntimeRecordValue.cs"
+      "src/Axiom.Runtime/Values/RuntimeDictionaryValue.cs"
     ]
   }
 }

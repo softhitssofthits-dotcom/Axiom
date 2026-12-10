@@ -48,7 +48,12 @@ public sealed class RuntimeDictionaryValue
         _removedCount = source._removedCount;
         _indexShared = source._indexShared = true;
 
-        var overlay = source._privateState as SnapshotOverlay ?? new SnapshotOverlay();
+        var overlay = source._privateState as SnapshotOverlay ?? new SnapshotOverlay
+        {
+            StringKeyBounds = (source._privateState as FlatPublication)?.StringKeyBounds
+        };
+        if (Type.KeyType == TypeSymbol.String)
+            overlay.StringKeyBounds ??= new SharedStringKeyBounds();
         overlay.Published = true;
         overlay.PrivateEntries = null;
         _privateState = source._privateState = overlay;
@@ -128,6 +133,15 @@ public sealed class RuntimeDictionaryValue
         }
         else
         {
+            // All future physical keys were appended to the shared index.
+            // Account for tombstones as well as the count beyond the prefix:
+            // Count - visible alone can underestimate the actual suffix.
+            var bounds = (_privateState as FlatPublication)?.StringKeyBounds
+                ?? (_privateState as SnapshotOverlay)?.StringKeyBounds;
+            if (bounds is not null &&
+                ((long)_indexByKey.Count - visible + _removedCount) * bounds.MaxAppendedLength < remaining)
+                return false;
+
             // A flattened prefix can retain only the sibling's index. Its
             // positions still identify future keys; scan only modest indexes.
             foreach (var pair in _indexByKey)
@@ -152,8 +166,16 @@ public sealed class RuntimeDictionaryValue
                 || type == TypeSymbol.Void;
     }
 
+    // One monotonically increasing summary per shared STRING index.
+    // Owners that keep the index after flattening keep the same summary.
+    private sealed class SharedStringKeyBounds
+    {
+        public int MaxAppendedLength;
+    }
+
     private sealed class SnapshotOverlay
     {
+        public SharedStringKeyBounds? StringKeyBounds;
         public Dictionary<int, Entry?>? Changes;
         public StructuralDelta? Structure;
         public HashSet<int>? PrivateEntries;
@@ -168,6 +190,7 @@ public sealed class RuntimeDictionaryValue
             Changes = source.Changes is null ? null : new Dictionary<int, Entry?>(source.Changes);
             Structure = source.Structure is null ? null : new StructuralDelta(source.Structure);
             Atomic = source.Atomic;
+            StringKeyBounds = source.StringKeyBounds;
 
         }
     }
@@ -191,6 +214,7 @@ public sealed class RuntimeDictionaryValue
     // New entries beyond Count are private; old positions use the bitmap.
     private sealed class FlatPublication(int count)
     {
+        public SharedStringKeyBounds? StringKeyBounds;
         public int Count = count;
         public BitArray? PrivateEntries;
         public bool SuppressSparseSharing;
@@ -254,7 +278,10 @@ public sealed class RuntimeDictionaryValue
         if (overlay.Changes is { } changes)
             foreach (var change in changes)
                 list[change.Key] = change.Value;
-        var publication = new FlatPublication(list.Count);
+        var publication = new FlatPublication(list.Count)
+        {
+            StringKeyBounds = structure is null ? overlay.StringKeyBounds : null
+        };
         if (structure is not null)
         {
             // Equal live counts do not imply equal membership after
@@ -287,6 +314,8 @@ public sealed class RuntimeDictionaryValue
             _indexByKey = index;
         }
         _indexShared = false;
+        if (_privateState is FlatPublication publication)
+            publication.StringKeyBounds = null;
     }
 
     public DictionaryTypeSymbol Type { get; }
@@ -673,6 +702,10 @@ public sealed class RuntimeDictionaryValue
         }
         _entries.Add(new Entry(key, stored));
         _indexByKey[key] = _entries.Count - 1;
+        if (_indexShared && key.Text is { } text
+            && _privateState is SnapshotOverlay { StringKeyBounds: { } bounds }
+            && text.Length > bounds.MaxAppendedLength)
+            bounds.MaxAppendedLength = text.Length;
         _liveCount++;
         _revision = unchecked(_revision + 1);
     }
@@ -699,13 +732,22 @@ public sealed class RuntimeDictionaryValue
         // This list has already been detached from published generations.
         // Stable in-place compaction preserves order and clears the old tail.
         var write = 0;
-        for (var read = 0; read < _entries.Count; read++)
+        // If the entire live prefix is dense, all remaining slots are
+        // tombstones and the existing index is already correct.
+        // Leave the original compaction loop for every other layout.
+        while (write < _liveCount && _entries[write] is not null)
+            write++;
+        if (write != _liveCount)
         {
-            if (_entries[read] is not { } entry)
-                continue;
-            if (write != read)
-                _entries[write] = entry;
-            _indexByKey[entry.Key] = write++;
+            write = 0;
+            for (var read = 0; read < _entries.Count; read++)
+            {
+                if (_entries[read] is not { } entry)
+                    continue;
+                if (write != read)
+                    _entries[write] = entry;
+                _indexByKey[entry.Key] = write++;
+            }
         }
         _entries.RemoveRange(write, _entries.Count - write);
         _removedCount = 0;
