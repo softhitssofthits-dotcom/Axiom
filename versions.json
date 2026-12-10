@@ -1,13 +1,12 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.73",
+    "compiler":  "0.15.74",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.73",
-                               "reason":  "Session 2176: прямое формирование массива пустых частей SPLIT без изменения контракта.",
+                               "version":  "0.15.74",
+                               "reason":  "Session 2180: READTOEND overflow without intermediate copy of pooled prefix",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
-                                             "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.String.cs"
+                                             "src/Axiom.Runtime/Values/RuntimeTextFile.Read.cs"
                                          ]
                            }
 }

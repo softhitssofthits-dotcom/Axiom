@@ -231,12 +231,9 @@ public sealed partial class RuntimeTextFile
                 if (_builder is null)
                 {
                     _builder = new StringBuilder(256);
-                    if (_pooled is not null)
-                    {
-                        _builder.Append(_pooled.AsSpan(0, _length));
-                        Dispose();
-                    }
-                    else
+                    // Keep the rented prefix until the final string is created.
+                    // Only the overflow belongs to the builder.
+                    if (_pooled is null)
                         _builder.Append(initial[.._length]);
                 }
                 _builder.Append(chunk);
@@ -253,10 +250,22 @@ public sealed partial class RuntimeTextFile
             }
         }
 
-        public override readonly string ToString() =>
-            _builder is not null ? _builder.ToString()
-                : _pooled is not null ? new string(_pooled, 0, _length)
-                : new string(initial[.._length]);
+        public override readonly string ToString()
+        {
+            if (_builder is null)
+                return _pooled is not null ? new string(_pooled, 0, _length) : new string(initial[.._length]);
+
+            if (_pooled is null)
+                return _builder.ToString();
+
+            var prefixLength = _length - _builder.Length;
+            return string.Create(_length, (Buffer: _pooled, Suffix: _builder, PrefixLength: prefixLength),
+                static (destination, state) =>
+                {
+                    state.Buffer.AsSpan(0, state.PrefixLength).CopyTo(destination);
+                    state.Suffix.CopyTo(0, destination[state.PrefixLength..], state.Suffix.Length);
+                });
+        }
     }
 
     private static int CountIncompleteUtf8Suffix(ReadOnlySpan<byte> bytes)
