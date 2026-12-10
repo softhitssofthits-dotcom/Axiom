@@ -1,10 +1,10 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.67",
+    "compiler":  "0.15.68",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.67",
-                               "reason":  "Session 2168: отложенная материализация shared scalar defaults, публичная идентичность и COW сохранены.",
+                               "version":  "0.15.68",
+                               "reason":  "Session 2169: блочная материализация shared scalar defaults без изменения публичного поведения.",
                                "paths":  [
                                              "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs"
                                          ]

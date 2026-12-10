@@ -352,6 +352,14 @@ public sealed partial class RuntimeArrayValue
                 return ref page[index & PageMask];
             }
 
+            public Span<T> GetBlock(int index, int count)
+            {
+                var offset = index & PageMask;
+                var length = Math.Min(count, PageSize - offset);
+                var page = _pages[index >> PageShift];
+                return page is null ? _base!.AsSpan(index, length) : page.AsSpan(offset, length);
+            }
+
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
             public bool TryWritePrivate(int index, T value)
             {
@@ -485,9 +493,28 @@ public sealed partial class RuntimeArrayValue
         private void MaterializeRange(int index, int count)
         {
             if (this is not LazyElementStorage lazy || lazy.AllMaterialized) return;
-            for (var i = 0; i < count; i++)
-                _ = ReadReference(index + i);
+            if (_valuesOrPages is SnapshotPages<RuntimeValue> pages)
+            {
+                var end = index + count;
+                for (var position = index; position < end;)
+                {
+                    var block = pages.GetBlock(position, end - position);
+                    MaterializeDefaults(block, lazy.DefaultType);
+                    position += block.Length;
+                }
+            }
+            else
+                MaterializeDefaults(ReferenceValues.AsSpan(index, count), lazy.DefaultType);
             if (index == 0 && count == Length) lazy.AllMaterialized = true;
+        }
+
+        private static void MaterializeDefaults(Span<RuntimeValue> cells, TypeSymbol type)
+        {
+            foreach (ref var cell in cells)
+            {
+                if (cell is null)
+                    _ = Interlocked.CompareExchange(ref cell, RuntimeValue.Default(type), null!);
+            }
         }
 
         private void MaterializePageForDetach(int index)
