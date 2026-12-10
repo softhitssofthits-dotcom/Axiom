@@ -1,3 +1,4 @@
+using Axiom.Semantics;
 using System.Text;
 using Axiom.Core;
 using Axiom.Runtime.Builtins;
@@ -214,6 +215,13 @@ public sealed partial class BytecodeVm
         {
             ReportBuiltInArgumentError("SPLIT", "separator", "не может быть пустой строкой.", location);
             throw new RuntimeFailureException();
+        }
+
+        if (text.Length >= 1024 && separator.Length == 1
+            && text[0] == separator[0] && text.AsSpan().IndexOfAnyExcept(separator[0]) < 0)
+        {
+            var arrayType = (ArrayTypeSymbol)ArrayTypeSymbol.Create(TypeSymbol.String);
+            return RuntimeValue.FromArray(arrayType, RuntimeArrayValue.CreateCompactEmptyStringOneDimensional(checked(text.Length + 1)));
         }
 
         var parts = text.Length == 0
