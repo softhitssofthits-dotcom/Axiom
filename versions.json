@@ -1,13 +1,13 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.50",
+  "compiler": "0.15.51",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.50",
-    "reason": "Session 2147: нативное копирование ARRAYFLATTEN/ARRAYRESHAPE без промежуточного списка.",
+    "version": "0.15.51",
+    "reason": "Session 2148: POINT/PMAP без временных коллекций аргументов; договор сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.Array.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs"
+      "src/Axiom.Runtime/Execution/BytecodeVm.BuiltinDispatch.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Graphics.cs"
     ]
   }
 }

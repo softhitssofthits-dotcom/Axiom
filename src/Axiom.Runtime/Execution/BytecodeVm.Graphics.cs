@@ -1629,16 +1629,6 @@ public sealed partial class BytecodeVm
             location);
     }
 
-    private RuntimeValue EvaluatePointBuiltin(IReadOnlyList<RuntimeValue> arguments, TextLocation location)
-    {
-        return arguments.Count switch
-        {
-            1 => RuntimeValue.FromInteger(EvaluatePointCoordinateWithScreen(arguments[0].AsInteger(), location)),
-            2 => RuntimeValue.FromInteger(EvaluatePointPixelWithDrawableSurface(arguments[0].AsLong(), arguments[1].AsLong(), location)),
-            _ => RuntimeValue.FromInteger(0)
-        };
-    }
-
     private int EvaluatePointCoordinateWithScreen(int selector, TextLocation location)
     {
         RequireScreenActive("POINT", location);
@@ -1651,11 +1641,11 @@ public sealed partial class BytecodeVm
         return _host.IsCanvasActive ? _host.GetAbsolutePixel(x, y) : _host.GetPixel(x, y);
     }
 
-    private RuntimeValue EvaluatePMapBuiltin(IReadOnlyList<RuntimeValue> arguments, TextLocation location)
+    private RuntimeValue EvaluatePMapBuiltin(RuntimeValue coordinateArgument, RuntimeValue selectorArgument, TextLocation location)
     {
         RequireScreenActive("PMAP", location);
-        var coordinate = arguments[0].AsDouble();
-        var selector = arguments[1].AsInteger();
+        var coordinate = coordinateArgument.AsDouble();
+        var selector = selectorArgument.AsInteger();
         if (!double.IsFinite(coordinate))
         {
             throw CreatePMapCoordinateFailure(location);
