@@ -723,12 +723,51 @@ public sealed class FunctionTypeSymbol : TypeSymbol
             return $"FUNCTION({prefix}{types[0].Name}) AS {returnType.Name}";
         }
 
+        if (parameterTypes is TypeSymbol[] typeArray
+            && parameterPassingModes is ParameterPassingMode[] modeArray)
+            return CreateArrayName(typeArray, returnType.Name, modeArray);
+
         var parameterList = string.Join(
             ", ",
             parameterTypes.Select((parameterType, index) => parameterPassingModes[index] == ParameterPassingMode.ByRef
                 ? $"BYREF {parameterType.Name}"
                 : parameterType.Name));
         return $"FUNCTION({parameterList}) AS {returnType.Name}";
+    }
+
+    private static string CreateArrayName(TypeSymbol[] types, string returnName, ParameterPassingMode[] modes)
+    {
+        const string start = "FUNCTION(";
+        const string suffix = ") AS ";
+        const string separator = ", ";
+        const string byRef = "BYREF ";
+        int length = checked(start.Length + suffix.Length + returnName.Length + (types.Length - 1) * separator.Length);
+        for (var i = 0; i < types.Length; i++)
+            length = checked(length + types[i].Name.Length + (modes[i] == ParameterPassingMode.ByRef ? byRef.Length : 0));
+
+        return string.Create(length, (types, returnName, modes), static (destination, state) =>
+        {
+            start.AsSpan().CopyTo(destination);
+            var position = start.Length;
+            for (var i = 0; i < state.types.Length; i++)
+            {
+                if (i != 0)
+                {
+                    separator.AsSpan().CopyTo(destination[position..]);
+                    position += separator.Length;
+                }
+                if (state.modes[i] == ParameterPassingMode.ByRef)
+                {
+                    byRef.AsSpan().CopyTo(destination[position..]);
+                    position += byRef.Length;
+                }
+                var name = state.types[i].Name;
+                name.AsSpan().CopyTo(destination[position..]);
+                position += name.Length;
+            }
+            suffix.AsSpan().CopyTo(destination[position..]);
+            state.returnName.AsSpan().CopyTo(destination[(position + suffix.Length)..]);
+        });
     }
 }
 
