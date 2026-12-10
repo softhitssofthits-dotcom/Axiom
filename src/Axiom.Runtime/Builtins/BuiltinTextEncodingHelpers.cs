@@ -34,7 +34,13 @@ internal static class BuiltinTextEncodingHelpers
     {
         var encoding = name is null ? BuiltinFileSystemHelpers.StrictUtf8TextEncoding : Resolve(name);
         var bytes = RuntimeStringLimits.ReadBytes(path, checkCancellation);
-        var start = name is null
+        return ReadBufferedLines(encoding, bytes, name is null, checkCancellation);
+    }
+
+    private static IReadOnlyList<string> ReadBufferedLines(Encoding encoding, byte[] bytes,
+        bool fallback, Action? checkCancellation)
+    {
+        var start = fallback
             ? (bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0)
             : ContentStart(bytes, encoding);
         // Preserve the established decoder for small files, other encodings
@@ -43,18 +49,36 @@ internal static class BuiltinTextEncodingHelpers
         var content = bytes.AsSpan(start);
         if (encoding.CodePage != 65001 || content.Length < 65536
             || content[..1024].IndexOfAny((byte)13, (byte)10) >= 0)
-            return ReadWholeLines(encoding, bytes, start, name is null, checkCancellation);
+            return ReadWholeLines(encoding, bytes, start, fallback, checkCancellation);
 
         try
         {
             RuntimeStringLimits.Check(encoding.GetCharCount(content));
         }
-        catch (DecoderFallbackException) when (name is null)
+        catch (DecoderFallbackException) when (fallback)
         {
-            return BuiltinFileSystemHelpers.ReadDecodedLines(
-                RuntimeStringLimits.Decode(BuiltinFileSystemHelpers.Windows1251TextEncoding, bytes), checkCancellation);
+            return ReadFallbackLines(bytes, checkCancellation);
         }
 
+        return ReadValidatedByteLines(encoding, content, checkCancellation);
+    }
+
+    private static IReadOnlyList<string> ReadFallbackLines(byte[] bytes, Action? checkCancellation)
+    {
+        var encoding = BuiltinFileSystemHelpers.Windows1251TextEncoding;
+        // The entire original snapshot, including a UTF-8 BOM, belongs to
+        // the fallback encoding. Avoid the intermediate decoded string
+        // only for long-line workloads; keep the short-line path unchanged.
+        if (bytes.Length < 65536 || bytes.AsSpan(0, 1024).IndexOfAny((byte)13, (byte)10) >= 0)
+            return BuiltinFileSystemHelpers.ReadDecodedLines(RuntimeStringLimits.Decode(encoding, bytes), checkCancellation);
+
+        RuntimeStringLimits.Check(encoding.GetCharCount(bytes));
+        return ReadValidatedByteLines(encoding, bytes, checkCancellation);
+    }
+
+    private static IReadOnlyList<string> ReadValidatedByteLines(Encoding encoding, ReadOnlySpan<byte> content,
+        Action? checkCancellation)
+    {
         var lines = new List<string>();
         while (true)
         {
@@ -84,7 +108,7 @@ internal static class BuiltinTextEncodingHelpers
         }
         catch (DecoderFallbackException) when (fallback)
         {
-            text = RuntimeStringLimits.Decode(BuiltinFileSystemHelpers.Windows1251TextEncoding, bytes);
+            return ReadFallbackLines(bytes, checkCancellation);
         }
         return BuiltinFileSystemHelpers.ReadDecodedLines(text, checkCancellation);
     }
