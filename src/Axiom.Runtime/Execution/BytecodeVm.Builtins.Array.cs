@@ -99,6 +99,8 @@ public sealed partial class BytecodeVm
         var array = RequireAllocatedArrayArgument(argument, "ARRAYFLATTEN", "array", location);
         var sourceArrayType = (ArrayTypeSymbol)argument.Type;
         var resultArrayType = (ArrayTypeSymbol)ArrayTypeSymbol.Create(sourceArrayType.ElementType);
+        if (array.TryCreateNativeShapeCopy(resultArrayType.ElementType, template: null) is { } native)
+            return RuntimeValue.FromArray(resultArrayType, native);
         var values = new List<RuntimeValue>(array.Length);
 
         BuiltinArrayHelpers.ForEachArrayIndexSetAscending(array, indices => values.Add(array.GetValue(indices)));
@@ -122,6 +124,8 @@ public sealed partial class BytecodeVm
         }
 
         var resultArrayType = (ArrayTypeSymbol)templateArgument.Type;
+        if (source.TryCreateNativeShapeCopy(resultArrayType.ElementType, template) is { } native)
+            return RuntimeValue.FromArray(resultArrayType, native);
         var values = new List<RuntimeValue>(source.Length);
 
         BuiltinArrayHelpers.ForEachArrayIndexSetAscending(source, indices => values.Add(source.GetValue(indices)));

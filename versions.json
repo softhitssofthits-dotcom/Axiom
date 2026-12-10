@@ -1,12 +1,13 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.49",
+  "compiler": "0.15.50",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.49",
-    "reason": "Session 2146: повторное использование координат ARRAYREVERSE; договор языка сохранён в адресном объёме.",
+    "version": "0.15.50",
+    "reason": "Session 2147: нативное копирование ARRAYFLATTEN/ARRAYRESHAPE без промежуточного списка.",
     "paths": [
-      "src/Axiom.Runtime/Builtins/BuiltinArrayHelpers.cs"
+      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.Array.cs",
+      "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs"
     ]
   }
 }

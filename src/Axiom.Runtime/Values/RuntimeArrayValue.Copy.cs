@@ -322,6 +322,28 @@ public sealed partial class RuntimeArrayValue
         source.ForEachVisibleIndexSetAscending(indices => SetValue(indices, source.GetValue(indices)));
     }
 
+    // Flatten/reshape preserve the visible row-major sequence and allocate
+    // independent storage. Native cells need no RuntimeValue intermediate.
+    internal RuntimeArrayValue? TryCreateNativeShapeCopy(TypeSymbol elementType, RuntimeArrayValue? template)
+    {
+        if (Length == 0 || ElementType != elementType
+            || elementType != TypeSymbol.Integer && elementType != TypeSymbol.Long && elementType != TypeSymbol.Double)
+            return null;
+
+        EnsureAllocated();
+        var result = CreateVisibleShape(elementType, fixedStringLength: null,
+            template?.LowerBounds ?? [1], template?.UpperBounds ?? [Length]);
+        if (IsView)
+        {
+            if (!TryCopyNumericViewTo(result, null)) return null;
+        }
+        else
+        {
+            ElementStorage.Copy(_elements!, 0, result._elements!, 0, Length);
+        }
+        return result;
+    }
+
     private bool TryCopyVisibleValuesToClone(RuntimeArrayValue clone)
     {
         if (!IsAllocated
