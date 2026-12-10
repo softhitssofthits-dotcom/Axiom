@@ -188,7 +188,7 @@ public sealed class RuntimeSetValue
         // into a new owner. Existing owners remain completely untouched.
         if (hidden >= 1024 && hidden > visible)
             return true;
-        return hidden > 0 && hidden <= 1024 && Type.ElementType == TypeSymbol.String
+        return hidden > 0 && hidden <= 2048 && Type.ElementType == TypeSymbol.String
             && HasHeavyHiddenStrings(visible);
     }
 

@@ -97,27 +97,53 @@ public sealed partial class RuntimeArrayValue
 
     internal void FillStorageSnapshotInto(RuntimeArrayValue target, Func<RuntimeValue, RuntimeValue> snapshotElement, bool copyNativeDouble = false)
     {
-        ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(snapshotElement);
-        if (_elements is null || target._elements is null)
-        {
-            return;
-        }
+        _ = FillStorageSnapshotCore(target, null, snapshotElement, copyNativeDouble);
+    }
 
-        // Copy the physical backing storage directly. A stale view deliberately
-        // fails normal reads and iteration, but its bytes still need to be copied
-        // into an invalidated snapshot so a debugger can preserve the same error.
+    internal bool TryFillStorageSnapshotInto(RuntimeArrayValue target, Dictionary<object, object> visited)
+    {
+        ArgumentNullException.ThrowIfNull(visited);
+        return FillStorageSnapshotCore(target, visited, null, copyNativeDouble: true);
+    }
+
+    private bool FillStorageSnapshotCore(RuntimeArrayValue target, Dictionary<object, object>? visited,
+        Func<RuntimeValue, RuntimeValue>? snapshotElement, bool copyNativeDouble)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (_elements is null || target._elements is null)
+            return true;
+
+        // Copy physical backing storage even for stale views. Preserve their
+        // invalidated lifetime and the same error on subsequent reads.
         var length = Math.Min(_elements.Length, target._elements.Length);
         if ((ElementType == TypeSymbol.Integer || ElementType == TypeSymbol.Long || (copyNativeDouble && ElementType == TypeSymbol.Double))
             && target.ElementType == ElementType)
         {
             ElementStorage.Copy(_elements, 0, target._elements, 0, length);
-            return;
+            return true;
         }
+
+        if (snapshotElement is not null)
+        {
+            for (var index = 0; index < length; index++)
+                target._elements[index] = snapshotElement(_elements[index]);
+            return true;
+        }
+
+        // Keep processing subsequent elements on failure, as before.
+        var succeeded = true;
         for (var index = 0; index < length; index++)
         {
-            target._elements[index] = snapshotElement(_elements[index]);
+            if (RuntimeSnapshotFactory.TryCreateValueSnapshot(_elements[index], FixedStringLength, visited!, out var elementSnapshot))
+                target._elements[index] = elementSnapshot;
+            else
+            {
+                succeeded = false;
+                target._elements[index] = RuntimeValue.Void;
+            }
         }
+        return succeeded;
     }
 
     public RuntimeArrayValue Clone(int? fixedStringLengthOverride = null)

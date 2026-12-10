@@ -28,7 +28,7 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal RuntimeRecordValue? TryShareAtomicFieldsForSnapshot() =>
-        _fields.Length >= 16 ? ShareWideAtomicFields() : null;
+        _fields.Length >= 4 ? ShareWideAtomicFields() : null;
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private RuntimeRecordValue? ShareWideAtomicFields()

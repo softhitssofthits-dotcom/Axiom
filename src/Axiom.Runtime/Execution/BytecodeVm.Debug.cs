@@ -211,6 +211,32 @@ public sealed partial class BytecodeVm
     }
 
 
+    // Only the debugger rents this scratch map. Never keep graph entries between
+    // captures/restores, and discard exceptional large capacities.
+    private Dictionary<object, object>? _snapshotMemo;
+    private const int MaximumCachedSnapshotMemoCapacity = 1024;
+
+    private readonly struct SnapshotMemoLease : IDisposable
+    {
+        private readonly BytecodeVm _owner;
+        public Dictionary<object, object> Values { get; }
+
+        public SnapshotMemoLease(BytecodeVm owner)
+        {
+            _owner = owner;
+            Values = owner._snapshotMemo ?? new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+            owner._snapshotMemo = null;
+        }
+
+        public void Dispose()
+        {
+            if (Values.EnsureCapacity(0) > MaximumCachedSnapshotMemoCapacity)
+                return;
+            Values.Clear();
+            _owner._snapshotMemo ??= Values;
+        }
+    }
+
     private BytecodeVmStateSnapshot? TryCreateReversibleStateSnapshot(BytecodeVmExecutionSnapshot executionSnapshot)
     {
         if ((_openFiles is not null && _openFiles.Count > 0) || HasActiveCallbackContinuation())
@@ -218,7 +244,8 @@ public sealed partial class BytecodeVm
             return null;
         }
 
-        var sharedValues = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        using var memo = new SnapshotMemoLease(this);
+        var sharedValues = memo.Values;
 
         if (!TryCreateGlobalSnapshots(sharedValues, out var globals))
         {
@@ -278,7 +305,8 @@ public sealed partial class BytecodeVm
 
     private void RestoreStateSnapshot(BytecodeVmStateSnapshot snapshot)
     {
-        var sharedValues = new Dictionary<object, object>(ReferenceEqualityComparer.Instance);
+        using var memo = new SnapshotMemoLease(this);
+        var sharedValues = memo.Values;
 
         Array.Clear(_globalValuesBySlot);
         foreach (var (slot, value) in snapshot.Globals)
@@ -588,6 +616,7 @@ public sealed partial class BytecodeVm
     {
         _previousReversibleStateSnapshot = null;
         _lastReversibleSnapshotLine = null;
+        _snapshotMemo = null;
     }
 
     private void InvalidateReverseExecutionHistoryIfOutputIsNotReversible()

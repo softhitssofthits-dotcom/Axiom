@@ -108,8 +108,9 @@ public sealed class RuntimeDictionaryValue
         var hiddenKeys = _indexByKey.Count - visible;
         if (hiddenKeys >= 1024 && hiddenKeys > visible)
             return true;
-        return (hidden > 0 && hidden <= 1024 || hidden <= 0 && hiddenKeys > 0
-            && hiddenKeys <= 1024 && visible <= 8192 && Type.KeyType == TypeSymbol.String)
+        // Also check a moderate hidden suffix comparable to the visible prefix.
+        return (hidden > 0 && hidden <= 2048 || hidden <= 0 && hiddenKeys > 0
+            && hiddenKeys <= 2048 && visible <= 8192 && Type.KeyType == TypeSymbol.String)
             && HasHeavyHiddenStrings(visible, hidden);
     }
 

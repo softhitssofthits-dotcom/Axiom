@@ -226,7 +226,7 @@ internal static class RuntimeSnapshotFactory
         return false;
     }
 
-    // Keep the array fill callback's captured state off the scalar path.
+    // Register the array and physical storage before filling graph elements.
     private static bool TryCreateArraySnapshot(
         RuntimeValue value,
         ArrayTypeSymbol arrayType,
@@ -273,17 +273,7 @@ internal static class RuntimeSnapshotFactory
             return true;
         }
 
-        var succeeded = true;
-        array.FillStorageSnapshotInto(storageTarget, element =>
-        {
-            if (TryCreateValueSnapshot(element, array.FixedStringLength, visited, out var elementSnapshot))
-            {
-                return elementSnapshot;
-            }
-
-            succeeded = false;
-            return RuntimeValue.Void;
-        }, copyNativeDouble: true);
+        var succeeded = array.TryFillStorageSnapshotInto(storageTarget, visited);
 
         snapshot = RuntimeValue.FromArray(arrayType, target);
         return succeeded;
