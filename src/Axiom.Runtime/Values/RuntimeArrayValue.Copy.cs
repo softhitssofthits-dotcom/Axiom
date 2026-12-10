@@ -280,7 +280,7 @@ public sealed partial class RuntimeArrayValue
         // Представления могут быть с шагом: для них оставляем прежнюю проверку.
         if (Rank > 1)
         {
-            if (IsView) return TryCopyNumericViewTo(target, copier);
+            if (IsView) return TryCopyVisibleBlocksTo(target, copier);
             if (!_lowerBounds!.AsSpan().SequenceEqual(target._lowerBounds)
                 || !_upperBounds!.AsSpan().SequenceEqual(target._upperBounds))
                 return false;
@@ -294,7 +294,7 @@ public sealed partial class RuntimeArrayValue
             || !TryGetLinearIndex1(UpperBound, out var last)
             || last - first + 1 != Length)
         {
-            return IsView && TryCopyNumericViewTo(target, copier);
+            return IsView && TryCopyVisibleBlocksTo(target, copier);
         }
 
         if (!target.TryGetLinearIndex1(target.LowerBound, out var targetFirst))
@@ -323,11 +323,12 @@ public sealed partial class RuntimeArrayValue
     }
 
     // Flatten/reshape preserve the visible row-major sequence and allocate
-    // independent storage. Native cells need no RuntimeValue intermediate.
-    internal RuntimeArrayValue? TryCreateNativeShapeCopy(TypeSymbol elementType, RuntimeArrayValue? template)
+    // independent storage. Reference cells retain the CopyForStorage contract.
+    internal RuntimeArrayValue? TryCreateScalarShapeCopy(TypeSymbol elementType, RuntimeArrayValue? template)
     {
-        if (Length == 0 || ElementType != elementType
-            || elementType != TypeSymbol.Integer && elementType != TypeSymbol.Long && elementType != TypeSymbol.Double)
+        if (Length == 0 || ElementType != elementType) return null;
+        var native = elementType == TypeSymbol.Integer || elementType == TypeSymbol.Long || elementType == TypeSymbol.Double;
+        if (!native && !ElementStorage.HasLazyDefaults(elementType) && elementType != TypeSymbol.String)
             return null;
 
         EnsureAllocated();
@@ -335,12 +336,14 @@ public sealed partial class RuntimeArrayValue
             template?.LowerBounds ?? [1], template?.UpperBounds ?? [Length]);
         if (IsView)
         {
-            if (!TryCopyNumericViewTo(result, null)) return null;
+            if (!TryCopyVisibleBlocksTo(result, null, referenceCells: !native)) return null;
         }
         else
         {
             ElementStorage.Copy(_elements!, 0, result._elements!, 0, Length);
         }
+        if (!native)
+            result._elements!.NormalizeShapeCopyReferences();
         return result;
     }
 
@@ -359,7 +362,7 @@ public sealed partial class RuntimeArrayValue
             if (_storageLifetime is { Invalidated: true }
                 || ElementType != TypeSymbol.Integer && ElementType != TypeSymbol.Long && ElementType != TypeSymbol.Double)
                 return false;
-            if (IsView) return TryCopyNumericViewTo(clone, null);
+            if (IsView) return TryCopyVisibleBlocksTo(clone, null);
             ElementStorage.Copy(_elements!, 0, clone._elements!, 0, Length);
             return true;
         }
@@ -369,7 +372,7 @@ public sealed partial class RuntimeArrayValue
             || last - first + 1 != Length)
         {
             return IsView && (ElementType == TypeSymbol.Integer || ElementType == TypeSymbol.Long || ElementType == TypeSymbol.Double)
-                && TryCopyNumericViewTo(clone, null);
+                && TryCopyVisibleBlocksTo(clone, null);
         }
 
         ElementStorage.Copy(_elements!, first, clone._elements!, 0, Length);
@@ -381,7 +384,7 @@ public sealed partial class RuntimeArrayValue
     /// размерностей переносится блоками; остальные размерности — счётчиком
     /// смещений. Обёртки RuntimeValue и повторный поиск координат не нужны.
     /// </summary>
-    private bool TryCopyNumericViewTo(RuntimeArrayValue target, RuntimeValueCopier? copier)
+    private bool TryCopyVisibleBlocksTo(RuntimeArrayValue target, RuntimeValueCopier? copier, bool referenceCells = false)
     {
         if (_storageLifetime is { Invalidated: true } || target.IsView
             || !TryGetLinearIndex(_lowerBounds!.AsSpan(), out var sourceIndex))
@@ -414,7 +417,10 @@ public sealed partial class RuntimeArrayValue
         {
             copier?.CheckCancellationForBulkFill(block);
             EnsureAllocated();
-            ElementStorage.Copy(_elements!, sourceIndex, target._elements!, destination, block);
+            if (referenceCells && block == 1)
+                _elements!.CopyReferenceCellTo(sourceIndex, target._elements!, destination);
+            else
+                ElementStorage.Copy(_elements!, sourceIndex, target._elements!, destination, block);
             // Не вычислять следующий индекс после последнего блока.
             if (destination + block == Length) break;
             for (var d = outer - 1; d >= 0; d--)

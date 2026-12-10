@@ -574,6 +574,19 @@ public sealed partial class RuntimeArrayValue
             }
         }
 
+        // Shape-copy target is a fresh, unpublished reference buffer.
+        public void CopyReferenceCellTo(int sourceIndex, ElementStorage target, int targetIndex) =>
+            target.ReferenceValues[targetIndex] = ReadReference(sourceIndex);
+
+        // Called only for a fresh reference buffer after all visible source
+        // cells have been read. Preserve actual (including foreign) types.
+        public void NormalizeShapeCopyReferences()
+        {
+            var values = ReferenceValues;
+            for (var index = 0; index < values.Length; index++)
+                values[index] = values[index].CopyForStorage();
+        }
+
         public void CopyTo(int sourceIndex, RuntimeValue[] target, int targetIndex, int count)
         {
             if (_valuesOrPages is RuntimeValue[] values)
