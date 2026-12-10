@@ -225,16 +225,25 @@ public sealed partial class BytecodeVm
             return null;
         }
 
-        var frames = new List<BytecodeCallFrameSnapshot>(_callStack.Count);
-        foreach (var frame in _callStack.Reverse())
+        var frameCount = _callStack.Count;
+        var frames = frameCount == 0 ? Array.Empty<BytecodeCallFrameSnapshot>() : new BytecodeCallFrameSnapshot[frameCount];
+        if (frameCount == 1)
         {
-            var frameSnapshot = TryCreateCallFrameSnapshot(frame, sharedValues);
-            if (frameSnapshot is null)
+            // The common case needs no reversed-stack buffer or iterator.
+            var frameSnapshot = TryCreateCallFrameSnapshot(_callStack.Peek(), sharedValues);
+            if (frameSnapshot is null) return null;
+            frames[0] = frameSnapshot;
+        }
+        else if (frameCount > 1)
+        {
+            // Keep the original bottom-to-top graph traversal order.
+            var topToBottom = _callStack.ToArray();
+            for (var index = 0; index < frameCount; index++)
             {
-                return null;
+                var frameSnapshot = TryCreateCallFrameSnapshot(topToBottom[frameCount - 1 - index], sharedValues);
+                if (frameSnapshot is null) return null;
+                frames[index] = frameSnapshot;
             }
-
-            frames.Add(frameSnapshot);
         }
 
         return new BytecodeVmStateSnapshot(
@@ -458,10 +467,11 @@ public sealed partial class BytecodeVm
             return null;
         }
 
-        var handlers = new List<BytecodeErrorHandlerFrame>(frame.ErrorHandlers.Count);
-        foreach (var sourceHandler in frame.ErrorHandlers)
+        var sourceHandlers = frame.ErrorHandlers;
+        var handlers = sourceHandlers.Count == 0 ? Array.Empty<BytecodeErrorHandlerFrame>() : new BytecodeErrorHandlerFrame[sourceHandlers.Count];
+        for (var index = 0; index < handlers.Length; index++)
         {
-            var handler = sourceHandler.Clone();
+            var handler = sourceHandlers[index].Clone();
             if (handler.PendingReturnValue is { } returnValue)
             {
                 if (!TryCreateValueSnapshot(returnValue, fixedStringLength: null, sharedValues, out var returnSnapshot))
@@ -472,7 +482,7 @@ public sealed partial class BytecodeVm
                 handler.PendingReturnValue = returnSnapshot;
             }
 
-            handlers.Add(handler);
+            handlers[index] = handler;
         }
 
         return new BytecodeCallFrameSnapshot(
@@ -490,7 +500,7 @@ public sealed partial class BytecodeVm
         Dictionary<object, object> sharedValues,
         out IReadOnlyList<BytecodeVariableSlot> snapshots)
     {
-        var result = new BytecodeVariableSlot[slots.Count];
+        var result = slots.Count == 0 ? Array.Empty<BytecodeVariableSlot>() : new BytecodeVariableSlot[slots.Count];
 
         for (var index = 0; index < slots.Count; index++)
         {
@@ -512,7 +522,7 @@ public sealed partial class BytecodeVm
         Dictionary<object, object> sharedValues,
         out IReadOnlyList<BytecodeLocalSnapshot> snapshots)
     {
-        var result = new BytecodeLocalSnapshot[frame.LocalCount];
+        var result = frame.LocalCount == 0 ? Array.Empty<BytecodeLocalSnapshot>() : new BytecodeLocalSnapshot[frame.LocalCount];
         for (var index = 0; index < frame.LocalCount; index++)
         {
             var existingSlot = frame.GetExistingLocalSlot(index);
@@ -553,7 +563,7 @@ public sealed partial class BytecodeVm
         out IReadOnlyList<VmValue> snapshots)
     {
         var count = evaluationStack.Count;
-        var result = new VmValue[count];
+        var result = count == 0 ? Array.Empty<VmValue>() : new VmValue[count];
         for (var index = 0; index < count; index++)
         {
             if (!RuntimeSnapshotFactory.TryCreatePackedSnapshot(
