@@ -137,6 +137,33 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         return array;
     }
 
+    internal static RuntimeArrayValue CreateCompactStringOneDimensional(IReadOnlyList<string> values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var count = values.Count;
+        var array = new RuntimeArrayValue(TypeSymbol.String, fixedStringLength: null, rank: 1);
+        array._lowerBounds = [1];
+        array._upperBounds = [count];
+        array._storageLowerBounds = array._lowerBounds;
+        array._storageUpperBounds = array._upperBounds;
+        array._fixedStorageIndices = CreateEmptyFixedStorageIndices(rank: 1);
+        array._visibleStorageDimensions = CreateIdentityStorageDimensions(rank: 1);
+        array._isView = false;
+
+        var elements = array.CreateElementStorage(count);
+        for (var index = 0; index < count; index++)
+        {
+            // FromString produces the final immutable wrapper; no storage copy is needed.
+            elements[index] = RuntimeValue.FromString(values[index]);
+        }
+
+        array._elements = elements;
+        array._capacity = elements.Length;
+        array._storageLifetime = new StorageLifetime();
+        array.RefreshShapeMetadata();
+        return array;
+    }
+
     internal static RuntimeArrayValue CreateCompactTwoDimensional(
         TypeSymbol elementType,
         int? fixedStringLength,

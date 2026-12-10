@@ -1,12 +1,13 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.71",
+    "compiler":  "0.15.72",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.71",
-                               "reason":  "Session 2172: прямое заполнение строки имени функционального типа с прежним договором.",
+                               "version":  "0.15.72",
+                               "reason":  "Session 2175: прямое заполнение строкового массива, прежние значения, форма и независимость сохранены.",
                                "paths":  [
-                                             "src/Axiom.Semantics/Symbols/Symbols.cs"
+                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.cs",
+                                             "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.FileSystem.cs"
                                          ]
                            }
 }
