@@ -1,14 +1,13 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.53",
+  "compiler": "0.15.54",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.53",
-    "reason": "Session 2150: копирование формы ссылочных скаляров с сохранением CopyForStorage.",
+    "version": "0.15.54",
+    "reason": "Session 2151: декодирование длинных UTF8 строк без общего текста с сохранением лимитов и fallback.",
     "paths": [
-      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.Array.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Copy.cs",
-      "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs"
+      "src/Axiom.Runtime/Builtins/BuiltinTextEncodingHelpers.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.FileText.cs"
     ]
   }
 }

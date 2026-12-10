@@ -30,10 +30,7 @@ public sealed partial class BytecodeVm
             ValidateEncodingArgument("READALLLINES", encodingName, location);
             var fullPath = NormalizeFileSystemArgument("READALLLINES", "path", path, location);
             EnsureFileExists("READALLLINES", "path", fullPath, location);
-            var text = encodingName is null
-                ? BuiltinFileSystemHelpers.ReadTextFileWithFallback(fullPath, ThrowIfBuiltinCancellationRequested)
-                : BuiltinTextEncodingHelpers.Read(fullPath, encodingName, ThrowIfBuiltinCancellationRequested);
-            return CreateStringArrayValue(BuiltinFileSystemHelpers.ReadDecodedLines(text, ThrowIfBuiltinCancellationRequested));
+            return CreateStringArrayValue(BuiltinTextEncodingHelpers.ReadLines(fullPath, encodingName, ThrowIfBuiltinCancellationRequested));
         }
         catch (RuntimeFailureException)
         {
