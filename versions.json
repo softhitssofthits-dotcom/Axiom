@@ -1,12 +1,12 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.47",
+  "compiler": "0.15.48",
   "ide": "0.15.62",
   "compilerOnlyChange": {
-    "version": "0.15.47",
-    "reason": "Session 2137: устранение лишних временных коллекций кадров отладчика; договор языка сохранён в адресном объёме.",
+    "version": "0.15.48",
+    "reason": "Session 2139: исключение лишнего массива одного разделителя SPLIT; договор языка сохранён в адресном объёме.",
     "paths": [
-      "src/Axiom.Runtime/Execution/BytecodeVm.Debug.cs"
+      "src/Axiom.Runtime/Execution/BytecodeVm.Builtins.String.cs"
     ]
   }
 }

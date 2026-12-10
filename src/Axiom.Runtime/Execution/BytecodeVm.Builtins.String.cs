@@ -218,7 +218,7 @@ public sealed partial class BytecodeVm
 
         var parts = text.Length == 0
             ? []
-            : text.Split([separator], StringSplitOptions.None);
+            : text.Split(separator, StringSplitOptions.None);
 
         return CreateStringArrayValue(parts);
     }
