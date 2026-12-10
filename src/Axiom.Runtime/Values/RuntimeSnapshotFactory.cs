@@ -60,8 +60,11 @@ internal static class RuntimeSnapshotFactory
 
             var target = RuntimeRecordValue.CreateForSnapshot(recordType);
             visited[record] = target;
-            foreach (var field in recordType.Fields)
+            var fields = recordType.Fields;
+            var fieldArray = fields as TypeFieldSymbol[];
+            for (int fieldIndex = 0, fieldCount = fields.Count; fieldIndex < fieldCount; fieldIndex++)
             {
+                var field = fieldArray is not null ? fieldArray[fieldIndex] : fields[fieldIndex];
                 if (!TryCreateValueSnapshot(record.GetField(field), field.FixedStringLength, visited, out var fieldSnapshot))
                 {
                     snapshot = RuntimeValue.Void;

@@ -1,12 +1,13 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.68",
+    "compiler":  "0.15.69",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.68",
-                               "reason":  "Session 2169: блочная материализация shared scalar defaults без изменения публичного поведения.",
+                               "version":  "0.15.69",
+                               "reason":  "Session 2170: обход полей снимков без временных перечислителей, прежние графовые контракты сохранены.",
                                "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeArrayValue.Storage.cs"
+                                             "src/Axiom.Runtime/Values/RuntimeRecordValue.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeSnapshotFactory.cs"
                                          ]
                            }
 }

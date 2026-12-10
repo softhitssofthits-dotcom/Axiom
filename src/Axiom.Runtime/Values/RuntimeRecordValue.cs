@@ -38,8 +38,11 @@ public sealed class RuntimeRecordValue : IRuntimeStoredValue
             return null;
         if (!ReferenceEquals(_numericStorage, SharedSnapshotFields))
         {
-            foreach (var field in Type.Fields)
+            var fields = Type.Fields;
+            var fieldArray = fields as TypeFieldSymbol[];
+            for (int fieldIndex = 0, fieldCount = fields.Count; fieldIndex < fieldCount; fieldIndex++)
             {
+                var field = fieldArray is not null ? fieldArray[fieldIndex] : fields[fieldIndex];
                 var value = _fields[field.Ordinal];
                 if (field.FixedStringLength is not null || value is null || value.RequiresCopyForStorage)
                     return null;
