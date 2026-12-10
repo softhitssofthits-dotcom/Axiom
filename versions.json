@@ -1,12 +1,15 @@
 {
     "language":  "0.12.33",
-    "compiler":  "0.15.60",
+    "compiler":  "0.15.65",
     "ide":  "0.15.62",
     "compilerOnlyChange":  {
-                               "version":  "0.15.60",
-                               "reason":  "Session 2159: оптимизация автоматического CP1251 fallback; потоковый вариант 2158 отозван, контракт языка неизменен.",
+                               "version":  "0.15.65",
+                               "reason":  "Sessions 2160–2164: прямое декодирование строк, позиционирование LF, стековая валидация, исправление позиции UTF-8 и ограниченный накопитель READTEXT без изменения синтаксиса.",
                                "paths":  [
-                                             "src/Axiom.Runtime/Builtins/BuiltinTextEncodingHelpers.cs"
+                                             "src/Axiom.Runtime/Builtins/BuiltinTextEncodingHelpers.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeTextFile.Lines.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeTextFile.Encoding.cs",
+                                             "src/Axiom.Runtime/Values/RuntimeTextFile.Read.cs"
                                          ]
                            }
 }

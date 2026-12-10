@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Axiom.Runtime.Builtins;
@@ -43,12 +44,31 @@ internal static class BuiltinTextEncodingHelpers
         var start = fallback
             ? (bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0)
             : ContentStart(bytes, encoding);
-        // Preserve the established decoder for small files, other encodings
-        // and short-line workloads. A delimiter-free prefix bounds the cost
-        // of selecting the line-span path; it does not change validation.
+        // Retain the whole-text decoder for short-line workloads. A short
+        // header followed by a long line can also benefit from byte spans.
         var content = bytes.AsSpan(start);
-        if (encoding.CodePage != 65001 || content.Length < 65536
-            || content[..1024].IndexOfAny((byte)13, (byte)10) >= 0)
+        if (encoding.CodePage is 1200 or 1201)
+        {
+            if (content.Length >= 131072 && content.Length % 2 == 0)
+            {
+                var nativeOrder = (encoding.CodePage == 1200) == BitConverter.IsLittleEndian;
+                var cr = nativeOrder ? (ushort)13 : (ushort)0x0d00;
+                var lf = nativeOrder ? (ushort)10 : (ushort)0x0a00;
+                var units = MemoryMarshal.Cast<byte, ushort>(content);
+                if (units[..1024].IndexOfAny(cr, lf) < 0
+                    || (units.Length >= 1_048_576 && units.Slice(1024, 4096).IndexOfAny(cr, lf) < 0))
+                {
+                    RuntimeStringLimits.Check(encoding.GetCharCount(bytes, start, bytes.Length - start));
+                    return ReadValidatedUtf16Lines(encoding, content, cr, lf, checkCancellation);
+                }
+            }
+            return ReadWholeLines(encoding, bytes, start, fallback, checkCancellation);
+        }
+
+        if (encoding.CodePage is not (65001 or 1251) || content.Length < 65536
+            || (content[..1024].IndexOfAny((byte)13, (byte)10) >= 0
+                && (content.Length < 1_048_576
+                    || content.Slice(1024, 4096).IndexOfAny((byte)13, (byte)10) >= 0)))
             return ReadWholeLines(encoding, bytes, start, fallback, checkCancellation);
 
         try
@@ -98,6 +118,29 @@ internal static class BuiltinTextEncodingHelpers
         return lines;
     }
 
+    private static IReadOnlyList<string> ReadValidatedUtf16Lines(Encoding encoding, ReadOnlySpan<byte> content,
+        ushort cr, ushort lf, Action? checkCancellation)
+    {
+        var lines = new List<string>();
+        var units = MemoryMarshal.Cast<byte, ushort>(content);
+        while (true)
+        {
+            checkCancellation?.Invoke();
+            if (units.IsEmpty) break;
+            var end = units.IndexOfAny(cr, lf);
+            if (end < 0) end = units.Length;
+            lines.Add(encoding.GetString(MemoryMarshal.AsBytes(units[..end])));
+            if (end == units.Length) units = [];
+            else
+            {
+                var carriageReturn = units[end++] == cr;
+                if (carriageReturn && end < units.Length && units[end] == lf) end++;
+                units = units[end..];
+            }
+        }
+        return lines;
+    }
+
     private static IReadOnlyList<string> ReadWholeLines(Encoding encoding, byte[] bytes, int start,
         bool fallback, Action? checkCancellation)
     {
@@ -142,11 +185,11 @@ internal static class BuiltinTextEncodingHelpers
         stream.Position = start;
         using var reader = new StreamReader(stream, encoding, detectEncodingFromByteOrderMarks: false,
             bufferSize: 4096, leaveOpen: true);
-        var characters = new char[4096];
+        Span<char> characters = stackalloc char[4096];
         while (true)
         {
             checkCancellation?.Invoke();
-            if (reader.Read(characters, 0, characters.Length) == 0) break;
+            if (reader.Read(characters) == 0) break;
         }
         return start;
     }

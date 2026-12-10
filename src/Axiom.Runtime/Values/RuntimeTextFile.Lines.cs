@@ -82,9 +82,11 @@ public sealed partial class RuntimeTextFile
                 if (terminator >= 0)
                 {
                     consumed += unitSize;
-                    _stream.Position = start + consumed;
                     if (terminator == '\r')
                     {
+                        // Only CR needs a stream lookahead. LF uses the
+                        // final position update below; preserve CR I/O errors.
+                        _stream.Position = start + consumed;
                         var next = IsUtf16 ? ReadUtf16Unit() : _stream.ReadByte();
                         if (next == '\n') consumed += unitSize;
                     }

@@ -59,8 +59,8 @@ public sealed partial class RuntimeTextFile
     private static bool IsStrictUtf8(Stream stream, Action? checkCancellation)
     {
         var decoder = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true).GetDecoder();
-        var buffer = new byte[4096];
-        var chars = new char[4096];
+        Span<byte> buffer = stackalloc byte[4096];
+        Span<char> chars = stackalloc char[4096];
         var completed = false;
 
         try
@@ -68,15 +68,11 @@ public sealed partial class RuntimeTextFile
             while (!completed)
             {
                 checkCancellation?.Invoke();
-                var bytesRead = stream.Read(buffer, 0, buffer.Length);
+                var bytesRead = stream.Read(buffer);
                 var flush = bytesRead == 0;
                 decoder.Convert(
-                    buffer,
-                    0,
-                    bytesRead,
+                    buffer[..bytesRead],
                     chars,
-                    0,
-                    chars.Length,
                     flush,
                     out _,
                     out _,

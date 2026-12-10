@@ -18,16 +18,18 @@ public sealed partial class RuntimeTextFile
         _stream.Seek(startPosition, SeekOrigin.Begin);
 
         // Small reads need only stack scratch and the final string.
-        // Full reads can rent one bounded accumulator, with the original
+        // Larger reads can rent one bounded accumulator, with the original
         // 256-byte decode and cancellation boundaries left intact.
         var result = new DecodedTextAccumulator(stackalloc char[256],
-            maxCharacters is null ? GetFullReadPoolCapacity(_length - startPosition) : 0);
+            maxCharacters is null ? GetFullReadPoolCapacity(_length - startPosition)
+                : GetBoundedReadPoolCapacity(_length - startPosition, maxCharacters.Value));
         try
         {
             var decoder = _strictEncoding.GetDecoder();
             Span<byte> byteBuffer = stackalloc byte[256];
             Span<char> charBuffer = stackalloc char[256];
             var consumedBytes = 0L;
+            var pendingUtf8Bytes = 0;
             var remainingCharacters = maxCharacters;
 
             while (startPosition + consumedBytes < _length)
@@ -48,11 +50,10 @@ public sealed partial class RuntimeTextFile
                 {
                     if (remainingCharacters == 0)
                     {
-                        // UTF-16 Decoder.Convert can consume the high
-                        // surrogate of the next scalar without emitting it.
-                        // Only the bytes represented by the result belong to
-                        // this bounded read.
-                        _position = startPosition + (IsUtf16 ? 2L * result.Length : consumedBytes);
+                        // Decoder.Convert can consume an incomplete next
+                        // scalar without emitting it. Commit only bytes
+                        // represented by the bounded result.
+                        _position = startPosition + (IsUtf16 ? 2L * result.Length : consumedBytes - pendingUtf8Bytes);
                         _stream.Seek(_position, SeekOrigin.Begin);
                         return result.ToString();
                     }
@@ -96,6 +97,8 @@ public sealed partial class RuntimeTextFile
                         if (remainingCharacters.HasValue)
                         {
                             remainingCharacters -= CountUnicodeScalars(charBuffer[..charsUsed]);
+                            if (remainingCharacters == 0 && _strictEncoding.CodePage == 65001)
+                                pendingUtf8Bytes = CountIncompleteUtf8Suffix(byteBuffer.Slice(bufferOffset, bytesUsed));
                         }
                     }
 
@@ -110,7 +113,9 @@ public sealed partial class RuntimeTextFile
             }
 
             FlushDecoder(decoder, ref result, charBuffer, ref remainingCharacters);
-            _position = startPosition + (remainingCharacters == 0 && IsUtf16 ? 2L * result.Length : consumedBytes);
+            _position = startPosition + (remainingCharacters == 0
+                ? IsUtf16 ? 2L * result.Length : consumedBytes - pendingUtf8Bytes
+                : consumedBytes);
             _stream.Seek(_position, SeekOrigin.Begin);
             return result.ToString();
         }
@@ -136,6 +141,14 @@ public sealed partial class RuntimeTextFile
                 ? 3L * MaximumPooledTextLength : MaximumPooledTextLength))
             return 0;
         return (int)Math.Min(units, MaximumPooledTextLength);
+    }
+
+    private int GetBoundedReadPoolCapacity(long bytes, int scalars)
+    {
+        const int maximumBoundedUnits = 32768;
+        var units = IsUtf16 ? (bytes + 1) / 2 : bytes;
+        var maximumUnits = Math.Min(units, _strictEncoding.IsSingleByte ? scalars : 2L * scalars);
+        return maximumUnits is > 256 and <= maximumBoundedUnits ? (int)maximumUnits : 0;
     }
 
     private void FlushDecoder(Decoder decoder, scoped ref DecodedTextAccumulator result, scoped Span<char> charBuffer, ref int? remainingCharacters)
@@ -246,14 +259,37 @@ public sealed partial class RuntimeTextFile
                 : new string(initial[.._length]);
     }
 
+    private static int CountIncompleteUtf8Suffix(ReadOnlySpan<byte> bytes)
+    {
+        // Called only when strict UTF-8 decoding emitted the last requested
+        // scalar. Any following incomplete sequence must start in this input.
+        for (var index = bytes.Length - 1; index >= 0 && bytes.Length - index <= 3; index--)
+        {
+            var value = bytes[index];
+            if ((value & 0xc0) == 0x80) continue;
+            var width = value < 0x80 ? 1 : value < 0xe0 ? 2 : value < 0xf0 ? 3 : 4;
+            var available = bytes.Length - index;
+            return available < width ? available : 0;
+        }
+        return 0;
+    }
+
     private static int CountUnicodeScalars(ReadOnlySpan<char> buffer)
     {
-        var count = 0;
-        foreach (var rune in buffer.EnumerateRunes())
-        {
-            count++;
-        }
+        // A surrogate pair represents one scalar, not two. Preserve the
+        // enumerator's treatment of isolated code units as one replacement.
+        if (buffer.Length >= 16 && buffer.IndexOfAnyInRange('\ud800', '\udfff') < 0)
+            return buffer.Length;
 
+        var count = buffer.Length;
+        for (var index = 0; index + 1 < buffer.Length; index++)
+        {
+            if (char.IsSurrogatePair(buffer[index], buffer[index + 1]))
+            {
+                count--;
+                index++;
+            }
+        }
         return count;
     }
 
