@@ -52,7 +52,7 @@ internal static class BuiltinFileSystemHelpers
         return Encoding.GetEncoding(1251);
     }
 
-    public static string[] ReadDecodedLines(string text, Action? checkCancellation = null)
+    public static IReadOnlyList<string> ReadDecodedLines(string text, Action? checkCancellation = null)
     {
         if (string.IsNullOrEmpty(text))
             return [];
@@ -65,7 +65,7 @@ internal static class BuiltinFileSystemHelpers
             if (reader.ReadLine() is not { } line) break;
             lines.Add(line);
         }
-        return lines.ToArray();
+        return lines;
     }
 
     public static void CopyDirectory(string sourceDir, string destDir, bool overwrite, Action? checkCancellation = null)
