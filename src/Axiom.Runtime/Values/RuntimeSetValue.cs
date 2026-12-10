@@ -186,7 +186,23 @@ public sealed class RuntimeSetValue
         var hidden = _entries.Count - visible;
         // Do not propagate an oversized, potentially abandoned suffix
         // into a new owner. Existing owners remain completely untouched.
-        return hidden >= 1024 && hidden > visible;
+        if (hidden >= 1024 && hidden > visible)
+            return true;
+        return hidden > 0 && hidden <= 1024 && Type.ElementType == TypeSymbol.String
+            && HasHeavyHiddenStrings(visible);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private bool HasHeavyHiddenStrings(int visible)
+    {
+        // A short suffix can still retain a very large UTF-16 payload.
+        var remaining = Math.Max(131072L, (long)visible * 32);
+        for (var i = visible; i < _entries.Count; i++)
+        {
+            remaining -= _entries[i]?.Text?.Length ?? 0;
+            if (remaining <= 0) return true;
+        }
+        return false;
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

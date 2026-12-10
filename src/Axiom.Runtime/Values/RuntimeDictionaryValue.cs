@@ -101,7 +101,43 @@ public sealed class RuntimeDictionaryValue
         // Compare with physical slots, not live count: structural deltas
         // and tombstones must not look like a large abandoned suffix.
         var hiddenKeys = _indexByKey.Count - visible;
-        return hiddenKeys >= 1024 && hiddenKeys > visible;
+        if (hiddenKeys >= 1024 && hiddenKeys > visible)
+            return true;
+        return (hidden > 0 && hidden <= 1024 || hidden <= 0 && hiddenKeys > 0
+            && hiddenKeys <= 1024 && visible <= 8192 && Type.KeyType == TypeSymbol.String)
+            && HasHeavyHiddenStrings(visible, hidden);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool HasHeavyHiddenStrings(int visible, int hidden)
+    {
+        // Bounded heuristic: estimate UTF-16 payload, not object-graph size.
+        // Copying a visible prefix also costs memory, so scale with its size.
+        var remaining = Math.Max(131072L, (long)visible * 32);
+        if (hidden > 0)
+        {
+            for (var i = visible; i < _entries.Count; i++)
+            {
+                if (_entries[i] is not { } entry) continue;
+                var key = entry.Key.Text;
+                remaining -= key?.Length ?? 0;
+                if (entry.Value.Value is string text && !ReferenceEquals(key, text))
+                    remaining -= text.Length;
+                if (remaining <= 0) return true;
+            }
+        }
+        else
+        {
+            // A flattened prefix can retain only the sibling's index. Its
+            // positions still identify future keys; scan only modest indexes.
+            foreach (var pair in _indexByKey)
+            {
+                if (pair.Value >= visible)
+                    remaining -= pair.Key.Text?.Length ?? 0;
+                if (remaining <= 0) return true;
+            }
+        }
+        return false;
     }
 
     private static bool IsShareableValue(RuntimeValue value)
