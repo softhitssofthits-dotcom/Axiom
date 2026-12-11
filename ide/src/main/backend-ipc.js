@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const { BackendClient } = require('./backend-client');
 const { sourceFingerprint } = require('./backend-fingerprint');
 const { resolveHostPath } = require('./host-ensure');
+const { ensureStandaloneRunner } = require('./standalone-ensure');
 const { CanvasWindow } = require('./canvas-window');
 const { sameSourceText } = require('./file-service');
 const { portableRuntime } = require('./portable-runtime');
@@ -70,7 +71,7 @@ function setupBackendIpc(logger) {
   });
   handle('backend-language-metadata', () => getClient().request('language.metadata'));
   handle('backend-document', async (method, snapshot) => {
-    if (!['document.structure', 'document.compile', 'document.exportBytecode', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
+    if (!['document.structure', 'document.compile', 'document.exportBytecode', 'document.exportExecutable', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
         !snapshot || typeof snapshot.sourceText !== 'string' || typeof snapshot.documentId !== 'string' ||
         !Number.isInteger(snapshot.documentRevision) || snapshot.documentRevision < 0 || snapshot.documentRevision > 2147483647 ||
         !validateProjectDocuments(snapshot.sourceFilePath,snapshot.projectDocuments,snapshot.documentId))
@@ -79,7 +80,9 @@ function setupBackendIpc(logger) {
       !['document.navigation','document.analyse','document.compile'].includes(method)||typeof snapshot.navigationEntryPath!=='string'||!path.isAbsolute(snapshot.navigationEntryPath)||
       typeof snapshot.sourceFilePath!=='string'||path.dirname(path.resolve(snapshot.navigationEntryPath)).toLowerCase()!==path.dirname(path.resolve(snapshot.sourceFilePath)).toLowerCase()||
       path.extname(snapshot.navigationEntryPath).toLowerCase()!=='.axm'))throw new Error('Недопустимая точка входа навигации.');
-    if (method === 'document.exportBytecode') {
+    if (method === 'document.exportBytecode' || method === 'document.exportExecutable') {
+      const executable = method === 'document.exportExecutable';
+      const extension = executable ? '.exe' : '.axbc';
       if (sessionId || exportingBytecode) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
       const source = snapshot.projectFilePath || snapshot.sourceFilePath;
       if (source != null && (typeof source !== 'string' || !path.isAbsolute(source) ||
@@ -88,14 +91,16 @@ function setupBackendIpc(logger) {
       const window = BrowserWindow.fromWebContents(owner);
       exportingBytecode = true;
       try {
-        const defaultPath = source ? source.slice(0, -path.extname(source).length) + '.axbc' : 'program.axbc';
-        const selected = await dialog.showSaveDialog(window, {defaultPath, filters:[{name:'Axiom Bytecode',extensions:['axbc']}]});
+        const defaultPath = source ? source.slice(0, -path.extname(source).length) + extension : 'program' + extension;
+        const selected = await dialog.showSaveDialog(window, {defaultPath, filters:[{name:executable ? 'Windows EXE' : 'Axiom Bytecode',extensions:[extension.slice(1)]}]});
         if (selected.canceled || !selected.filePath)
           return {documentId:snapshot.documentId,documentRevision:snapshot.documentRevision,canceled:true};
         if (sessionId || !window || window.isDestroyed())
           throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
-        if (!path.isAbsolute(selected.filePath) || path.extname(selected.filePath).toLowerCase() !== '.axbc')
-          throw new Error('Ожидался файл .axbc.');
+        if (!path.isAbsolute(selected.filePath) || path.extname(selected.filePath).toLowerCase() !== extension)
+          throw new Error('Ожидался файл ' + extension + '.');
+        if (executable) await ensureStandaloneRunner(root, resolveHostPath(process.env, root));
+        if (sessionId || window.isDestroyed()) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
         return await getClient().request(method, {...snapshot,outputPath:selected.filePath});
       } finally { exportingBytecode = false; }
     }

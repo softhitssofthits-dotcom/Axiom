@@ -239,6 +239,7 @@ class AxiomIDE {
       case 'run': this.run(); break;
       case 'check': this.check(true); break;
       case 'export-bytecode': return this.exportBytecode();
+      case 'export-executable': return this.exportBytecode(true);
       case 'run-bytecode': return this.runBytecode();
       case 'stop': this.stop(); break;
       case 'toggle-output': this.togglePanel(); break;
@@ -379,7 +380,9 @@ class AxiomIDE {
 
   check(...args) { return window.AxiomEditorBackground.check.apply(this, args); }
 
-  async exportBytecode() {
+  async exportBytecode(executable = false) {
+    const exported = executable ? "status.exeExported" : "status.bytecodeExported";
+    const exportedSnapshot = executable ? "status.exeExportedSnapshot" : "status.bytecodeExportedSnapshot";
     if (this.running || this._exportBytecodeBusy) return;
     this._exportBytecodeBusy = true;
     try {
@@ -403,14 +406,14 @@ class AxiomIDE {
         !entry.model.isDisposed?.() && entry.revision === snapshot.documentRevision &&
         entry.model.getValue() === snapshot.sourceText && project.isCurrent() &&
         this.projectSession?.analysisContext() === context && this.runTarget() === target;
-      const response = await API.documentCommand('document.exportBytecode', snapshot);
+      const response = await API.documentCommand(executable ? 'document.exportExecutable' : 'document.exportBytecode', snapshot);
       if (!response.ok) throw new Error(response.error?.message || I18N.t('status.bytecodeExportFailed'));
       const r = response.payload;
       if (r.documentId !== snapshot.documentId || r.documentRevision !== snapshot.documentRevision)
         throw new Error(I18N.t('status.bytecodeExportFailed'));
       if (r.canceled) return;
       if (r.status === 'Success' && r.exportedPath) {
-        this.setStatus(I18N.t(current() ? 'status.bytecodeExported' : 'status.bytecodeExportedSnapshot', r.exportedPath));
+        this.setStatus(I18N.t(current() ? exported : exportedSnapshot, r.exportedPath));
         return r;
       }
       if (current() && Array.isArray(r.diagnostics) && r.diagnostics.some(d => d.severity === 'error')) {

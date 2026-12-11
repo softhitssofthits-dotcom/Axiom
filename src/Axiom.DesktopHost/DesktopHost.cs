@@ -250,8 +250,8 @@ internal sealed class DesktopHost : IDisposable
                     using (var metadata = JsonDocument.Parse(Axiom.Semantics.AxiomLanguageMetadata.ToJson()))
                         Respond(id, metadata.RootElement.Clone());
                     break;
-                case "document.graphicsCapability": case "document.structure": case "document.compile": case "document.exportBytecode": case "document.analyse": case "document.hover": case "document.navigation": case "document.format": case "document.editTransition": case "document.normalizeIdentifiers":
-                    if (_sessionId is not null && method is ("document.compile" or "document.exportBytecode")) throw new HostError("BUSY", "Программа ещё выполняется.");
+                case "document.graphicsCapability": case "document.structure": case "document.compile": case "document.exportBytecode": case "document.exportExecutable": case "document.analyse": case "document.hover": case "document.navigation": case "document.format": case "document.editTransition": case "document.normalizeIdentifiers":
+                    if (_sessionId is not null && method is ("document.compile" or "document.exportBytecode" or "document.exportExecutable")) throw new HostError("BUSY", "Программа ещё выполняется.");
                     if (_documentRequests >= 8) throw new HostError("BUSY", "Слишком много запросов документа.");
                     _documentRequests++;
                     var requestId = id;

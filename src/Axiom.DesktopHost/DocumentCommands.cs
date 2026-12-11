@@ -43,12 +43,13 @@ internal static class DocumentCommands
         var project=snapshot.ProjectFilePath is null?null:AxiomProject.Load(snapshot.ProjectFilePath);
         IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open,syntaxCache) : SourceProject.LoadDependencies(text,file,open,syntaxCache:syntaxCache);
         string? exportPath = null;
-        if (method == "document.exportBytecode")
+        var executable = method == "document.exportExecutable";
+        if (method is "document.exportBytecode" or "document.exportExecutable")
         {
             exportPath = payload.GetProperty("outputPath").GetString();
             if (string.IsNullOrWhiteSpace(exportPath) || !Path.IsPathFullyQualified(exportPath) ||
-                !Path.GetExtension(exportPath).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("Ожидался полный путь файла .axbc.");
+                !Path.GetExtension(exportPath).Equals(executable ? StandaloneProgramFile.Extension : BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException(executable ? "Ожидался полный путь файла .exe." : "Ожидался полный путь файла .axbc.");
             if (project is not null)
             {
                 project.RequireEntry();
@@ -143,10 +144,16 @@ internal static class DocumentCommands
                     sourceFilePath = item.SourceFilePath ?? snapshot.SourceFilePath,
                     severity = d.Severity.ToString().ToLowerInvariant() };
             }).ToArray();
-        if (method == "document.exportBytecode")
+        if (method is "document.exportBytecode" or "document.exportExecutable")
         {
             if (result.Succeeded)
-                BytecodeProgramFile.Save(exportPath!, result.CompiledProgram!.BytecodeModule!);
+            {
+                var module = result.CompiledProgram!.BytecodeModule!;
+                if (executable)
+                    StandaloneProgramFile.Save(exportPath!, Path.Combine(AppContext.BaseDirectory, StandaloneProgramFile.TemplateFileName), module);
+                else
+                    BytecodeProgramFile.Save(exportPath!, module);
+            }
             return new { snapshot.DocumentId, snapshot.DocumentRevision,
                 status = result.Status.ToString(), diagnostics, exportedPath = result.Succeeded ? exportPath : null };
         }
