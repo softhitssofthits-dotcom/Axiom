@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using Axiom.Core;
 using Axiom.Semantics;
 
@@ -26,11 +25,6 @@ public static partial class BytecodeModuleSerializer
 
     private const string SupportedCompatibilityToken = "axiom-bytecode-v1";
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        WriteIndented = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
 
     public static BytecodeModuleArtifact ToArtifact(BytecodeModule module) => ToArtifact(module, CurrentArtifactSchemaVersion);
 
@@ -59,20 +53,20 @@ public static partial class BytecodeModuleSerializer
     public static string SerializeToJson(BytecodeModule module, int schemaVersion)
     {
         var artifact = ToArtifact(module, schemaVersion);
-        return JsonSerializer.Serialize(artifact, JsonOptions);
+        return JsonSerializer.Serialize(artifact, BytecodeJsonContext.Default.BytecodeModuleArtifact);
     }
 
     public static BytecodeModuleArtifact DeserializeArtifactFromJson(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        return JsonSerializer.Deserialize<BytecodeModuleArtifact>(json, JsonOptions)
+        return JsonSerializer.Deserialize(json, BytecodeJsonContext.Default.BytecodeModuleArtifact)
             ?? throw new InvalidOperationException("JSON-снимок байткода не содержит корневой объект модуля.");
     }
 
     public static BytecodeModuleArtifact DeserializeArtifactFromJson(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        return JsonSerializer.Deserialize<BytecodeModuleArtifact>(stream, JsonOptions)
+        return JsonSerializer.Deserialize(stream, BytecodeJsonContext.Default.BytecodeModuleArtifact)
             ?? throw new InvalidOperationException("JSON-снимок байткода не содержит корневой объект модуля.");
     }
 
@@ -166,7 +160,7 @@ public static partial class BytecodeModuleSerializer
         ArgumentNullException.ThrowIfNull(stream);
 
         var artifact = ToArtifact(module);
-        JsonSerializer.Serialize(stream, artifact, JsonOptions);
+        JsonSerializer.Serialize(stream, artifact, BytecodeJsonContext.Default.BytecodeModuleArtifact);
     }
 
     private static BytecodeHeader FromArtifact(BytecodeHeaderArtifact header)
