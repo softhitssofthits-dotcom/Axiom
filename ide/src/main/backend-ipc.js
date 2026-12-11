@@ -1,4 +1,4 @@
-const { ipcMain, BrowserWindow } = require('electron');
+const { ipcMain, BrowserWindow, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -20,6 +20,7 @@ let sessionId;
 let graphicsSessionId;
 let closing;
 let recovering;
+let exportingBytecode = false;
 const canvas = new CanvasWindow({
   acknowledge: (id, frameId) => id === graphicsSessionId ? getClient().request('graphics.ack', { frameId }, id) : Promise.resolve(),
   stop: id => id === sessionId ? getClient().request('execution.stop', {}, id) : Promise.resolve(),
@@ -68,8 +69,8 @@ function setupBackendIpc(logger) {
     return getClient().request(method,payload);
   });
   handle('backend-language-metadata', () => getClient().request('language.metadata'));
-  handle('backend-document', (method, snapshot) => {
-    if (!['document.structure', 'document.compile', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
+  handle('backend-document', async (method, snapshot) => {
+    if (!['document.structure', 'document.compile', 'document.exportBytecode', 'document.analyse', 'document.hover', 'document.navigation', 'document.format', 'document.editTransition', 'document.normalizeIdentifiers'].includes(method) ||
         !snapshot || typeof snapshot.sourceText !== 'string' || typeof snapshot.documentId !== 'string' ||
         !Number.isInteger(snapshot.documentRevision) || snapshot.documentRevision < 0 || snapshot.documentRevision > 2147483647 ||
         !validateProjectDocuments(snapshot.sourceFilePath,snapshot.projectDocuments,snapshot.documentId))
@@ -78,9 +79,30 @@ function setupBackendIpc(logger) {
       !['document.navigation','document.analyse','document.compile'].includes(method)||typeof snapshot.navigationEntryPath!=='string'||!path.isAbsolute(snapshot.navigationEntryPath)||
       typeof snapshot.sourceFilePath!=='string'||path.dirname(path.resolve(snapshot.navigationEntryPath)).toLowerCase()!==path.dirname(path.resolve(snapshot.sourceFilePath)).toLowerCase()||
       path.extname(snapshot.navigationEntryPath).toLowerCase()!=='.axm'))throw new Error('Недопустимая точка входа навигации.');
+    if (method === 'document.exportBytecode') {
+      if (sessionId || exportingBytecode) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
+      const source = snapshot.projectFilePath || snapshot.sourceFilePath;
+      if (source != null && (typeof source !== 'string' || !path.isAbsolute(source) ||
+          !['.axm','.axproj'].includes(path.extname(source).toLowerCase())))
+        throw new Error('Недопустимый путь исходного документа.');
+      const window = BrowserWindow.fromWebContents(owner);
+      exportingBytecode = true;
+      try {
+        const defaultPath = source ? source.slice(0, -path.extname(source).length) + '.axbc' : 'program.axbc';
+        const selected = await dialog.showSaveDialog(window, {defaultPath, filters:[{name:'Axiom Bytecode',extensions:['axbc']}]});
+        if (selected.canceled || !selected.filePath)
+          return {documentId:snapshot.documentId,documentRevision:snapshot.documentRevision,canceled:true};
+        if (sessionId || !window || window.isDestroyed())
+          throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
+        if (!path.isAbsolute(selected.filePath) || path.extname(selected.filePath).toLowerCase() !== '.axbc')
+          throw new Error('Ожидался файл .axbc.');
+        return await getClient().request(method, {...snapshot,outputPath:selected.filePath});
+      } finally { exportingBytecode = false; }
+    }
     return getClient().request(method, snapshot);
   });
   handle('backend-start', async document => {
+    if (exportingBytecode) throw Object.assign(new Error('Выполняется экспорт байт-кода.'), {code:'BUSY'});
     if (sessionId) throw Object.assign(new Error('Программа ещё выполняется.'), { code: 'BUSY' });
     if (!document || typeof document.sourceFilePath !== 'string' || !path.isAbsolute(document.sourceFilePath) || typeof document.sourceText !== 'string' ||
         !Number.isSafeInteger(document.documentRevision) || document.documentRevision < 0 || typeof document.documentId !== 'string' ||

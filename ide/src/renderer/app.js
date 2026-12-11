@@ -238,6 +238,7 @@ class AxiomIDE {
       case 'format-modern': this.setFormattingStyle('Modern'); break;
       case 'run': this.run(); break;
       case 'check': this.check(true); break;
+      case 'export-bytecode': return this.exportBytecode();
       case 'stop': this.stop(); break;
       case 'toggle-output': this.togglePanel(); break;
       case 'toggle-toolbar': this.setToolbarVisible(this.settings.toolbarVisible === false); break;
@@ -377,8 +378,56 @@ class AxiomIDE {
 
   check(...args) { return window.AxiomEditorBackground.check.apply(this, args); }
 
+  async exportBytecode() {
+    if (this.running || this._exportBytecodeBusy) return;
+    this._exportBytecodeBusy = true;
+    try {
+      if (this.projectSession?.descriptor) await this.projectSession.reload();
+      const target = this.runTarget();
+      if (!target) { this.promptProjectEntry(); return; }
+      if (!this.openFiles.has(target)) {
+        const origin = this.editor?.getModel();
+        await this.openFile(target, () => this.runTarget() === target && this.editor?.getModel() === origin);
+        if (this.runTarget() !== target) return;
+      }
+      const entry = this.openFiles.get(target);
+      if (this.running || !entry || entry.model.isDisposed?.()) return;
+      const project = this.openFiles.captureProject(target);
+      const projectFilePath = this.projectSession?.descriptor?.projectFilePath || null;
+      const context = this.projectSession?.analysisContext();
+      const snapshot = { documentId:entry.documentId, documentRevision:entry.revision,
+        sourceText:entry.model.getValue(), sourceFilePath:target.startsWith('untitled') ? null : target,
+        projectDocuments:project.documents, projectFilePath };
+      const current = () => this.openFiles.get(target) === entry && entry.path === target &&
+        !entry.model.isDisposed?.() && entry.revision === snapshot.documentRevision &&
+        entry.model.getValue() === snapshot.sourceText && project.isCurrent() &&
+        this.projectSession?.analysisContext() === context && this.runTarget() === target;
+      const response = await API.documentCommand('document.exportBytecode', snapshot);
+      if (!response.ok) throw new Error(response.error?.message || I18N.t('status.bytecodeExportFailed'));
+      const r = response.payload;
+      if (r.documentId !== snapshot.documentId || r.documentRevision !== snapshot.documentRevision)
+        throw new Error(I18N.t('status.bytecodeExportFailed'));
+      if (r.canceled) return;
+      if (r.status === 'Success' && r.exportedPath) {
+        this.setStatus(I18N.t(current() ? 'status.bytecodeExported' : 'status.bytecodeExportedSnapshot', r.exportedPath));
+        return r;
+      }
+      if (current() && Array.isArray(r.diagnostics) && r.diagnostics.some(d => d.severity === 'error')) {
+        r.diagnostics.forEach(d => { d.file = d.sourceFilePath || target; d.col = d.column; });
+        this.applyDiagnostics(r.diagnostics, true, target);
+        this.switchPanel('diagnostics');
+        this.setStatus(I18N.t('status.bytecodeExportFailed'));
+      } else {
+        this.showIdeProblem('status.bytecodeExportFailed', I18N.t('status.bytecodeMissing'));
+      }
+      return r;
+    } catch (error) {
+      this.showIdeProblem('status.bytecodeExportFailed', error?.message || String(error));
+    } finally { this._exportBytecodeBusy = false; }
+  }
+
   async run(launchKind = 'run', stopFirst = true, currentFile = false) {
-    if (this.running) return;
+    if (this.running || this._exportBytecodeBusy) return;
     if(this.projectSession?.descriptor&&!currentFile){try{await this.projectSession.reload();}catch(error){this.showIdeProblem('project.failed',error.message);return;}}
     let target = currentFile?this.activeFile:this.runTarget();
     if (!target) { this.promptProjectEntry(); return; }

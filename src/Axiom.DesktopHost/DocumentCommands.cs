@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text.Json;
 using Axiom.Execution;
+using Axiom.Bytecode;
 using Axiom.Formatting;
 using Axiom.Ide.Contracts;
 using Axiom.Ide.Models;
@@ -41,6 +42,21 @@ internal static class DocumentCommands
         var projectDocuments = ProjectSnapshot.Validate(snapshot.SourceFilePath,snapshot.ProjectDocuments,snapshot.DocumentId);
         var project=snapshot.ProjectFilePath is null?null:AxiomProject.Load(snapshot.ProjectFilePath);
         IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open,syntaxCache) : SourceProject.LoadDependencies(text,file,open,syntaxCache:syntaxCache);
+        string? exportPath = null;
+        if (method == "document.exportBytecode")
+        {
+            exportPath = payload.GetProperty("outputPath").GetString();
+            if (string.IsNullOrWhiteSpace(exportPath) || !Path.IsPathFullyQualified(exportPath) ||
+                !Path.GetExtension(exportPath).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Ожидался полный путь файла .axbc.");
+            if (project is not null)
+            {
+                project.RequireEntry();
+                if (snapshot.SourceFilePath is null || !AxiomProject.PathComparer.Equals(
+                    Path.GetFullPath(snapshot.SourceFilePath), project.EntryPath))
+                    throw new ArgumentException("Точка входа проекта изменилась. Повторите компиляцию.");
+            }
+        }
         var openDocuments = projectDocuments.Select(document=>new SourceDocument(document.SourceFilePath,document.SourceText)).ToArray();
         var entryText = snapshot.SourceText;
         var entryPath = snapshot.SourceFilePath;
@@ -127,6 +143,13 @@ internal static class DocumentCommands
                     sourceFilePath = item.SourceFilePath ?? snapshot.SourceFilePath,
                     severity = d.Severity.ToString().ToLowerInvariant() };
             }).ToArray();
+        if (method == "document.exportBytecode")
+        {
+            if (result.Succeeded)
+                BytecodeProgramFile.Save(exportPath!, result.CompiledProgram!.BytecodeModule!);
+            return new { snapshot.DocumentId, snapshot.DocumentRevision,
+                status = result.Status.ToString(), diagnostics, exportedPath = result.Succeeded ? exportPath : null };
+        }
         return new { snapshot.DocumentId, snapshot.DocumentRevision,
             status = result.Status.ToString(), diagnostics };
     }
