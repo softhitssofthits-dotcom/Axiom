@@ -18,7 +18,20 @@ DIM count AS INTEGER = 10
 AddOne(count)
 PRINT count</code></pre><p>Программа выводит:</p><pre><code>11</code></pre><p>Параметр связан с самой переменной <code>count</code>, поэтому присваивание внутри процедуры изменило её, а не локальную копию. После возврата управления <code>PRINT</code> читает уже новое значение.</p></section>
 <section class="article-section"><h2>Ограничения</h2><p>Само объявление тело не выполняет: инструкции составляют тело процедуры и выполняются только при вызове. SUB не может быть значением выражения или значением функционального типа, поэтому RETURN внутри процедуры записывается без выражения.</p></section>
-<section class="article-section" id="optional-parameters"><h2>Необязательные параметры</h2><p>SUB поддерживает значения по умолчанию, например <code>SUB Show(count AS INTEGER = 1)</code>. Правила типов, пропуска аргументов и передачи BYREF/BYVAL совпадают с <a href="function.html#optional-parameters">правилами FUNCTION</a>.</p></section>
+<section class="article-section" id="optional-parameters"><h2>Необязательные параметры</h2><p>Значение по умолчанию в SUB записывается после типа параметра знаком =. Обязательные параметры должны стоять раньше необязательных, а пропускать разрешено только последние аргументы. Допустимые типы и выражения перечислены в статье <a href="function.html#optional-parameters">FUNCTION: необязательные параметры</a>.</p><p>Особенно важно различать пропущенный и явно переданный BYREF. В следующем примере процедура изменяет общий счётчик и величину прибавки:</p><pre><code class="language-axiom">SUB Increase(BYREF total AS INTEGER, BYREF amount AS INTEGER = 2)
+    total = total + amount
+    amount = amount + 1
+END SUB
+DIM counter AS INTEGER = 0
+DIM stepValue AS INTEGER = 5
+Increase(counter)
+Increase(counter)
+PRINT counter
+Increase(counter, stepValue)
+PRINT counter
+PRINT stepValue</code></pre><p>Программа выводит:</p><pre><code>4
+9
+6</code></pre><p>Первые два вызова не передают amount, поэтому каждый раз создаётся временная ячейка со значением 2. Счётчик увеличивается дважды на 2, а изменение временной ячейки внутри процедуры не влияет на следующий вызов. В третьем вызове amount связан с переменной stepValue: к счётчику прибавляется 5, а stepValue становится равной 6. Явно переданный BYREF по-прежнему должен быть изменяемой переменной того же типа.</p><p>Без BYREF необязательный параметр передаётся по значению, как и обычный BYVAL. Пропущенный аргумент не меняет обычного правила передачи остальных аргументов.</p></section>
 <section class="article-section" id="array-parameters"><h2>Параметры-массивы</h2><p>Именованный параметр массива записывается со скобками после имени; AS задаёт тип элемента. Одна запятая внутри суффикса задаёт два измерения. Модификаторы BYVAL и BYREF сохраняют назначение:</p><pre><code class="language-axiom">&lt;имя параметра&gt;[] AS &lt;тип элемента&gt;</code></pre><pre><code class="language-axiom">BYVAL &lt;имя параметра&gt;[] AS &lt;тип элемента&gt;</code></pre><pre><code class="language-axiom">BYREF &lt;имя параметра&gt;[] AS &lt;тип элемента&gt;</code></pre><pre><code class="language-axiom">&lt;имя параметра&gt;[,] AS &lt;тип элемента&gt;</code></pre><p>В теле подпрограммы и при вызове массивное имя требует [] для передачи массива целиком; индекс выбирает элемент. Например:</p><pre><code class="language-axiom">SUB ShowBasket(values[] AS STRING)
     PRINT values[2]
 END SUB

@@ -56,6 +56,31 @@ PRINT counter.Current()</code></pre><p>Ожидаемый вывод:</p><pre><c
         &lt;инструкции&gt;
     END SUB
 END TYPE</code></pre><p>Поля задают структуру записи; параметры задают входные аргументы конструктора по обычному договору SUB. Перед входом в New поля уже имеют начальные значения. Инструкции конструктора могут менять поля через SELF. Поддержаны несколько перегрузок New с разными сигнатурами; наиболее точное совпадение типов выбирается до допустимых преобразований.</p></section>
+<section class="article-section" id="optional-parameters"><h2>Необязательные параметры методов и конструкторов</h2><p>В методах FUNCTION и SUB, а также в конструкторе SUB New, после типа параметра можно указать значение по умолчанию. Прямой вызов метода или создание экземпляра с пропущенными последними аргументами подчиняются тем же правилам, что и обычные подпрограммы. SELF остаётся неявным получателем и не включается в список аргументов.</p><p>Если подходят несколько перегрузок, сначала учитывается точность совпадения типов переданных аргументов. Среди одинаково точных перегрузок выбирается та, которая требует меньше подстановок значений по умолчанию. Если после этого остаются равноценные кандидаты, вызов неоднозначен (MB2033).</p><pre><code class="language-axiom">TYPE Counter
+    Value AS INTEGER
+    SUB New(value AS INTEGER = 10)
+        SELF.Value = value
+    END SUB
+    SUB Increase(amount AS INTEGER = ABS(-2))
+        SELF.Value = SELF.Value + amount
+    END SUB
+    FUNCTION Read() AS INTEGER
+        RETURN SELF.Value
+    END FUNCTION
+    FUNCTION Read(offset AS INTEGER = 99) AS INTEGER
+        RETURN SELF.Value + offset
+    END FUNCTION
+END TYPE
+DIM item AS Counter = Counter()
+PRINT item.Read()
+item.Increase()
+PRINT item.Read()
+PRINT item.Read(3)
+DIM another AS Counter = Counter(20)
+PRINT another.Read()</code></pre><p>Программа выводит:</p><pre><code>10
+12
+15
+20</code></pre><p>Вызов Counter() использует значение 10 в New. Метод Increase() прибавляет 2. Для Read() выбирается форма без параметров, а Read(3) вызывает перегрузку с offset. При Counter(20) значение конструктора передаётся явно.</p><p>Необязательные параметры отличаются от начальных значений полей TYPE: поле по-прежнему принимает только совместимый константный литерал, а для параметра разрешены <a href="function.html#optional-parameters">константные выражения</a> в установленном объёме. Правила BYVAL и BYREF не меняются.</p></section>
 <section class="article-section" id="invariant"><h2>Проверка IsValid</h2><pre><code class="language-axiom">FUNCTION IsValid() AS BOOLEAN
     RETURN &lt;условие&gt;
 END FUNCTION</code></pre><p>Метод IsValid не принимает видимых параметров и возвращает BOOLEAN. Условие проверяет текущие поля через SELF. После успешного конструктора проверка вызывается автоматически; FALSE вызывает MB3005 и отклоняет создание. Именованный литерал, DIM и позиционный литерал без конструктора этой проверки не вызывают.</p><pre><code class="language-axiom">TYPE Person
