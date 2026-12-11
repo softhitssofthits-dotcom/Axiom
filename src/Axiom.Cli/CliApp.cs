@@ -26,8 +26,8 @@ internal static partial class CliApp
         usage: axiom <command> [options] <file>
           commands: run | compile | package | check | fmt | metadata | migrate-arrays
           projects: run/check/compile принимают .axproj; fmt работает с исходниками .axm
-          compile <file.axm|file.axproj> [-o file.axbc|file.exe] [--runner file.exe]
-          package <file.axbc> [-o file.exe] [--runner file.exe]
+          compile <file.axm|file.axproj> [-o file.axbc|file.exe] [--runner file.exe] [--embed-resources]
+          package <file.axbc> [-o file.exe] [--runner file.exe] [--resources-from file.axproj]
           run <file.axbc> [--resource-dir directory]
           options:  --json    машинно-читаемые диагностики (check) или результат миграции (migrate-arrays)
                     --stdin   читать источник из stdin (check, fmt, migrate-arrays)

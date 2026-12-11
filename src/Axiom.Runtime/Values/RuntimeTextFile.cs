@@ -28,14 +28,14 @@ public sealed partial class RuntimeTextFile : IDisposable
     private long _length;
     private bool _disposed;
 
-    public RuntimeTextFile(string path, RuntimeTextFileMode mode, Encoding encoding, string? explicitEncodingName = null, Action? checkCancellation = null)
+    public RuntimeTextFile(string path, RuntimeTextFileMode mode, Encoding encoding, string? explicitEncodingName = null, Action? checkCancellation = null, string? logicalPath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(encoding);
 
         _checkCancellation = checkCancellation;
         _checkCancellation?.Invoke();
-        Path = path;
+        Path = logicalPath ?? path;
         Mode = mode;
         _encoding = explicitEncodingName is null ? encoding : BuiltinTextEncodingHelpers.Resolve(explicitEncodingName);
         _strictEncoding = CreateStrictEncoding(_encoding);

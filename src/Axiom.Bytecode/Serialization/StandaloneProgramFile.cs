@@ -13,7 +13,9 @@ public static class StandaloneProgramFile
     public const string Extension = ".exe";
     public const string TemplateFileName = "axiom-runner.exe";
     private const int FooterSize = 56;
+    private const int ResourceHeaderSize = 40;
     private static ReadOnlySpan<byte> Magic => "AXEXE001"u8;
+    private static ReadOnlySpan<byte> ResourceMagic => "AXEXE002"u8;
     private static readonly byte[] CompilerIdentity = SHA256.HashData(Encoding.UTF8.GetBytes(AxiomVersionInfo.CompilerVersion));
 
     /// <summary>Only the published runner itself calls this build-time operation.</summary>
@@ -33,22 +35,33 @@ public static class StandaloneProgramFile
     }
 
     /// <summary>Package a validated bytecode module using the matching runner, without SDK invocation.</summary>
-    public static void Save(string path, string templatePath, BytecodeModule module)
+    public static void Save(string path, string templatePath, BytecodeModule module, IReadOnlyList<StandaloneResource>? resources = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         using var runner = OpenSource(templatePath, path);
         if (GetImagePayloadEnd(runner) != runner.Length)
             throw new InvalidDataException("Шаблон runner должен быть неподписанным.");
-        if (ReadFooter(runner, runner.Length - FooterSize) != 0)
+        if (ReadFooter(runner, runner.Length - FooterSize, out var resourceTemplate) != 0 || resourceTemplate)
             throw new InvalidDataException("Ожидался шаблон runner без программы.");
         var runnerLength = runner.Length - FooterSize;
+        using var archive = resources is { Count: > 0 } ? StandaloneResourceArchive.Create(resources, path, templatePath) : null;
         WriteAtomic(path, output =>
         {
             runner.Position = 0;
             CopyExactly(runner, output, runnerLength);
             var before = output.Position;
             BytecodeProgramFile.Write(output, module);
-            WriteFooter(output, output.Position - before);
+            var bytecodeLength = output.Position - before;
+            if (archive is not null)
+            {
+                Span<byte> header = stackalloc byte[ResourceHeaderSize];
+                BinaryPrimitives.WriteInt64LittleEndian(header, archive.Length);
+                SHA256.HashData(archive, header[8..]);
+                archive.Position = 0;
+                archive.CopyTo(output);
+                output.Write(header);
+            }
+            WriteFooter(output, bytecodeLength, archive is not null);
         });
     }
 
@@ -59,15 +72,45 @@ public static class StandaloneProgramFile
     }
 
     /// <summary>Read AXBC directly from the executable; no temporary bytecode file.</summary>
-    public static BytecodeModule Load(string path)
+    public static BytecodeModule Load(string path) => ReadPackage(path, extract: false).Module;
+
+    /// <summary>Validate the executable and extract its selected resources for one run.</summary>
+    public static StandaloneProgramPackage LoadPackage(string path) => ReadPackage(path, extract: true);
+
+    private static StandaloneProgramPackage ReadPackage(string path, bool extract)
     {
         using var stream = File.OpenRead(path);
         var footerOffset = FindFooter(stream, GetImagePayloadEnd(stream));
-        var length = ReadFooter(stream, footerOffset);
+        var length = ReadFooter(stream, footerOffset, out var hasResources);
         if (length == 0)
             throw new InvalidDataException("Шаблон Axiom не содержит программы.");
-        stream.Position = footerOffset - length;
-        return BytecodeProgramFile.Read(stream, length);
+        if (!hasResources)
+        {
+            stream.Position = footerOffset - length;
+            return new StandaloneProgramPackage(BytecodeProgramFile.Read(stream, length), null);
+        }
+
+        var metadataOffset = footerOffset - ResourceHeaderSize;
+        if (metadataOffset <= length)
+            throw new InvalidDataException("Неверная граница архива ресурсов EXE.");
+        Span<byte> header = stackalloc byte[ResourceHeaderSize];
+        stream.Position = metadataOffset;
+        stream.ReadExactly(header);
+        var archiveLength = BinaryPrimitives.ReadInt64LittleEndian(header);
+        if (archiveLength <= 0 || archiveLength > StandaloneResourceArchive.MaxArchiveBytes ||
+            archiveLength >= metadataOffset - length)
+            throw new InvalidDataException("Неверная длина архива ресурсов EXE.");
+        var archiveOffset = metadataOffset - archiveLength;
+        stream.Position = archiveOffset - length;
+        var module = BytecodeProgramFile.Read(stream, length);
+        using var archive = new ResourceArchiveSlice(stream, archiveOffset, archiveLength);
+        Span<byte> digest = stackalloc byte[32];
+        SHA256.HashData(archive, digest);
+        if (!CryptographicOperations.FixedTimeEquals(digest, header[8..]))
+            throw new InvalidDataException("Нарушена целостность встроенных ресурсов (SHA-256).");
+        archive.Position = 0;
+        var directory = StandaloneResourceArchive.Read(archive, extract);
+        return new StandaloneProgramPackage(module, directory);
     }
 
     private static FileStream OpenSource(string source, string destination)
@@ -127,36 +170,37 @@ public static class StandaloneProgramFile
             if (offset < 0) break;
             stream.Position = offset;
             stream.ReadExactly(magic);
-            if (magic.SequenceEqual(Magic)) return offset;
+            if (magic.SequenceEqual(Magic) || magic.SequenceEqual(ResourceMagic)) return offset;
         }
         return -1;
     }
 
-    private static long ReadFooter(Stream stream, long footerOffset)
+    private static long ReadFooter(Stream stream, long footerOffset, out bool hasResources)
     {
         if (footerOffset < 0)
             throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
         Span<byte> footer = stackalloc byte[FooterSize];
         stream.Position = footerOffset;
         stream.ReadExactly(footer);
-        if (!footer[..8].SequenceEqual(Magic))
+        hasResources = footer[..8].SequenceEqual(ResourceMagic);
+        if (!hasResources && !footer[..8].SequenceEqual(Magic))
             throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
         if (BinaryPrimitives.ReadInt32LittleEndian(footer[8..]) != BytecodeProgramFile.ContainerVersion ||
             BinaryPrimitives.ReadInt32LittleEndian(footer[12..]) != BytecodeModuleSerializer.CurrentArtifactSchemaVersion ||
             !CryptographicOperations.FixedTimeEquals(CompilerIdentity, footer[24..]))
             throw new InvalidDataException("Несовместимая версия шаблона Axiom runner.");
         var length = BinaryPrimitives.ReadInt64LittleEndian(footer[16..]);
-        if (length < 0 || length > BytecodeProgramFile.MaxContainerBytes ||
+        if ((hasResources && length == 0) || length < 0 || length > BytecodeProgramFile.MaxContainerBytes ||
             (length != 0 && length < BytecodeProgramFile.HeaderSize + 1) ||
             footerOffset - length <= 0)
             throw new InvalidDataException("Неверная длина встроенного байт-кода.");
         return length;
     }
 
-    private static void WriteFooter(Stream stream, long length)
+    private static void WriteFooter(Stream stream, long length, bool hasResources = false)
     {
         Span<byte> footer = stackalloc byte[FooterSize];
-        Magic.CopyTo(footer);
+        (hasResources ? ResourceMagic : Magic).CopyTo(footer);
         BinaryPrimitives.WriteInt32LittleEndian(footer[8..], BytecodeProgramFile.ContainerVersion);
         BinaryPrimitives.WriteInt32LittleEndian(footer[12..], BytecodeModuleSerializer.CurrentArtifactSchemaVersion);
         BinaryPrimitives.WriteInt64LittleEndian(footer[16..], length);

@@ -41,6 +41,18 @@ public sealed partial class BytecodeVm
         }
     }
 
+    private string ResolveReadPath(string fullPath) =>
+        _host.EmbeddedResources?.ResolveReadPath(fullPath) ?? fullPath;
+
+    private string ResolveWritePath(string fullPath, bool directory = false) =>
+        _host.EmbeddedResources?.ResolveWritePath(fullPath, directory) ?? fullPath;
+
+    private string ReadFileSystemArgument(string functionName, string argumentName, string path, TextLocation location) =>
+        ResolveReadPath(NormalizeFileSystemArgument(functionName, argumentName, path, location));
+
+    private string WriteFileSystemArgument(string functionName, string argumentName, string path, TextLocation location, bool directory = false) =>
+        ResolveWritePath(NormalizeFileSystemArgument(functionName, argumentName, path, location), directory);
+
     private void ValidatePathArgument(string functionName, string argumentName, string path, TextLocation location)
     {
         if (path.IndexOf('\0') < 0) return;

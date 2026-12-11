@@ -10,7 +10,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            Directory.CreateDirectory(NormalizeFileSystemArgument("MAKEDIR", "path", path, location));
+            Directory.CreateDirectory(WriteFileSystemArgument("MAKEDIR", "path", path, location, directory: true));
             return RuntimeValue.FromBoolean(true);
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
@@ -24,7 +24,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = NormalizeFileSystemArgument("DELETEDIR", "path", path, location);
+            var fullPath = WriteFileSystemArgument("DELETEDIR", "path", path, location, directory: true);
             if (!Directory.Exists(fullPath))
             {
                 return RuntimeValue.FromBoolean(false);
@@ -44,7 +44,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = NormalizeFileSystemArgument("DELETEDIRRECURSIVE", "path", path, location);
+            var fullPath = WriteFileSystemArgument("DELETEDIRRECURSIVE", "path", path, location, directory: true);
             if (!Directory.Exists(fullPath))
             {
                 return RuntimeValue.FromBoolean(false);
@@ -65,7 +65,7 @@ public sealed partial class BytecodeVm
         try
         {
             var sourcePath = NormalizeFileSystemArgument("COPYDIR", "source", source, location);
-            var destinationPath = NormalizeFileSystemArgument("COPYDIR", "destination", destination, location);
+            var destinationPath = WriteFileSystemArgument("COPYDIR", "destination", destination, location, directory: true);
             EnsureDirectoryExists("COPYDIR", "source", sourcePath, location);
             BuiltinFileSystemHelpers.CopyDirectory(sourcePath, destinationPath, overwrite, ThrowIfBuiltinCancellationRequested);
             return RuntimeValue.FromBoolean(true);
@@ -85,8 +85,8 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var sourcePath = NormalizeFileSystemArgument("MOVEDIR", "source", source, location);
-            var destinationPath = NormalizeFileSystemArgument("MOVEDIR", "destination", destination, location);
+            var sourcePath = WriteFileSystemArgument("MOVEDIR", "source", source, location, directory: true);
+            var destinationPath = WriteFileSystemArgument("MOVEDIR", "destination", destination, location, directory: true);
             EnsureDirectoryExists("MOVEDIR", "source", sourcePath, location);
             Directory.Move(sourcePath, destinationPath);
             return RuntimeValue.FromBoolean(true);
@@ -106,7 +106,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var sourcePath = NormalizeFileSystemArgument("RENAMEDIR", "path", path, location);
+            var sourcePath = WriteFileSystemArgument("RENAMEDIR", "path", path, location, directory: true);
             EnsureDirectoryExists("RENAMEDIR", "path", sourcePath, location);
             EnsureSimpleFileSystemName("RENAMEDIR", "newName", newName, location);
 
@@ -117,7 +117,7 @@ public sealed partial class BytecodeVm
                 throw new RuntimeFailureException();
             }
 
-            Directory.Move(sourcePath, Path.Combine(parent, newName));
+            Directory.Move(sourcePath, ResolveWritePath(Path.Combine(parent, newName), directory: true));
             return RuntimeValue.FromBoolean(true);
         }
         catch (RuntimeFailureException)
@@ -149,7 +149,7 @@ public sealed partial class BytecodeVm
         try
         {
             var fullPath = NormalizeFileSystemArgument("CHANGEDIR", "path", path, location);
-            EnsureDirectoryExists("CHANGEDIR", "path", fullPath, location);
+            EnsureDirectoryExists("CHANGEDIR", "path", ResolveReadPath(fullPath), location);
             _host.ChangeCurrentDirectory(fullPath);
             return RuntimeValue.FromBoolean(true);
         }
@@ -169,8 +169,8 @@ public sealed partial class BytecodeVm
         try
         {
             var fullPath = NormalizeFileSystemArgument("DIRSIZE", "path", path, location);
-            EnsureDirectoryExists("DIRSIZE", "path", fullPath, location);
-            return RuntimeValue.FromLong(BuiltinFileSystemHelpers.GetDirectorySize(fullPath, ThrowIfBuiltinCancellationRequested));
+            EnsureDirectoryExists("DIRSIZE", "path", ResolveReadPath(fullPath), location);
+            return RuntimeValue.FromLong(_host.EmbeddedResources?.GetDirectorySize(fullPath, ThrowIfBuiltinCancellationRequested) ?? BuiltinFileSystemHelpers.GetDirectorySize(fullPath, ThrowIfBuiltinCancellationRequested));
         }
         catch (RuntimeFailureException)
         {

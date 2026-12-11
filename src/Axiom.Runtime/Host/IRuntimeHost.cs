@@ -3,6 +3,7 @@ namespace Axiom.Runtime;
 public interface IRuntimeHost : IInputProvider, IKeyboardInputProvider, IMouseInputProvider, IOutputWriter, IRuntimeClock, IRuntimeRandom, IGraphicsHost, IRuntimeCancellationProvider
 {
     string? ResourceBaseDirectory => null;
+    ReadOnlyResourceOverlay? EmbeddedResources => null;
 
     string CurrentDirectory => ResourceBaseDirectory ?? Environment.CurrentDirectory;
 

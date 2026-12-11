@@ -10,7 +10,7 @@ public sealed partial class BytecodeVm
         try
         {
             ValidateEncodingArgument("READFILE", encodingName, location);
-            var fullPath = NormalizeFileSystemArgument("READFILE", "path", path, location);
+            var fullPath = ReadFileSystemArgument("READFILE", "path", path, location);
             var text = encodingName is null
                 ? BuiltinFileSystemHelpers.ReadTextFileWithFallback(fullPath, ThrowIfBuiltinCancellationRequested)
                 : BuiltinTextEncodingHelpers.Read(fullPath, encodingName, ThrowIfBuiltinCancellationRequested);
@@ -28,7 +28,7 @@ public sealed partial class BytecodeVm
         try
         {
             ValidateEncodingArgument("READALLLINES", encodingName, location);
-            var fullPath = NormalizeFileSystemArgument("READALLLINES", "path", path, location);
+            var fullPath = ReadFileSystemArgument("READALLLINES", "path", path, location);
             EnsureFileExists("READALLLINES", "path", fullPath, location);
             return CreateStringArrayValue(BuiltinTextEncodingHelpers.ReadLines(fullPath, encodingName, ThrowIfBuiltinCancellationRequested));
         }
@@ -49,9 +49,9 @@ public sealed partial class BytecodeVm
         {
             ValidateEncodingArgument("WRITEFILE", encodingName, location);
             if (encodingName is null)
-                File.WriteAllText(NormalizeFileSystemArgument("WRITEFILE", "path", path, location), text, BuiltinFileSystemHelpers.FileSystemTextEncoding);
+                File.WriteAllText(WriteFileSystemArgument("WRITEFILE", "path", path, location), text, BuiltinFileSystemHelpers.FileSystemTextEncoding);
             else
-                BuiltinTextEncodingHelpers.Write(NormalizeFileSystemArgument("WRITEFILE", "path", path, location), text, encodingName, append: false, ThrowIfBuiltinCancellationRequested);
+                BuiltinTextEncodingHelpers.Write(WriteFileSystemArgument("WRITEFILE", "path", path, location), text, encodingName, append: false, ThrowIfBuiltinCancellationRequested);
             return RuntimeValue.FromBoolean(true);
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
@@ -67,9 +67,9 @@ public sealed partial class BytecodeVm
         {
             ValidateEncodingArgument("APPENDFILE", encodingName, location);
             if (encodingName is null)
-                File.AppendAllText(NormalizeFileSystemArgument("APPENDFILE", "path", path, location), text, BuiltinFileSystemHelpers.FileSystemTextEncoding);
+                File.AppendAllText(WriteFileSystemArgument("APPENDFILE", "path", path, location), text, BuiltinFileSystemHelpers.FileSystemTextEncoding);
             else
-                BuiltinTextEncodingHelpers.Write(NormalizeFileSystemArgument("APPENDFILE", "path", path, location), text, encodingName, append: true, ThrowIfBuiltinCancellationRequested);
+                BuiltinTextEncodingHelpers.Write(WriteFileSystemArgument("APPENDFILE", "path", path, location), text, encodingName, append: true, ThrowIfBuiltinCancellationRequested);
             return RuntimeValue.FromBoolean(true);
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))

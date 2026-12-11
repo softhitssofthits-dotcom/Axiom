@@ -24,8 +24,8 @@ internal static class Program
             }
             if (args.Length != 0)
                 throw new ArgumentException("Аргументы автономного EXE пока не поддерживаются.");
-            var module = StandaloneProgramFile.Load(executable);
-            return NativeProgramHost.Run(module, executable);
+            using var package = StandaloneProgramFile.LoadPackage(executable);
+            return NativeProgramHost.Run(package, executable);
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or NotSupportedException or BadImageFormatException or System.ComponentModel.Win32Exception or DllNotFoundException)

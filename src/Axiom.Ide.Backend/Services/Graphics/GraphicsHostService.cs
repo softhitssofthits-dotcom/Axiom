@@ -1090,14 +1090,14 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         try
         {
             var resolvedPath = ResolveResourcePath(path);
-            if (!File.Exists(resolvedPath))
+            if (!File.Exists(ResolveEmbeddedFile(resolvedPath)))
             {
                 return null;
             }
 
             return RuntimeTilemapValue.LoadFromTiledJson(
                 resolvedPath,
-                staticResolvedPath => LoadImageFromResolvedPath(staticResolvedPath), IsGraphicsOperationCancelled);
+                staticResolvedPath => LoadImageFromResolvedPath(staticResolvedPath), IsGraphicsOperationCancelled, ResolveEmbeddedFile);
         }
         catch (OutOfMemoryException exception)
         {
@@ -1466,7 +1466,9 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
             viewport.Bottom);
     }
 
-    private RuntimeImageValue? LoadImageFromResolvedPath(string resolvedPath) => _imageDecoder.Load(resolvedPath);
+    public Func<string, string>? EmbeddedResourceResolver { get; set; }
+    private string ResolveEmbeddedFile(string logicalPath) => EmbeddedResourceResolver?.Invoke(logicalPath) ?? logicalPath;
+    private RuntimeImageValue? LoadImageFromResolvedPath(string resolvedPath) => _imageDecoder.Load(ResolveEmbeddedFile(resolvedPath));
     private string ResolveResourcePath(string path)
     {
         if (path.IndexOf('\0') >= 0)

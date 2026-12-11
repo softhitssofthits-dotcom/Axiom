@@ -27,12 +27,15 @@ public sealed partial class BytecodeVm
 
         try
         {
+            var logicalPath = BuiltinFileSystemHelpers.NormalizeFileSystemPath(path, _host.CurrentDirectory);
+            var mode = ReadOpenMode(instruction.GetOperand(0), location);
             var file = new RuntimeTextFile(
-                BuiltinFileSystemHelpers.NormalizeFileSystemPath(path, _host.CurrentDirectory),
-                ReadOpenMode(instruction.GetOperand(0), location),
+                mode == RuntimeTextFileMode.Input ? ResolveReadPath(logicalPath) : ResolveWritePath(logicalPath),
+                mode,
                 BuiltinFileSystemHelpers.FileSystemTextEncoding,
                 encodingName,
-                ThrowIfBuiltinCancellationRequested);
+                ThrowIfBuiltinCancellationRequested,
+                logicalPath);
 
             (_openFiles ??= []).Add(file);
             InvalidateReverseExecutionHistory();

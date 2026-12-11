@@ -18,7 +18,8 @@ public sealed class ExecutionRequest
         string? resourceBaseDirectory = null,
         string? sourceName = null,
         IEnumerable<SourceDocument>? additionalDocuments = null,
-        IEnumerable<BytecodeSourceBreakpoint>? sourceBreakpoints = null)
+        IEnumerable<BytecodeSourceBreakpoint>? sourceBreakpoints = null,
+        ReadOnlyResourceOverlay? embeddedResources = null)
     {
         ArgumentNullException.ThrowIfNull(sourceText);
 
@@ -37,6 +38,7 @@ public sealed class ExecutionRequest
         SourceName = string.IsNullOrWhiteSpace(sourceName) ? null : sourceName;
         AdditionalDocuments = additionalDocuments?.ToArray() ?? [];
         SourceBreakpoints = sourceBreakpoints?.ToArray() ?? [];
+        EmbeddedResources = embeddedResources;
     }
 
     public string SourceText { get; }
@@ -68,6 +70,7 @@ public sealed class ExecutionRequest
     public bool StopBeforeFirstInstruction { get; }
 
     public string? ResourceBaseDirectory { get; }
+    public ReadOnlyResourceOverlay? EmbeddedResources { get; }
 
     private static IReadOnlyList<int> NormalizeSourceBreakpointLines(IEnumerable<int>? lines)
     {

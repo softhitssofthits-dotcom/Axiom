@@ -10,7 +10,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var file = new FileInfo(NormalizeFileSystemArgument("FILESIZE", "path", path, location));
+            var file = new FileInfo(ReadFileSystemArgument("FILESIZE", "path", path, location));
             if (!file.Exists)
             {
                 ReportFileSystemMissingFile("FILESIZE", "path", location);
@@ -70,7 +70,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = NormalizeFileSystemArgument("DIRDATEUTC", "path", path, location);
+            var fullPath = ReadFileSystemArgument("DIRDATEUTC", "path", path, location);
             EnsureDirectoryExists("DIRDATEUTC", "path", fullPath, location);
             return RuntimeValue.FromUtcDateTime(
                 DateTime.SpecifyKind(new DirectoryInfo(fullPath).LastWriteTimeUtc, DateTimeKind.Utc));
@@ -94,7 +94,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var file = new FileInfo(NormalizeFileSystemArgument(functionName, "path", path, location));
+            var file = new FileInfo(ReadFileSystemArgument(functionName, "path", path, location));
             if (!file.Exists)
             {
                 ReportFileSystemMissingFile(functionName, "path", location);
@@ -118,7 +118,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = NormalizeFileSystemArgument("DIRDATE", "path", path, location);
+            var fullPath = ReadFileSystemArgument("DIRDATE", "path", path, location);
             EnsureDirectoryExists("DIRDATE", "path", fullPath, location);
             return RuntimeValue.FromString(new DirectoryInfo(fullPath).LastWriteTime.ToString(BuiltinDateTimeHelpers.CanonicalDateTimeFormat, CultureInfo.InvariantCulture));
         }
@@ -173,7 +173,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var file = new FileInfo(NormalizeFileSystemArgument(functionName, "path", path, location));
+            var file = new FileInfo(ReadFileSystemArgument(functionName, "path", path, location));
             if (!file.Exists)
             {
                 ReportFileSystemMissingFile(functionName, "path", location);
@@ -195,7 +195,7 @@ public sealed partial class BytecodeVm
 
     private FileSystemInfo GetExistingFileSystemInfo(string functionName, string argumentName, string path, TextLocation location)
     {
-        var fullPath = NormalizeFileSystemArgument(functionName, argumentName, path, location);
+        var fullPath = ReadFileSystemArgument(functionName, argumentName, path, location);
 
         if (File.Exists(fullPath))
         {

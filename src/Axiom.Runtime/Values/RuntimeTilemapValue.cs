@@ -234,13 +234,13 @@ public sealed class RuntimeTilemapValue
     }
 
     public static RuntimeTilemapValue LoadFromTiledJson(string mapPath, Func<string, RuntimeImageValue?> loadResolvedImage,
-        Func<bool>? isCancellationRequested = null)
+        Func<bool>? isCancellationRequested = null, Func<string, string>? resolveFile = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(mapPath);
         ArgumentNullException.ThrowIfNull(loadResolvedImage);
 
         CheckCancellation(isCancellationRequested);
-        using var document = ReadBoundedJsonFile(mapPath);
+        using var document = ReadBoundedJsonFile(resolveFile?.Invoke(mapPath) ?? mapPath);
         var root = document.RootElement;
         ValidateMapRoot(root, mapPath);
 
@@ -251,7 +251,7 @@ public sealed class RuntimeTilemapValue
         var renderOrder = ParseRenderOrder(root.TryGetProperty("renderorder", out var renderOrderElement) ? renderOrderElement.GetString() : null);
 
         var baseDirectory = Path.GetDirectoryName(mapPath) ?? Environment.CurrentDirectory;
-        var tilesets = LoadTilesets(baseDirectory, ReadMapArray(root, "tilesets"), loadResolvedImage, isCancellationRequested);
+        var tilesets = LoadTilesets(baseDirectory, ReadMapArray(root, "tilesets"), loadResolvedImage, isCancellationRequested, resolveFile);
         var layers = LoadLayers(ReadMapArray(root, "layers"), width, height, tilesets, isCancellationRequested);
         return new RuntimeTilemapValue(width, height, tileWidth, tileHeight, renderOrder, tilesets, layers, RuntimeTilemapMetadata.ReadProperties(root));
     }
@@ -313,7 +313,7 @@ public sealed class RuntimeTilemapValue
         string baseDirectory,
         JsonElement tilesetsElement,
         Func<string, RuntimeImageValue?> loadResolvedImage,
-        Func<bool>? isCancellationRequested)
+        Func<bool>? isCancellationRequested, Func<string, string>? resolveFile)
     {
         var tilesets = new List<RuntimeTilemapTilesetReference>();
         foreach (var tilesetEntry in tilesetsElement.EnumerateArray())
@@ -321,7 +321,7 @@ public sealed class RuntimeTilemapValue
             CheckCancellation(isCancellationRequested);
             var firstGlobalId = ReadMapInteger(tilesetEntry, "firstgid", positive: true);
             if (firstGlobalId > 0x0fffffff) throw RuntimeTilemapMetadata.Invalid("firstgid содержит зарезервированные биты Tiled.");
-            var resolvedTileset = ResolveTileset(baseDirectory, tilesetEntry);
+            var resolvedTileset = ResolveTileset(baseDirectory, tilesetEntry, resolveFile);
             var imagePath = ResolveRelativePath(resolvedTileset.BaseDirectory, resolvedTileset.ImagePath);
             var image = loadResolvedImage(imagePath);
             if (image is null)
@@ -556,14 +556,14 @@ public sealed class RuntimeTilemapValue
         };
     }
 
-    private static (string BaseDirectory, string ImagePath, int TileWidth, int TileHeight, int Margin, int Spacing, int TileOffsetX, int TileOffsetY, IReadOnlyDictionary<int, IReadOnlyDictionary<string, string>> TileProperties, JsonElement Definition) ResolveTileset(string baseDirectory, JsonElement tilesetEntry)
+    private static (string BaseDirectory, string ImagePath, int TileWidth, int TileHeight, int Margin, int Spacing, int TileOffsetX, int TileOffsetY, IReadOnlyDictionary<int, IReadOnlyDictionary<string, string>> TileProperties, JsonElement Definition) ResolveTileset(string baseDirectory, JsonElement tilesetEntry, Func<string, string>? resolveFile)
     {
         JsonElement definition = tilesetEntry;
         var definitionBaseDirectory = baseDirectory;
         if (tilesetEntry.TryGetProperty("source", out var sourceElement))
         {
             var sourcePath = ResolveRelativePath(baseDirectory, sourceElement.GetString() ?? string.Empty);
-            using var tilesetDocument = ReadBoundedJsonFile(sourcePath);
+            using var tilesetDocument = ReadBoundedJsonFile(resolveFile?.Invoke(sourcePath) ?? sourcePath);
             definition = tilesetDocument.RootElement.Clone();
             definitionBaseDirectory = Path.GetDirectoryName(sourcePath) ?? baseDirectory;
         }

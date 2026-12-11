@@ -14,7 +14,7 @@ internal sealed class ExecutionRuntimeHostAdapter : IRuntimeHost, IReversibleOut
     private readonly IRuntimeCancellationProvider? _externalCancellationProvider;
     private string _currentDirectory;
 
-    public ExecutionRuntimeHostAdapter(IInputProvider inputProvider, IOutputWriter outputWriter, IRuntimeClock runtimeClock, IRuntimeRandom runtimeRandom, IRuntimeCancellationProvider? externalCancellationProvider = null, string? resourceBaseDirectory = null)
+    public ExecutionRuntimeHostAdapter(IInputProvider inputProvider, IOutputWriter outputWriter, IRuntimeClock runtimeClock, IRuntimeRandom runtimeRandom, IRuntimeCancellationProvider? externalCancellationProvider = null, string? resourceBaseDirectory = null, ReadOnlyResourceOverlay? embeddedResources = null)
     {
         ArgumentNullException.ThrowIfNull(inputProvider);
         ArgumentNullException.ThrowIfNull(outputWriter);
@@ -31,10 +31,12 @@ internal sealed class ExecutionRuntimeHostAdapter : IRuntimeHost, IReversibleOut
             : outputWriter as IRuntimeCancellationProvider;
         _externalCancellationProvider = externalCancellationProvider;
         ResourceBaseDirectory = resourceBaseDirectory ?? (inputProvider as IRuntimeHost)?.ResourceBaseDirectory;
+        EmbeddedResources = embeddedResources ?? (inputProvider as IRuntimeHost)?.EmbeddedResources;
         _currentDirectory = Path.GetFullPath(ResourceBaseDirectory ?? Environment.CurrentDirectory);
     }
 
     public string? ResourceBaseDirectory { get; }
+    public ReadOnlyResourceOverlay? EmbeddedResources { get; }
 
     public string CurrentDirectory => _currentDirectory;
 

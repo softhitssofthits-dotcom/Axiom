@@ -1,13 +1,5 @@
 {
-    "language":  "0.12.34",
-    "compiler":  "0.17.3",
-    "ide":  "0.16.5",
-    "compilerOnlyChange":  {
-                               "version":  "0.17.3",
-                               "reason":  "Generated JSON metadata; existing AXBC schema, instructions and language semantics unchanged.",
-                               "paths":  [
-                                             "src/Axiom.Bytecode/Serialization/BytecodeModuleSerializer.cs",
-                                             "src/Axiom.Bytecode/Serialization/BytecodeJsonContext.cs"
-                                         ]
-                           }
+  "language": "0.12.35",
+  "compiler": "0.17.4",
+  "ide": "0.16.6"
 }

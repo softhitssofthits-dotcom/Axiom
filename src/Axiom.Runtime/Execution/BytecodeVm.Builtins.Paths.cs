@@ -9,7 +9,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            return RuntimeValue.FromBoolean(File.Exists(NormalizeFileSystemArgument("FILEEXISTS", "path", path, location)));
+            return RuntimeValue.FromBoolean(File.Exists(ReadFileSystemArgument("FILEEXISTS", "path", path, location)));
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
         {
@@ -22,7 +22,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            return RuntimeValue.FromBoolean(Directory.Exists(NormalizeFileSystemArgument("DIREXISTS", "path", path, location)));
+            return RuntimeValue.FromBoolean(Directory.Exists(ReadFileSystemArgument("DIREXISTS", "path", path, location)));
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
         {
@@ -35,7 +35,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = NormalizeFileSystemArgument("PATHEXISTS", "path", path, location);
+            var fullPath = ReadFileSystemArgument("PATHEXISTS", "path", path, location);
             return RuntimeValue.FromBoolean(File.Exists(fullPath) || Directory.Exists(fullPath));
         }
         catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
@@ -50,10 +50,10 @@ public sealed partial class BytecodeVm
         try
         {
             var fullPath = NormalizeFileSystemArgument("GETFILES", "path", path, location);
-            EnsureDirectoryExists("GETFILES", "path", fullPath, location);
+            EnsureDirectoryExists("GETFILES", "path", ResolveReadPath(fullPath), location);
             EnsureSearchPattern("GETFILES", pattern, location);
 
-            var files = Directory.EnumerateFiles(fullPath, pattern)
+            var files = (_host.EmbeddedResources?.Enumerate(fullPath, pattern, directories: false) ?? Directory.EnumerateFiles(fullPath, pattern))
                 .Select(filePath => { ThrowIfBuiltinCancellationRequested(); return filePath; })
                 .OrderBy(static filePath => filePath, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
@@ -76,10 +76,10 @@ public sealed partial class BytecodeVm
         try
         {
             var fullPath = NormalizeFileSystemArgument("GETDIRS", "path", path, location);
-            EnsureDirectoryExists("GETDIRS", "path", fullPath, location);
+            EnsureDirectoryExists("GETDIRS", "path", ResolveReadPath(fullPath), location);
             EnsureSearchPattern("GETDIRS", pattern, location);
 
-            var directories = Directory.EnumerateDirectories(fullPath, pattern)
+            var directories = (_host.EmbeddedResources?.Enumerate(fullPath, pattern, directories: true) ?? Directory.EnumerateDirectories(fullPath, pattern))
                 .Select(directoryPath => { ThrowIfBuiltinCancellationRequested(); return directoryPath; })
                 .OrderBy(static directoryPath => directoryPath, StringComparer.OrdinalIgnoreCase)
                 .ToArray();

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using Axiom.Core;
+using Axiom.Bytecode;
 
 namespace Axiom.Execution;
 
@@ -60,6 +61,20 @@ public sealed class AxiomProject
         return new AxiomProject { ProjectFilePath=file, RootDirectory=root, Name=name!, EntryPath=entry, EntryError=error, SourceFiles=sourceFiles, AssetFiles=assetFiles, ContentHash=Hash(bytes) };
     }
     public void RequireEntry() { if(EntryError is not null || EntryPath is null) throw new ArgumentException(EntryError ?? "Не назначен файл запуска."); }
+    public IReadOnlyList<StandaloneResource> GetStandaloneResources()
+    {
+        var resources = new List<StandaloneResource>(AssetFiles.Length);
+        foreach (var asset in AssetFiles)
+        {
+            RejectLinks(asset);
+            if (Path.GetExtension(asset).Equals(".axm", StringComparison.OrdinalIgnoreCase) ||
+                Path.GetExtension(asset).Equals(".axproj", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Исходник или описание проекта не может быть встроенным ресурсом: " + asset);
+            resources.Add(new StandaloneResource(Path.GetRelativePath(RootDirectory, asset).Replace('\\', '/'), asset));
+        }
+        return resources;
+    }
+
     public bool Contains(string file) => SourceFiles.Contains(Path.GetFullPath(file),PathComparer) || AssetFiles.Contains(Path.GetFullPath(file),PathComparer);
     public IReadOnlyList<SourceDocument> Dependencies(string text,string file,IEnumerable<SourceDocument>? snapshots=null,EditorSyntaxCache? syntaxCache=null)
     {

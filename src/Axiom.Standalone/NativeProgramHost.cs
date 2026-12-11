@@ -10,8 +10,11 @@ namespace Axiom.Standalone;
 /// <summary>One program per process, sharing the IDE's native graphics services without Electron or IPC.</summary>
 internal static class NativeProgramHost
 {
-    internal static int Run(BytecodeModule module, string executable)
+    internal static int Run(StandaloneProgramPackage package, string executable)
     {
+        var module = package.Module;
+        var logicalRoot = Path.GetDirectoryName(executable)!;
+        var resources = package.ResourceDirectory is { } directory ? new ReadOnlyResourceOverlay(logicalRoot, directory) : null;
         using var dispatcher = new Win32HostDispatcher();
         var terminal = new ConsoleHost(Console.Out, Console.In);
         ProgramConsoleService? console = null;
@@ -21,6 +24,7 @@ internal static class NativeProgramHost
         {
             ResourceBaseDirectory = Path.GetDirectoryName(executable)
         };
+        if (resources is not null) console.GraphicsHost.EmbeddedResourceResolver = resources.ResolveReadPath;
         console.GraphicsHost.UseNativeCanvasWindow = true;
         console.GraphicsHost.UseGpuCanvas = true;
         console.GraphicsHost.UseGpuScreen = true;
@@ -64,7 +68,7 @@ internal static class NativeProgramHost
                 {
                     var result = new AxiomExecutionPipeline().RunBytecode(module, new ExecutionRequest("",
                         inputProvider: console, outputWriter: terminal, runtimeClock: terminal, runtimeRandom: terminal,
-                        cancellationProvider: terminal, resourceBaseDirectory: console.ResourceBaseDirectory));
+                        cancellationProvider: terminal, resourceBaseDirectory: console.ResourceBaseDirectory, embeddedResources: resources));
                     foreach (var diagnostic in result.Diagnostics)
                         Console.Error.WriteLine($"{diagnostic.Location.Document ?? executable}({diagnostic.Location.Line},{diagnostic.Location.Column}): ошибка {diagnostic.Code}: {diagnostic.Message}");
                     code = result.Status == ExecutionStatus.Success ? 0 : 1;
