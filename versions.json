@@ -1,5 +1,15 @@
 {
   "language": "0.12.35",
-  "compiler": "0.17.4",
-  "ide": "0.16.6"
+  "compiler": "0.17.6",
+  "ide": "0.16.7",
+  "compilerOnlyChange": {
+    "version": "0.17.6",
+    "reason": "Merge PE shell metadata/subsystem into existing AXEXE002 packaging; no change to language semantics or AXBC schema.",
+    "paths": [
+      "src/Axiom.Bytecode/Serialization/StandaloneProgramFile.cs",
+      "src/Axiom.Bytecode/Serialization/StandalonePeResourceEditor.cs",
+      "src/Axiom.Bytecode/Serialization/StandalonePeSubsystem.cs",
+      "src/Axiom.Bytecode/Serialization/StandaloneWindowsMetadata.cs"
+    ]
+  }
 }

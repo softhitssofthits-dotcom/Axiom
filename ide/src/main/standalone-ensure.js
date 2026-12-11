@@ -15,7 +15,7 @@ async function ensureStandaloneRunner(root, resolved, opts = {}) {
   const stampPath = runner + '.stamp.json';
   const script = path.join(root, 'scripts/build-standalone.ps1');
   const hash = createHash('sha256').update(sourceFingerprint(root));
-  for (const file of [script, path.join(root, 'src/Axiom.Standalone/app.manifest')])
+  for (const file of [script, path.join(root, 'scripts/reserve-standalone-pe.ps1'), path.join(root, 'src/Axiom.Standalone/app.manifest')])
     hash.update(fs.readFileSync(file));
   const fingerprint = hash.digest('hex');
   try {

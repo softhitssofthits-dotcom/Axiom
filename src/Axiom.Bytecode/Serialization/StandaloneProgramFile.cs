@@ -35,7 +35,7 @@ public static class StandaloneProgramFile
     }
 
     /// <summary>Package a validated bytecode module using the matching runner, without SDK invocation.</summary>
-    public static void Save(string path, string templatePath, BytecodeModule module, IReadOnlyList<StandaloneResource>? resources = null)
+    public static void Save(string path, string templatePath, BytecodeModule module, IReadOnlyList<StandaloneResource>? resources = null, StandaloneWindowsMetadata? metadata = null, StandaloneApplicationMode? applicationMode = null)
     {
         ArgumentNullException.ThrowIfNull(module);
         using var runner = OpenSource(templatePath, path);
@@ -49,6 +49,10 @@ public static class StandaloneProgramFile
         {
             runner.Position = 0;
             CopyExactly(runner, output, runnerLength);
+            if (applicationMode is { } mode)
+                StandalonePeSubsystem.Apply(runner, output, runnerLength, module, mode);
+            if (metadata is not null)
+                StandalonePeResourceEditor.Apply(runner, output, runnerLength, metadata, Path.GetFileName(path));
             var before = output.Position;
             BytecodeProgramFile.Write(output, module);
             var bytecodeLength = output.Position - before;

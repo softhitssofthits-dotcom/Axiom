@@ -11,4 +11,19 @@
     <ProjectReference Include="..\Axiom.Ide.Backend\Axiom.Ide.Backend.csproj" />
     <Compile Include="..\Axiom.Cli\ConsoleHost.cs" Link="ConsoleHost.cs" />
   </ItemGroup>
+  <Target Name="ReserveAxiomPeResources" BeforeTargets="GenerateSingleFileBundle" DependsOnTargets="PrepareForBundle" Condition="'$(OS)' == 'Windows_NT' and '$(RuntimeIdentifier)' == 'win-x64' and '$(PublishSingleFile)' == 'true' and '$(PublishAot)' != 'true'">
+    <ItemGroup>
+      <_AxiomResourceHost Include="@(FilesToBundle)" Condition="'%(FilesToBundle.RelativePath)' == '$(AppHostFile)'" />
+    </ItemGroup>
+    <Error Condition="'@(_AxiomResourceHost->Count())' != '1'" Text="Expected one apphost in FilesToBundle." />
+    <PropertyGroup>
+      <_AxiomReservedHost>$(IntermediateOutputPath)AxiomPeResources\$(AppHostFile)</_AxiomReservedHost>
+    </PropertyGroup>
+    <Copy SourceFiles="@(_AxiomResourceHost)" DestinationFiles="$(_AxiomReservedHost)" />
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\..\scripts\reserve-standalone-pe.ps1&quot; -Path &quot;$(_AxiomReservedHost)&quot;" />
+    <ItemGroup>
+      <FilesToBundle Remove="@(_AxiomResourceHost)" />
+      <FilesToBundle Include="$(_AxiomReservedHost)" RelativePath="$(AppHostFile)" />
+    </ItemGroup>
+  </Target>
 </Project>

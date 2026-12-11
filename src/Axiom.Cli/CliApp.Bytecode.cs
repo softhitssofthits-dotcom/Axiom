@@ -7,7 +7,7 @@ internal static partial class CliApp
 {
     private static int CompileFile(string[] args, TextWriter stderr)
     {
-        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption, out var embed, out var resourceProject) || resourceProject is not null)
+        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption, out var embed, out var resourceProject, out var metadata, out var applicationMode) || resourceProject is not null)
             return Usage(stderr);
 
         try
@@ -26,7 +26,7 @@ internal static partial class CliApp
             var output = outputOption is not null ? Path.GetFullPath(outputOption) : Path.ChangeExtension(input, BytecodeProgramFile.Extension);
             var executable = Path.GetExtension(output).Equals(StandaloneProgramFile.Extension, StringComparison.OrdinalIgnoreCase);
             if ((!executable && !Path.GetExtension(output).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase)) ||
-                (!executable && (runnerOption is not null || embed)) || (embed && project is null)) return Usage(stderr);
+                (!executable && (runnerOption is not null || embed || metadata is not null || applicationMode is not null)) || (embed && project is null)) return Usage(stderr);
             var entry = project?.EntryPath ?? input;
             var source = ReadSource(entry, stderr);
             if (source is null) return 2;
@@ -41,7 +41,7 @@ internal static partial class CliApp
             PrintDiagnostics(sink.Diagnostics, stderr, entry);
             if (!result.Succeeded) return 1;
             if (executable)
-                StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), result.CompiledProgram!.BytecodeModule!, embed ? project!.GetStandaloneResources() : null);
+                StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), result.CompiledProgram!.BytecodeModule!, embed ? project!.GetStandaloneResources() : null, metadata, applicationMode);
             else
                 BytecodeProgramFile.Save(output, result.CompiledProgram!.BytecodeModule!);
             return 0;
@@ -55,12 +55,15 @@ internal static partial class CliApp
     }
 
     private static bool TryParseExportArguments(string[] args, out string? output, out string? runner,
-        out bool embed, out string? resourceProject)
+        out bool embed, out string? resourceProject, out StandaloneWindowsMetadata? metadata, out StandaloneApplicationMode? applicationMode)
     {
         output = null;
         runner = null;
         embed = false;
         resourceProject = null;
+        metadata = null;
+        applicationMode = null;
+        string? name = null, company = null, version = null, icon = null;
         if (args.Length < 2 || args[1].StartsWith('-'))
             return false;
         for (var i = 2; i < args.Length;)
@@ -79,9 +82,25 @@ internal static partial class CliApp
                 case "-o" when output is null: output = value; break;
                 case "--runner" when runner is null: runner = value; break;
                 case "--resources-from" when resourceProject is null: resourceProject = value; break;
+                case "--app-name" when name is null: name = value; break;
+                case "--company" when company is null: company = value; break;
+                case "--app-version" when version is null: version = value; break;
+                case "--icon" when icon is null: icon = value; break;
+                case "--app-mode" when applicationMode is null:
+                    applicationMode = value.ToLowerInvariant() switch
+                    {
+                        "auto" => StandaloneApplicationMode.Automatic,
+                        "console" => StandaloneApplicationMode.Console,
+                        "gui" => StandaloneApplicationMode.Graphical,
+                        _ => null
+                    };
+                    if (applicationMode is null) return false;
+                    break;
                 default: return false;
             }
         }
+        if (name is not null || company is not null || version is not null || icon is not null)
+            metadata = new StandaloneWindowsMetadata(name, company, version, icon);
         return true;
     }
 
@@ -95,7 +114,7 @@ internal static partial class CliApp
 
     private static int PackageBytecodeFile(string[] args, TextWriter stderr)
     {
-        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption, out var embed, out var resourceProject) || embed ||
+        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption, out var embed, out var resourceProject, out var metadata, out var applicationMode) || embed ||
             !Path.GetExtension(args[1]).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
             return Usage(stderr);
         try
@@ -105,7 +124,7 @@ internal static partial class CliApp
             if (!Path.GetExtension(output).Equals(StandaloneProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
                 return Usage(stderr);
             var module = BytecodeProgramFile.Load(input);
-            StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), module, resourceProject is null ? null : AxiomProject.Load(resourceProject).GetStandaloneResources());
+            StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), module, resourceProject is null ? null : AxiomProject.Load(resourceProject).GetStandaloneResources(), metadata, applicationMode);
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
