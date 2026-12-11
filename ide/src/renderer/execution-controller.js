@@ -187,14 +187,14 @@ class ExecutionController {
         this.ide.setStatus(I18N.t('trace.waiting'));
         let result;
         try { result = await this.api.submitInput(sessionId, id, text); }
-        catch (error) { result = { ok: false, error: { message: error?.message || 'Не удалось отправить ввод.' } }; }
+        catch (error) { result = { ok: false, error: { message: error?.message || I18N.t('status.inputFailed') } }; }
         if (this.inputSubmission !== submission || this.sessionId !== sessionId || this.inputRevision !== revision || (this.inputRequestId && this.inputRequestId !== id)) return;
         this.inputSubmission = null;
         if (!result.ok) {
           this.inputRequestId = id; this.inputText = text; this.inputPrompt = submission.prompt; this.inputTarget = submission.target;
           this.renderOutput();
           if (this.inputTarget !== 'screen') this.ide.term.focus();
-          this.ide.setStatus(result.error?.message || 'Не удалось отправить ввод.');
+          this.ide.setStatus(result.error?.message || I18N.t('status.inputFailed'));
         }
         break;
       } else if (character === '\x7f' || character === '\b') {
@@ -214,13 +214,13 @@ class ExecutionController {
     this.debugError=null;
     let result;
     try { result = await this.api.stopExecution(sessionId); }
-    catch (error) { result = { ok: false, error: { message: error?.message || 'Не удалось остановить выполнение.' } }; }
+    catch (error) { result = { ok: false, error: { message: error?.message || I18N.t('status.stopFailed') } }; }
     if (!this.stopEpoch.isCurrent(request)) return false;
     this.stopEpoch.next();
     if (this.sessionId !== sessionId) return !this.ide.running && this.sourceSnapshot===snapshot;
     if (!result.ok) {
       this.ide._stopRequested=false;
-      this.debugError=result.error.message;
+      this.debugError=result.error?.message || I18N.t('status.stopFailed');
       this.ide.trace?.update();this.ide.setStatus(this.debugError);
       return false;
     }
@@ -238,11 +238,11 @@ class ExecutionController {
     this.ide.setStatus(I18N.t('trace.running'));
     let result;
     try { result = await this.api.debugCommand(sessionId, command, stopId); }
-    catch (error) { result = { ok: false, error: { message: error?.message || 'Не удалось выполнить команду отладки.' } }; }
+    catch (error) { result = { ok: false, error: { message: error?.message || I18N.t('status.debugFailed') } }; }
     if (this.sessionId !== sessionId || !this.debugEpoch.isCurrent(request)) return;
     this.debugEpoch.next();
     if (!result.ok) {
-      this.stopId = stopId;this.debugError=result.error.message;
+      this.stopId = stopId;this.debugError=result.error?.message || I18N.t('status.debugFailed');
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
       this.ide.trace?.mark({stopId,line,column,sourceFilePath});
       this.ide.setStatus(this.debugError);

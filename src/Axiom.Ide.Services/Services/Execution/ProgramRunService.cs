@@ -12,6 +12,7 @@ namespace Axiom.Ide.Services.Execution;
 public sealed class ProgramRunService : IProgramRunService
 {
     private readonly AxiomExecutionPipeline _pipeline;
+    private readonly Func<CompilationRequest, CompilationResult> _compile;
     private readonly IProgramConsoleService _consoleService;
     private readonly IIdeTraceService _traceService;
     private readonly IIdeEventLogService _eventLogService;
@@ -32,9 +33,17 @@ public sealed class ProgramRunService : IProgramRunService
 
         _messages = messageProvider ?? new DefaultProgramMessageProvider();
         _pipeline = pipeline;
+        _compile = pipeline.Compile;
         _consoleService = consoleService;
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
+    }
+
+    internal ProgramRunService(AxiomExecutionPipeline pipeline,
+        Func<CompilationRequest, CompilationResult> compile,
+        IProgramConsoleService consoleService) : this(pipeline, consoleService)
+    {
+        _compile = compile ?? throw new ArgumentNullException(nameof(compile));
     }
 
     public ProgramCompilationResult Compile(string sourceText, IProgress<int>? progress = null)
@@ -43,7 +52,7 @@ public sealed class ProgramRunService : IProgramRunService
 
         try
         {
-            var compilationResult = _pipeline.Compile(new CompilationRequest(sourceText, progress));
+            var compilationResult = _compile(new CompilationRequest(sourceText, progress));
             var diagnostics = compilationResult.Diagnostics
                 .Concat(compilationResult.BackendDiagnostics)
                 .DistinctBy(static diagnostic => (diagnostic.Code, diagnostic.Location.Document, diagnostic.Location.Line, diagnostic.Location.Column, diagnostic.Location.Span, diagnostic.Message))
@@ -146,7 +155,7 @@ public sealed class ProgramRunService : IProgramRunService
             else
             {
                 var preparationStopwatch = Stopwatch.StartNew();
-                var compilationResult = _pipeline.Compile(new CompilationRequest(sourceText,
+                var compilationResult = _compile(new CompilationRequest(sourceText,
                     sourceName: sourceName, additionalDocuments: additionalDocuments));
                 preparationStopwatch.Stop();
                 preparationDuration = compilationResult.FrontendPreparationDuration == TimeSpan.Zero

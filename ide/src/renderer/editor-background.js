@@ -76,7 +76,7 @@
         const r = await this.documentServices.request(target, 'document.compile');
         if (!r || target !== this.activeFile) return;
         r.diagnostics.forEach(d => { d.file = d.sourceFilePath || target; d.col = d.column; });
-        if (r.status === 'BackendFailure' && !r.diagnostics.length) throw new Error('Компилятор не подготовил байт-код.');
+        if (r.status === 'BackendFailure' && !r.diagnostics.some(d => String(d.severity || '').toLowerCase() === 'error')) throw new Error(I18N.t('status.bytecodeMissing'));
         this.applyDiagnostics(r.diagnostics, true);
         if (explicit) {
           const elapsed = Math.round(performance.now() - startedAt);
