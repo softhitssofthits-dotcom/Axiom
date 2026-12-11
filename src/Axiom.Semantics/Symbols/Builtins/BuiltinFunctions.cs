@@ -6,6 +6,7 @@ public static partial class BuiltinFunctions
     [
         .. GetArrayDescriptors(),
         .. GetInputDescriptors(),
+        CreateDefault(BuiltinFunctionId.CommandArgs, "COMMANDARGS", ArrayTypeSymbol.Create(TypeSymbol.String), []),
         .. GetBasicStringDescriptors(),
         .. GetCharStringDescriptors(),
         .. GetTrimStringDescriptors(),

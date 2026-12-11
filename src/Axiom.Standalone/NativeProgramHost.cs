@@ -10,7 +10,7 @@ namespace Axiom.Standalone;
 /// <summary>One program per process, sharing the IDE's native graphics services without Electron or IPC.</summary>
 internal static class NativeProgramHost
 {
-    internal static int Run(StandaloneProgramPackage package, string executable)
+    internal static int Run(StandaloneProgramPackage package, string executable, IReadOnlyList<string> programArguments)
     {
         var module = package.Module;
         var logicalRoot = Path.GetDirectoryName(executable)!;
@@ -68,7 +68,7 @@ internal static class NativeProgramHost
                 {
                     var result = new AxiomExecutionPipeline().RunBytecode(module, new ExecutionRequest("",
                         inputProvider: console, outputWriter: terminal, runtimeClock: terminal, runtimeRandom: terminal,
-                        cancellationProvider: terminal, resourceBaseDirectory: console.ResourceBaseDirectory, embeddedResources: resources));
+                        cancellationProvider: terminal, resourceBaseDirectory: console.ResourceBaseDirectory, embeddedResources: resources, programArguments: programArguments));
                     foreach (var diagnostic in result.Diagnostics)
                         Console.Error.WriteLine($"{diagnostic.Location.Document ?? executable}({diagnostic.Location.Line},{diagnostic.Location.Column}): ошибка {diagnostic.Code}: {diagnostic.Message}");
                     code = result.Status == ExecutionStatus.Success ? 0 : 1;

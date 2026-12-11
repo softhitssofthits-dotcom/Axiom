@@ -28,7 +28,8 @@ internal static partial class CliApp
           projects: run/check/compile принимают .axproj; fmt работает с исходниками .axm
           compile <file.axm|file.axproj> [-o file.axbc|file.exe] [--runner file.exe] [--app-name name] [--company name] [--app-version 1.0.0.0] [--icon file.ico] [--app-mode auto|console|gui] [--embed-resources]
           package <file.axbc> [-o file.exe] [--runner file.exe] [--app-name name] [--company name] [--app-version 1.0.0.0] [--icon file.ico] [--app-mode auto|console|gui] [--resources-from file.axproj]
-          run <file.axbc> [--resource-dir directory]
+          run <file.axm|file.axproj> [-- arguments...]
+          run <file.axbc> [--resource-dir directory] [-- arguments...]
           options:  --json    машинно-читаемые диагностики (check) или результат миграции (migrate-arrays)
                     --stdin   читать источник из stdin (check, fmt, migrate-arrays)
                     --help    показать эту справку
@@ -51,14 +52,27 @@ internal static partial class CliApp
             return Usage(stderr);
         }
 
+        // Only run interprets the separator; the tail belongs exclusively to the program.
+        string[] programArguments = [];
+        if (args[0] == "run")
+        {
+            var separator = Array.IndexOf(args, "--", 1);
+            if (separator >= 0)
+            {
+                if (separator < 2) return Usage(stderr);
+                programArguments = args[(separator + 1)..];
+                args = args[..separator];
+            }
+        }
+
         if (args[0] == "compile") return CompileFile(args, stderr);
         if (args[0] == "package") return PackageBytecodeFile(args, stderr);
         if (args[0] == "run" && args.Length >= 2 &&
             Path.GetExtension(args[1]).Equals(".axbc", StringComparison.OrdinalIgnoreCase))
-            return RunBytecodeFile(args, stdout, stderr, stdin);
+            return RunBytecodeFile(args, stdout, stderr, stdin, programArguments);
 
         if(args[0] is "run" or "check" && args.Any(a=>a.EndsWith(".axproj",StringComparison.OrdinalIgnoreCase)))
-            return RunProject(args,stdout,stderr,stdin);
+            return RunProject(args,stdout,stderr,stdin,programArguments);
 
         switch (args[0])
         {
@@ -68,7 +82,7 @@ internal static partial class CliApp
             case "-h":
                 return args.Length == 1 ? ShowHelp(stderr) : Usage(stderr);
             case "run":
-                return RunProgram(args, stdout, stderr, stdin);
+                return RunProgram(args, stdout, stderr, stdin, programArguments: programArguments);
             case "check":
                 return RunCheck(args, stdout, stderr, stdin);
             case "fmt":
@@ -82,14 +96,14 @@ internal static partial class CliApp
         }
     }
 
-    private static int RunProject(string[] args,TextWriter stdout,TextWriter stderr,TextReader stdin)
+    private static int RunProject(string[] args,TextWriter stdout,TextWriter stderr,TextReader stdin,IReadOnlyList<string> programArguments)
     {
         var json=args.Contains("--json");
         var clean=args.Where(a=>a!="--json").ToArray();
         if(clean.Length!=2 || (json&&args[0]!="check") || args.Length!=(json?3:2)) return Usage(stderr);
         try {
             var project=AxiomProject.Load(clean[1]);project.RequireEntry();
-            if(args[0]=="run") return RunProgram(["run",project.EntryPath!],stdout,stderr,stdin,project);
+            if(args[0]=="run") return RunProgram(["run",project.EntryPath!],stdout,stderr,stdin,project,programArguments);
             var diagnostics=project.Check();
             var ok=!diagnostics.Any(d=>d.Severity==DiagnosticSeverity.Error);
             if(json) stdout.Write(DiagnosticsJson(diagnostics,ok,project.ProjectFilePath));
@@ -104,7 +118,7 @@ internal static partial class CliApp
 
     // ---- "run" ----
 
-    private static int RunProgram(string[] args, TextWriter stdout, TextWriter stderr, TextReader stdin, AxiomProject? project = null)
+    private static int RunProgram(string[] args, TextWriter stdout, TextWriter stderr, TextReader stdin, AxiomProject? project = null, IReadOnlyList<string>? programArguments = null)
     {
         var path = ParseSingleFileArg(args);
         if (path is null)
@@ -152,7 +166,7 @@ internal static partial class CliApp
                 runtimeRandom: host,
                 cancellationProvider: host,
                 sourceName: Path.GetFullPath(path),
-                additionalDocuments: dependencies, resourceBaseDirectory:project?.RootDirectory));
+                additionalDocuments: dependencies, resourceBaseDirectory:project?.RootDirectory, programArguments: programArguments));
             exitCode = result.Status == ExecutionStatus.Success ? 0 : 1;
         }
         catch (ConsoleGraphicsNotSupportedException error)

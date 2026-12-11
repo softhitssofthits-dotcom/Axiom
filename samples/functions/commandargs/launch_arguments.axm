@@ -1,0 +1,9 @@
+' Параметры, переданные текущей программе при запуске.
+DIM values[] AS STRING
+values[] = COMMANDARGS()
+PRINT "Количество аргументов: "; ARRAYLENGTH(values[])
+IF ARRAYLENGTH(values[]) > 0 THEN
+    FOR i = LBOUND(values[]) TO UBOUND(values[])
+        PRINT "["; values[i]; "]"
+    NEXT
+END IF

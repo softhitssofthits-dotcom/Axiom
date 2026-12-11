@@ -414,7 +414,7 @@ public sealed class AxiomExecutionPipeline
 
     private static ExecutionResult RunThroughBytecodeVm(BytecodeModule module, ExecutionRequest request)
     {
-        var runtimeHost = new ExecutionRuntimeHostAdapter(request.InputProvider, request.OutputWriter, request.RuntimeClock, request.RuntimeRandom, request.CancellationProvider, request.ResourceBaseDirectory, request.EmbeddedResources);
+        var runtimeHost = new ExecutionRuntimeHostAdapter(request.InputProvider, request.OutputWriter, request.RuntimeClock, request.RuntimeRandom, request.CancellationProvider, request.ResourceBaseDirectory, request.EmbeddedResources, request.ProgramArguments);
         var executionStopwatch = Stopwatch.StartNew();
         var breakpoints = request.SourceBreakpointLines.Count == 0 && request.SourceBreakpoints.Count == 0
             ? null

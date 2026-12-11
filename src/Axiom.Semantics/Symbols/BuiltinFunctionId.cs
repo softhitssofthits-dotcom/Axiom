@@ -346,5 +346,6 @@ public enum BuiltinFunctionId
     FileAccessDateUtc,
     DirDateUtc,
     ElapsedSecondsSinceStart,
-    ElapsedSecondsBetween
+    ElapsedSecondsBetween,
+    CommandArgs
 }

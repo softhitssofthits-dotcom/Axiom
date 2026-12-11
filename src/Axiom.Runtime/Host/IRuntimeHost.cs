@@ -4,6 +4,7 @@ public interface IRuntimeHost : IInputProvider, IKeyboardInputProvider, IMouseIn
 {
     string? ResourceBaseDirectory => null;
     ReadOnlyResourceOverlay? EmbeddedResources => null;
+    IReadOnlyList<string> ProgramArguments => Array.Empty<string>();
 
     string CurrentDirectory => ResourceBaseDirectory ?? Environment.CurrentDirectory;
 

@@ -3341,6 +3341,20 @@ window.AxiomSearchIndex = [
     ]
   },
   {
+    "title": "COMMANDARGS",
+    "href": "function-reference.html#fn-commandargs",
+    "kind": "Функция",
+    "category": "Знакомство с Axiom",
+    "description": "Возвращает новый одномерный массив строк с аргументами текущего запуска программы.",
+    "keywords": [
+      "COMMANDARGS",
+      "getting-started"
+    ],
+    "aliases": [
+      "COMMANDARGS"
+    ]
+  },
+  {
     "title": "CONTAINS",
     "href": "function-reference.html#fn-contains",
     "kind": "Функция",

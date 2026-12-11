@@ -182,6 +182,7 @@ window.AxiomFallbackDictionary = {
     "CLAMP",
     "CLNG",
     "COMBINEPATH",
+    "COMMANDARGS",
     "CONTAINS",
     "COPYDIR",
     "COPYFILE",

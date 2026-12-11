@@ -182,6 +182,7 @@ window.AxiomCodeDictionary = {
     "CLAMP",
     "CLNG",
     "COMBINEPATH",
+    "COMMANDARGS",
     "CONTAINS",
     "COPYDIR",
     "COPYFILE",

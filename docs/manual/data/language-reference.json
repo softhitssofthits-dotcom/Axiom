@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "3fb353dd23747ea45ed80d33a60385632238651e25a357ad62b373128b07e33b",
+  "sourceFingerprint": "aa57869c5089f2240b24fbaec0fd2fa3fc91a8acbe28ca077ed981d1fdae1277",
   "functions": [
     {
       "name": "ABS",
@@ -1775,6 +1775,22 @@
             }
           ],
           "returnType": "STRING",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
+      "name": "COMMANDARGS",
+      "description": "Возвращает новый одномерный массив строк с аргументами текущего запуска программы.",
+      "sourceHref": "getting-started.html#commandargs",
+      "forms": [
+        {
+          "key": "COMMANDARGS/0",
+          "id": "CommandArgs",
+          "parameters": [],
+          "returnType": "STRING[]",
           "binding": "Default",
           "operandPolicy": "Declared",
           "resultPolicy": "Declared"

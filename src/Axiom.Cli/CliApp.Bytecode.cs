@@ -135,7 +135,7 @@ internal static partial class CliApp
         }
     }
 
-    private static int RunBytecodeFile(string[] args, TextWriter stdout, TextWriter stderr, TextReader stdin)
+    private static int RunBytecodeFile(string[] args, TextWriter stdout, TextWriter stderr, TextReader stdin, IReadOnlyList<string> programArguments)
     {
         if (args.Length != 2 && (args.Length != 4 || args[2] != "--resource-dir"))
             return Usage(stderr);
@@ -162,7 +162,7 @@ internal static partial class CliApp
             }
             var result = new AxiomExecutionPipeline().RunBytecode(module, new ExecutionRequest("",
                 inputProvider: host, outputWriter: host, diagnosticSink: sink, runtimeClock: host,
-                runtimeRandom: host, cancellationProvider: host, resourceBaseDirectory: resourceDirectory));
+                runtimeRandom: host, cancellationProvider: host, resourceBaseDirectory: resourceDirectory, programArguments: programArguments));
             PrintDiagnostics(sink.Diagnostics, stderr, path);
             return result.Status == ExecutionStatus.Success ? 0 : 1;
         }

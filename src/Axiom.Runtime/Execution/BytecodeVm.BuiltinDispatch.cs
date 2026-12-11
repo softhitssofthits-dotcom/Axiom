@@ -401,6 +401,7 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.CopyDirOverwrite => BuiltinExecution.Ternary(static (vm, source, target, overwrite, location) => vm.EvaluateCopyDirBuiltin(GetStringUnchecked(source), GetStringUnchecked(target), GetBooleanUnchecked(overwrite), location)),
             BuiltinFunctionId.MoveDir => BuiltinExecution.Binary(static (vm, source, target, location) => vm.EvaluateMoveDirBuiltin(GetStringUnchecked(source), GetStringUnchecked(target), location)),
             BuiltinFunctionId.RenameDir => BuiltinExecution.Binary(static (vm, source, target, location) => vm.EvaluateRenameDirBuiltin(GetStringUnchecked(source), GetStringUnchecked(target), location)),
+            BuiltinFunctionId.CommandArgs => BuiltinExecution.Nullary(static (vm, location) => CreateStringArrayValue(vm._host.ProgramArguments)),
             BuiltinFunctionId.CurrentDir => BuiltinExecution.Nullary(static (vm, location) => vm.EvaluateCurrentDirBuiltin(location)),
             BuiltinFunctionId.ChangeDir => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateChangeDirBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.DirSize => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDirSizeBuiltin(GetStringUnchecked(value), location)),
