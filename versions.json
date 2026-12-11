@@ -1,12 +1,12 @@
 {
-    "language":  "0.12.33",
-    "compiler":  "0.15.77",
-    "ide":  "0.15.62",
-    "compilerOnlyChange":  {
-                               "version":  "0.15.77",
-                               "reason":  "Session 2187: preflight shared text budget before broad set UNION capacity reserve; semantics unchanged",
-                               "paths":  [
-                                             "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
-                                         ]
-                           }
+  "language": "0.12.33",
+  "compiler": "0.15.77",
+  "ide": "0.15.63",
+  "compilerOnlyChange": {
+    "version": "0.15.77",
+    "reason": "Session 2187: preflight shared text budget before broad set UNION capacity reserve; semantics unchanged",
+    "paths": [
+      "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
+    ]
+  }
 }

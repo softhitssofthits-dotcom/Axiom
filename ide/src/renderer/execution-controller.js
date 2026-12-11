@@ -35,13 +35,13 @@ class ExecutionController {
           path.startsWith('untitled') ? [] : (ide.trace?.lines?.(entry.model) || []).map(line=>({sourceFilePath:path,line}))) : [],
         stopBeforeFirstInstruction: launchKind === 'debug' && stopFirst });
     } catch (error) {
-      if (this.startEpoch.isCurrent(request)) this.fault(error?.message || 'Не удалось начать выполнение.');
+      if (this.startEpoch.isCurrent(request)) this.fault(error?.message || I18N.t('status.runStartFailed'));
       return;
     }
     if (!this.startEpoch.isCurrent(request)) return;
     this.startEpoch.next();
     this.starting = false;
-    if (!response.ok) { this.fault(response.error?.message || 'Не удалось начать выполнение.'); return; }
+    if (!response.ok) { this.fault(response.error?.message || I18N.t('status.runStartFailed')); return; }
     this.sessionId = response.payload.sessionId;
     for (const event of this.pendingEvents) this.event(event);
     this.pendingEvents = [];
