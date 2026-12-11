@@ -101,7 +101,7 @@ internal static class EditorCallGraph
         for (FunctionSymbol? current = symbol; current is not null; current = current.ContainingRoutine) names.Push(current.Name);
         var name = string.Join(".", names);
         var parameters = symbol.VisibleParameters
-            .Select(p => (p.IsByRef ? "BYREF " : "") + p.Name + " AS " + p.Type.Name);
+            .Select(p => p.DisplaySignature);
         var signature = (symbol.IsSub ? "SUB " : "FUNCTION ") + name + "(" + string.Join(", ", parameters) + ")" +
             (symbol.IsSub ? "" : " AS " + symbol.ReturnType.Name);
         return new(id, name, symbol.IsSub ? "sub" : "function", line, column, start, symbol.IsBuiltIn, signature, document);

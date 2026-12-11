@@ -80,6 +80,14 @@ public sealed partial class Parser
             commas.Add(NextToken());
         }
         var clause = ParseTypeClause();
-        return group.Select(p => new ParameterSyntax(mode, p.Name, clause, p.Bounds)).ToArray();
+        SyntaxToken? equalsToken = null;
+        ExpressionSyntax? defaultValue = null;
+        if (Current.Kind == SyntaxKind.EqualsToken)
+        {
+            equalsToken = NextToken();
+            defaultValue = ParseExpression();
+        }
+
+        return group.Select(p => new ParameterSyntax(mode, p.Name, clause, p.Bounds, equalsToken, defaultValue)).ToArray();
     }
 }

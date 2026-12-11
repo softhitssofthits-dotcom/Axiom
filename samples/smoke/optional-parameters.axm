@@ -1,0 +1,19 @@
+' Optional parameters: omitted values, explicit values and BYREF storage.
+FUNCTION Sum(a AS INTEGER, b AS INTEGER = ABS(-2)*1, c AS INTEGER = 1+2) AS INTEGER
+    RETURN a + b + c
+END FUNCTION
+SUB Increase(BYREF n AS INTEGER, BYREF amount AS INTEGER = 1+1)
+    n = n + amount
+    amount = amount + 1
+END SUB
+PRINT Sum(1)
+PRINT Sum(1, 4)
+PRINT Sum(1, 4, 8)
+DIM total AS INTEGER = 0
+DIM stepValue AS INTEGER = 5
+Increase(total)
+Increase(total)
+PRINT total
+Increase(total, stepValue)
+PRINT total
+PRINT stepValue

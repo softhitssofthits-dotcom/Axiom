@@ -542,8 +542,8 @@ public sealed partial class Binder
         }
 
         var operandType = PromoteNumericType(left.Type, right.Type, useFloatingPointResult);
-        var leftOperand = BindExpression(syntax.Left, operandType);
-        var rightOperand = BindExpression(syntax.Right, operandType);
+        var leftOperand = ApplyExpectedType(syntax.Left, left, operandType);
+        var rightOperand = ApplyExpectedType(syntax.Right, right, operandType);
         var resultType = useFloatingPointResult ? TypeSymbol.Double : operandType;
 
         return new BoundBinaryExpression(syntax.OperatorToken.Location, leftOperand, syntax.OperatorToken.Kind, rightOperand, resultType);
@@ -562,8 +562,8 @@ public sealed partial class Binder
                 ? TypeSymbol.Decimal
                 : TypeSymbol.Double;
 
-        var leftOperand = BindExpression(syntax.Left, operandType);
-        var rightOperand = BindExpression(syntax.Right, operandType);
+        var leftOperand = ApplyExpectedType(syntax.Left, left, operandType);
+        var rightOperand = ApplyExpectedType(syntax.Right, right, operandType);
 
         if (leftOperand.Type == TypeSymbol.Error || rightOperand.Type == TypeSymbol.Error)
         {
@@ -581,8 +581,8 @@ public sealed partial class Binder
         }
 
         var operandType = PromoteNumericType(left.Type, right.Type);
-        var leftOperand = BindExpression(syntax.Left, operandType);
-        var rightOperand = BindExpression(syntax.Right, operandType);
+        var leftOperand = ApplyExpectedType(syntax.Left, left, operandType);
+        var rightOperand = ApplyExpectedType(syntax.Right, right, operandType);
 
         if (leftOperand.Type == TypeSymbol.Error || rightOperand.Type == TypeSymbol.Error)
         {
@@ -616,8 +616,8 @@ public sealed partial class Binder
         {
             var operandType = PromoteNumericType(left.Type, right.Type);
 
-            var leftOperand = BindExpression(syntax.Left, operandType);
-            var rightOperand = BindExpression(syntax.Right, operandType);
+            var leftOperand = ApplyExpectedType(syntax.Left, left, operandType);
+            var rightOperand = ApplyExpectedType(syntax.Right, right, operandType);
             return new BoundBinaryExpression(syntax.OperatorToken.Location, leftOperand, syntax.OperatorToken.Kind, rightOperand, TypeSymbol.Boolean);
         }
 
@@ -688,8 +688,8 @@ public sealed partial class Binder
         if (IsIntegral(left.Type) && IsIntegral(right.Type))
         {
             var operandType = PromoteNumericType(left.Type, right.Type);
-            var leftOperand = BindExpression(syntax.Left, operandType);
-            var rightOperand = BindExpression(syntax.Right, operandType);
+            var leftOperand = ApplyExpectedType(syntax.Left, left, operandType);
+            var rightOperand = ApplyExpectedType(syntax.Right, right, operandType);
 
             if (leftOperand.Type == TypeSymbol.Error || rightOperand.Type == TypeSymbol.Error)
             {

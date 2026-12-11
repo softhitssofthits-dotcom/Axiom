@@ -10,7 +10,22 @@ public sealed partial class BoundProgramLowerer
         switch (expression)
         {
             case BoundLiteralExpression literal:
-                instructions.Add(LoweredInstruction.LoadLiteral(literal.Location, literal.Value, literal.Type));
+                // Текущий пул констант не содержит временных типов. Сохраняем
+                // проверенный канонический текст и существующую инструкцию Convert.
+                var temporalText = literal.Value switch
+                {
+                    DateOnly date => Axiom.Core.CanonicalTemporalText.Format(date),
+                    TimeOnly time => Axiom.Core.CanonicalTemporalText.Format(time),
+                    DateTime moment => Axiom.Core.CanonicalTemporalText.Format(moment, literal.Type == TypeSymbol.UtcDateTime),
+                    _ => null
+                };
+                if (temporalText is not null)
+                {
+                    instructions.Add(LoweredInstruction.LoadLiteral(literal.Location, temporalText, TypeSymbol.String));
+                    instructions.Add(LoweredInstruction.Convert(literal.Location, literal.Type));
+                }
+                else
+                    instructions.Add(LoweredInstruction.LoadLiteral(literal.Location, literal.Value, literal.Type));
                 break;
 
             case BoundFunctionExpression function:
@@ -120,7 +135,7 @@ public sealed partial class BoundProgramLowerer
 
             case BoundUnaryExpression unary:
                 if (unary.Operand is BoundLiteralExpression unaryLiteral
-                    && TryFoldUnary(unary.OperatorKind, unaryLiteral.Value, unaryLiteral.Type, out var foldedUnaryValue))
+                    && ConstantFolding.TryFoldUnary(unary.OperatorKind, unaryLiteral.Value, unaryLiteral.Type, out var foldedUnaryValue))
                 {
                     instructions.Add(LoweredInstruction.LoadLiteral(unary.Location, foldedUnaryValue, unary.Type));
                 }
@@ -156,7 +171,7 @@ public sealed partial class BoundProgramLowerer
 
                 if (binary.Left is BoundLiteralExpression leftLiteral
                     && binary.Right is BoundLiteralExpression rightLiteral
-                    && TryFoldBinary(binary.OperatorKind, leftLiteral.Value, leftLiteral.Type, rightLiteral.Value, rightLiteral.Type, binary.Type, out var foldedBinaryValue))
+                    && ConstantFolding.TryFoldBinary(binary.OperatorKind, leftLiteral.Value, leftLiteral.Type, rightLiteral.Value, rightLiteral.Type, binary.Type, out var foldedBinaryValue))
                 {
                     instructions.Add(LoweredInstruction.LoadLiteral(binary.Location, foldedBinaryValue, binary.Type));
                 }
@@ -180,7 +195,7 @@ public sealed partial class BoundProgramLowerer
                     LowerTupleConversion(sourceTuple, targetTuple, conversion.Location, instructions);
                 }
                 else if (conversion.Expression is BoundLiteralExpression convLiteral
-                    && TryFoldConversion(convLiteral.Value, convLiteral.Type, conversion.Type, out var foldedConvValue))
+                    && ConstantFolding.TryFoldConversion(convLiteral.Value, convLiteral.Type, conversion.Type, out var foldedConvValue))
                 {
                     instructions.Add(LoweredInstruction.LoadLiteral(conversion.Location, foldedConvValue, conversion.Type));
                 }
@@ -321,6 +336,22 @@ public sealed partial class BoundProgramLowerer
                 {
                     byRefArgumentIndices.Add(index);
                     byRefVariables.Add(variableArgument.Variable);
+                    byRefAddresses.Add(null);
+                    continue;
+                }
+
+                // Пропущенный BYREF получает отдельный изменяемый слот вызывающего кадра.
+                // Явный аргумент-литерал отклоняется Binder; обратного копирования нет.
+                if (parameter?.IsByRef == true && parameter.HasDefaultValue && argument is BoundLiteralExpression)
+                {
+                    var temporary = CreateInternalTemporary(argument.Type, "__optional_byref");
+                    // Даже замыкание, покинувшее вызов, сохраняет собственную ячейку.
+                    instructions.Add(LoweredInstruction.FreshLocal(argument.Location, temporary));
+                    LowerExpression(argument, instructions);
+                    instructions.Add(LoweredInstruction.StoreVariable(argument.Location, temporary));
+                    instructions.Add(LoweredInstruction.ClearForEachItem(argument.Location, temporary));
+                    byRefArgumentIndices.Add(index);
+                    byRefVariables.Add(temporary);
                     byRefAddresses.Add(null);
                     continue;
                 }

@@ -887,16 +887,7 @@ public sealed partial class Binder
             new("SELF", ownerType, 0, ParameterPassingMode.ByRef)
         };
 
-        for (var index = 0; index < parameters.Count; index++)
-        {
-            var parameter = parameters[index];
-            var parameterType = ResolveParameterType(parameter);
-            parameterSymbols.Add(new ParameterSymbol(
-                parameter.Identifier.Text,
-                parameterType,
-                index + 1,
-                ParameterPassingModes.FromKeyword(parameter.PassingKeyword)));
-        }
+        AppendDeclaredParameters(parameters, parameterSymbols);
 
         return new FunctionSymbol($"{ownerType.Name}.{methodName}", methodName, parameterSymbols, returnType,
             hasImplicitSelfReceiver: true);
@@ -910,18 +901,51 @@ public sealed partial class Binder
     {
         var parameterSymbols = new List<ParameterSymbol>(parameters.Count);
 
-        for (var index = 0; index < parameters.Count; index++)
-        {
-            var parameter = parameters[index];
-            var parameterType = ResolveParameterType(parameter);
-            parameterSymbols.Add(new ParameterSymbol(
-                parameter.Identifier.Text,
-                parameterType,
-                index,
-                ParameterPassingModes.FromKeyword(parameter.PassingKeyword)));
-        }
+        AppendDeclaredParameters(parameters, parameterSymbols);
 
         return new FunctionSymbol(name, parameterSymbols, returnType, containingRoutine);
+    }
+
+    private void AppendDeclaredParameters(IReadOnlyList<ParameterSyntax> parameters, List<ParameterSymbol> symbols)
+    {
+        var seenOptional = false;
+        foreach (var parameter in parameters)
+        {
+            var type = ResolveParameterType(parameter);
+            var mode = ParameterPassingModes.FromKeyword(parameter.PassingKeyword);
+            object? defaultValue = null;
+            if (parameter.DefaultValue is { } syntax)
+            {
+                seenOptional = true;
+                var location = GetLocation(syntax);
+                if (type != TypeSymbol.Error && (!IsParameterDefaultExpression(syntax)
+                    || !(type == TypeSymbol.Integer || type == TypeSymbol.Long || type == TypeSymbol.Double
+                        || type == TypeSymbol.Decimal || type == TypeSymbol.String || type == TypeSymbol.Boolean
+                        || type == TypeSymbol.Date || type == TypeSymbol.Time || type == TypeSymbol.DateTime
+                        || type == TypeSymbol.UtcDateTime)))
+                {
+                    Report(DiagnosticCodes.InvalidParameterDefault,
+                        "Значение параметра по умолчанию должно быть допустимым константным выражением совместимого типа.", location);
+                }
+                else if (type != TypeSymbol.Error)
+                {
+                    var initializer = BindExpression(syntax, type);
+                    if (initializer.Type != TypeSymbol.Error
+                        && !TryEvaluateParameterDefault(initializer, out defaultValue))
+                    {
+                        Report(DiagnosticCodes.InvalidParameterDefault,
+                            "Значение параметра по умолчанию должно быть допустимым константным выражением совместимого типа.", location);
+                    }
+                }
+            }
+            else if (seenOptional)
+            {
+                Report(DiagnosticCodes.RequiredParameterAfterOptional,
+                    "Обязательный параметр не может следовать за необязательным.", parameter.Identifier.Location);
+            }
+
+            symbols.Add(new ParameterSymbol(parameter.Identifier.Text, type, symbols.Count, mode, defaultValue));
+        }
     }
 
     private static string GetTypeConstructorSignatureKey(FunctionSymbol constructor)

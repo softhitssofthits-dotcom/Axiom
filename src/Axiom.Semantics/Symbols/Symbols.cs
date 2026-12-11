@@ -488,8 +488,9 @@ public class UserDefinedTypeSymbol : TypeSymbol
         }
 
         foreach (var constructor in _constructors)
+        foreach (var arity in Enumerable.Range(constructor.MinimumArgumentCount - 1,
+            constructor.Parameters.Count - constructor.MinimumArgumentCount + 1))
         {
-            var arity = GetConstructorArity(constructor);
             if (!_constructorsByArity.TryGetValue(arity, out var constructorsForArity))
             {
                 constructorsForArity = [];
@@ -529,7 +530,7 @@ public class UserDefinedTypeSymbol : TypeSymbol
         }
 
         return overloads
-            .Where(method => GetVisibleMethodArity(method) == visibleArgumentCount)
+            .Where(method => method.AcceptsArgumentCount(visibleArgumentCount + 1))
             .ToArray();
     }
 
@@ -543,7 +544,8 @@ public class UserDefinedTypeSymbol : TypeSymbol
         }
 
         return overloads
-            .Select(GetVisibleMethodArity)
+            .SelectMany(method => Enumerable.Range(method.MinimumArgumentCount - 1,
+                method.Parameters.Count - method.MinimumArgumentCount + 1))
             .Distinct()
             .OrderBy(static value => value)
             .ToArray();
@@ -569,17 +571,6 @@ public class UserDefinedTypeSymbol : TypeSymbol
         return invariant is not null;
     }
 
-    private static int GetConstructorArity(FunctionSymbol constructor)
-    {
-        ArgumentNullException.ThrowIfNull(constructor);
-        return Math.Max(0, constructor.Parameters.Count - 1);
-    }
-
-    private static int GetVisibleMethodArity(FunctionSymbol method)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        return Math.Max(0, method.Parameters.Count - 1);
-    }
 }
 
 public sealed class FunctionTypeSymbol : TypeSymbol
@@ -831,7 +822,7 @@ public class VariableSymbol : Symbol
 
 public sealed class ParameterSymbol : VariableSymbol
 {
-    public ParameterSymbol(string name, TypeSymbol type, int ordinal, Axiom.Semantics.ParameterPassingMode passingMode = Axiom.Semantics.ParameterPassingMode.ByVal)
+    public ParameterSymbol(string name, TypeSymbol type, int ordinal, Axiom.Semantics.ParameterPassingMode passingMode = Axiom.Semantics.ParameterPassingMode.ByVal, object? defaultValue = null)
         : base(name, type, isReadOnly: false, isGlobal: false)
     {
         if (ordinal < 0)
@@ -841,13 +832,34 @@ public sealed class ParameterSymbol : VariableSymbol
 
         Ordinal = ordinal;
         PassingMode = passingMode;
+        DefaultValue = defaultValue;
     }
+
+    public object? DefaultValue { get; }
+    public bool HasDefaultValue => DefaultValue is not null;
 
     public int Ordinal { get; }
 
     public Axiom.Semantics.ParameterPassingMode PassingMode { get; }
 
     public bool IsByRef => PassingMode == Axiom.Semantics.ParameterPassingMode.ByRef;
+
+    public string DisplaySignature => (IsByRef ? "BYREF " : "") + Name + " AS " + Type.Name
+        + (HasDefaultValue ? " = " + FormatDefaultValue(DefaultValue!) : "");
+
+    private static string FormatDefaultValue(object value) => value switch
+    {
+        string text => Quote(text),
+        bool boolean => boolean ? "TRUE" : "FALSE",
+        DateOnly date => Quote(Axiom.Core.CanonicalTemporalText.Format(date)),
+        TimeOnly time => Quote(Axiom.Core.CanonicalTemporalText.Format(time)),
+        DateTime dateTime when dateTime.Kind == DateTimeKind.Utc => Quote(Axiom.Core.CanonicalTemporalText.Format(dateTime, instant: true)),
+        DateTime dateTime => Quote(Axiom.Core.CanonicalTemporalText.Format(dateTime, instant: false)),
+        IFormattable formattable => formattable.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? ""
+    };
+
+    private static string Quote(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";
 }
 
 public sealed class FunctionSymbol : Symbol
@@ -878,6 +890,10 @@ public sealed class FunctionSymbol : Symbol
 
         ShortName = string.IsNullOrWhiteSpace(shortName) ? name : shortName;
         Parameters = parameters;
+        var requiredCount = parameters.Count;
+        while (requiredCount > 0 && parameters[requiredCount - 1].HasDefaultValue)
+            requiredCount--;
+        MinimumArgumentCount = requiredCount;
         ReturnType = returnType;
         ContainingRoutine = containingRoutine;
         IsBuiltIn = isBuiltIn;
@@ -914,8 +930,10 @@ public sealed class FunctionSymbol : Symbol
         ? Parameters.Skip(1).ToArray()
         : Parameters;
 
-    public string ShortName { get; }
+    public int MinimumArgumentCount { get; }
+    public bool AcceptsArgumentCount(int count) => count >= MinimumArgumentCount && count <= Parameters.Count;
 
+    public string ShortName { get; }
     public TypeSymbol ReturnType { get; }
 
     public FunctionSymbol? ContainingRoutine { get; }

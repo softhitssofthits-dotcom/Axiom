@@ -85,6 +85,8 @@ public static class DiagnosticCodes
     public const string EmptyInSet = "MB2071";
     public const string InvalidInElement = "MB2072";
     public const string InvalidSetConstructorUse = "MB2073";
+    public const string InvalidParameterDefault = "MB2074";
+    public const string RequiredParameterAfterOptional = "MB2075";
 
     // Время выполнения (MB3xxx)
     public const string DivisionByZero = "MB3001";

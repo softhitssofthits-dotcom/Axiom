@@ -42,7 +42,7 @@ public sealed partial class Binder
             // Скрывается только настоящий неявный получатель метода, а не любой
             // параметр с именем THIS или SELF.
             var parameters = symbol.VisibleParameters.Select(p =>
-                (p.IsByRef ? "BYREF " : "") + p.Name + " AS " + p.Type.Name).ToArray();
+                p.DisplaySignature).ToArray();
             var signature = (symbol.IsSub ? "SUB " : "FUNCTION ") + symbol.ShortName +
                 "(" + string.Join(", ", parameters) + ")" + (symbol.IsSub ? "" : " AS " + symbol.ReturnType.Name);
             Add(span, symbol.ShortName, symbol.IsSub ? "sub" : "function", signature: signature, parameters: parameters);

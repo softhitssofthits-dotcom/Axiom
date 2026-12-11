@@ -269,7 +269,7 @@
       }
       items.push(item);
       if (item.arraySuffix === undefined) { pending.length = 0; continue; }
-      const hasInitializer = variables && splitTopLevel(label, '=').length > 1;
+      const hasInitializer = splitTopLevel(label, '=').length > 1;
       if (!item.type && !hasInitializer) { pending.push(item); continue; }
       const sharedType = item.type && (item.arraySuffix
         ? item.type.slice(0, -item.arraySuffix.length) : item.type);

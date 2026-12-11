@@ -244,7 +244,14 @@ public sealed partial class Binder
             return new BoundCallExpression(location, target, invalidArguments, functionType.ReturnType);
         }
 
-        if (expression.Arguments.Count != functionType.ParameterTypes.Count)
+        var declared = (target as BoundFunctionExpression)?.Function;
+        if (declared is not null)
+        {
+            if (!declared.AcceptsArgumentCount(expression.Arguments.Count))
+                ReportWrongArgumentCount(callableName, Enumerable.Range(declared.MinimumArgumentCount,
+                    declared.Parameters.Count - declared.MinimumArgumentCount + 1).ToArray(), expression.Arguments.Count, location);
+        }
+        else if (expression.Arguments.Count != functionType.ParameterTypes.Count)
         {
             ReportWrongArgumentCount(callableName, functionType.ParameterTypes.Count, expression.Arguments.Count, location);
         }
@@ -310,7 +317,20 @@ public sealed partial class Binder
             }
         }
 
+        if (target is BoundFunctionExpression declared && declared.Function.AcceptsArgumentCount(arguments.Count))
+            AppendDefaultArguments(declared.Function, arguments, arguments.Count, location);
+
         return new BoundCallExpression(location, target, arguments, functionType.ReturnType);
+    }
+
+    private static void AppendDefaultArguments(FunctionSymbol callable, List<BoundExpression> arguments,
+        int firstMissingParameter, TextLocation location)
+    {
+        for (var index = firstMissingParameter; index < callable.Parameters.Count; index++)
+        {
+            var parameter = callable.Parameters[index];
+            arguments.Add(new BoundLiteralExpression(location, parameter.DefaultValue, parameter.Type));
+        }
     }
 
     private BoundExpression BindByRefArgument(ExpressionSyntax argument, TypeSymbol expectedType)

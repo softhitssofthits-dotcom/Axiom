@@ -180,6 +180,9 @@ public sealed partial class Binder
             .Where(method => CountExactVisibleArgumentMatches(rawArguments, method, visibleParameterOffset: 1) == bestScore)
             .ToArray();
 
+        var fewestDefaults = bestMethods.Min(method => method.Parameters.Count);
+        bestMethods = bestMethods.Where(method => method.Parameters.Count == fewestDefaults).ToArray();
+
         if (bestMethods.Length == 1)
         {
             result = BindTypeMethodCallExpressionFromRawArguments(receiver, bestMethods[0], expression, rawArguments, methodAccess.Identifier.Location);
@@ -330,6 +333,9 @@ public sealed partial class Binder
             .Where(constructor => CountExactVisibleArgumentMatches(rawArguments, constructor, visibleParameterOffset: 1) == bestScore)
             .ToArray();
 
+        var fewestDefaults = bestConstructors.Min(constructor => constructor.Parameters.Count);
+        bestConstructors = bestConstructors.Where(constructor => constructor.Parameters.Count == fewestDefaults).ToArray();
+
         if (bestConstructors.Length == 1)
         {
             return BindTypeConstructorExpressionFromRawArguments(recordType, bestConstructors[0], expression, rawArguments);
@@ -345,7 +351,7 @@ public sealed partial class Binder
         FunctionSymbol callable,
         int visibleParameterOffset)
     {
-        if (rawArguments.Count != callable.Parameters.Count - visibleParameterOffset)
+        if (!callable.AcceptsArgumentCount(rawArguments.Count + visibleParameterOffset))
         {
             return false;
         }
@@ -425,6 +431,8 @@ public sealed partial class Binder
                 : BindExpression(expression.Arguments[index], parameter.Type));
         }
 
+        AppendDefaultArguments(method, arguments, rawArguments.Count + 1, location);
+
         return new BoundCallExpression(
             location,
             new BoundFunctionExpression(location, method),
@@ -466,6 +474,7 @@ public sealed partial class Binder
                 : BindExpression(expression.Arguments[index], parameter.Type));
         }
 
+        AppendDefaultArguments(constructor, arguments, rawArguments.Count + 1, GetLocation(expression));
         return new BoundTypeConstructorExpression(GetLocation(expression), recordType, constructor, arguments);
     }
 

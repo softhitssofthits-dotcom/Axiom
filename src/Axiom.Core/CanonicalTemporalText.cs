@@ -10,6 +10,17 @@ public static class CanonicalTemporalText
     private static readonly string[] ExchangeFormats = ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF"];
     private static readonly string[] InstantFormats = ["yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'"];
 
+    public static string Format(DateOnly value) =>
+        value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    public static string Format(TimeOnly value) =>
+        value.ToString(value.Ticks % TimeSpan.TicksPerSecond == 0 ? TimeFormats[0] : TimeFormats[1],
+            CultureInfo.InvariantCulture);
+
+    public static string Format(DateTime value, bool instant) =>
+        value.ToString((instant ? InstantFormats : DateTimeFormats)[value.Ticks % TimeSpan.TicksPerSecond == 0 ? 0 : 1],
+            CultureInfo.InvariantCulture);
+
     public static bool TryParseDate(ReadOnlySpan<char> text, out DateOnly value)
     {
         value = default;

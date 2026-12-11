@@ -568,6 +568,8 @@ public static partial class BoundTreeTraversal
                 PushReference(pending, node.Identifier);
                 PushReference(pending, node.TypeClause);
                 PushReference(pending, node.ArrayBounds);
+                PushReference(pending, node.EqualsToken);
+                PushReference(pending, node.DefaultValue);
                 return true;
             case SyntaxKind.ParenthesizedExpression when value is ParenthesizedExpressionSyntax node:
                 PushReference(pending, node.OpenParenToken);

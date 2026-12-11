@@ -267,7 +267,9 @@ public sealed class ParameterSyntax : SyntaxNode
         SyntaxToken? passingKeyword,
         SyntaxToken identifier,
         TypeClauseSyntax typeClause,
-        ArrayBoundsSyntax? arrayBounds = null)
+        ArrayBoundsSyntax? arrayBounds = null,
+        SyntaxToken? equalsToken = null,
+        ExpressionSyntax? defaultValue = null)
     {
         ArgumentNullException.ThrowIfNull(identifier);
         ArgumentNullException.ThrowIfNull(typeClause);
@@ -276,6 +278,8 @@ public sealed class ParameterSyntax : SyntaxNode
         Identifier = identifier;
         TypeClause = typeClause;
         ArrayBounds = arrayBounds;
+        EqualsToken = equalsToken;
+        DefaultValue = defaultValue;
     }
 
     public override SyntaxKind Kind => SyntaxKind.Parameter;
@@ -287,6 +291,8 @@ public sealed class ParameterSyntax : SyntaxNode
     public TypeClauseSyntax TypeClause { get; }
 
     public ArrayBoundsSyntax? ArrayBounds { get; }
+    public SyntaxToken? EqualsToken { get; }
+    public ExpressionSyntax? DefaultValue { get; }
 }
 
 public sealed class TypeFieldSyntax : SyntaxNode
