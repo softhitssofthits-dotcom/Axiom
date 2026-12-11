@@ -101,16 +101,28 @@ function setupBackendIpc(logger) {
     }
     return getClient().request(method, snapshot);
   });
+  handle('backend-select-bytecode', async () => {
+    if (sessionId || exportingBytecode) throw Object.assign(new Error('Программа ещё выполняется.'), {code:'BUSY'});
+    const window = BrowserWindow.fromWebContents(owner);
+    const selected = await dialog.showOpenDialog(window, {properties:['openFile'], filters:[{name:'Axiom Bytecode',extensions:['axbc']}]});
+    return selected.canceled ? null : selected.filePaths[0] || null;
+  });
   handle('backend-start', async document => {
     if (exportingBytecode) throw Object.assign(new Error('Выполняется экспорт байт-кода.'), {code:'BUSY'});
     if (sessionId) throw Object.assign(new Error('Программа ещё выполняется.'), { code: 'BUSY' });
-    if (!document || typeof document.sourceFilePath !== 'string' || !path.isAbsolute(document.sourceFilePath) || typeof document.sourceText !== 'string' ||
-        !Number.isSafeInteger(document.documentRevision) || document.documentRevision < 0 || typeof document.documentId !== 'string' ||
-        !['run', 'debug'].includes(document.launchKind) ||
-        !validateProjectDocuments(document.sourceFilePath,document.projectDocuments,document.documentId)) throw new Error('Некорректный снимок документа.');
-    // Запуск должен соответствовать действительно сохранённому файлу.
-    const saved = fs.readFileSync(document.sourceFilePath, 'utf8').replace(/^\uFEFF/, '');
-    if (!sameSourceText(saved, document.sourceText)) throw new Error('Документ изменён после сохранения. Сохраните его перед запуском.');
+    const bytecode = typeof document?.bytecodeFilePath === 'string';
+    if (bytecode) {
+      if (!path.isAbsolute(document.bytecodeFilePath) || path.extname(document.bytecodeFilePath).toLowerCase() !== '.axbc' ||
+          document.launchKind !== 'run' || !fs.statSync(document.bytecodeFilePath).isFile()) throw new Error('Ожидался файл .axbc.');
+    } else {
+      if (!document || typeof document.sourceFilePath !== 'string' || !path.isAbsolute(document.sourceFilePath) || typeof document.sourceText !== 'string' ||
+          !Number.isSafeInteger(document.documentRevision) || document.documentRevision < 0 || typeof document.documentId !== 'string' ||
+          !['run', 'debug'].includes(document.launchKind) ||
+          !validateProjectDocuments(document.sourceFilePath,document.projectDocuments,document.documentId)) throw new Error('Некорректный снимок документа.');
+      // Запуск должен соответствовать действительно сохранённому файлу.
+      const saved = fs.readFileSync(document.sourceFilePath, 'utf8').replace(/^\uFEFF/, '');
+      if (!sameSourceText(saved, document.sourceText)) throw new Error('Документ изменён после сохранения. Сохраните его перед запуском.');
+    }
     canvas.reset();
     sessionId = randomUUID();
     graphicsSessionId = sessionId;
@@ -125,7 +137,9 @@ function setupBackendIpc(logger) {
       diagnostics?.foreground(current, granted, performance.now() - foregroundStarted);
       if (client !== backend || sessionId !== current || backend.closed || backend.failure)
         throw Object.assign(new Error('Служебный процесс или сессия изменились до запуска.'), { code: 'HOST_DISCONNECTED' });
-      await backend.request('execution.start', { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current);
+      await backend.request('execution.start', bytecode
+        ? {bytecodeFilePath:document.bytecodeFilePath, launchKind:'run'}
+        : { ...document, resourceBaseDirectory: path.dirname(document.sourceFilePath) }, current);
     }
     catch (error) { if (sessionId === current) sessionId = null; throw error; }
     return { sessionId: current };

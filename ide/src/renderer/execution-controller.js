@@ -9,7 +9,7 @@ class ExecutionController {
     this.disposers = [api.onBackendEvent(message => this.event(message)),
       api.onBackendFault(fault => this.fault(fault.message))];
   }
-  async start(file, launchKind = 'run', breakpoints = [], stopFirst = true, projectFilePath = this.ide.projectSession?.descriptor?.projectFilePath || null) {
+  async start(file, launchKind = 'run', breakpoints = [], stopFirst = true, projectFilePath = this.ide.projectSession?.descriptor?.projectFilePath || null, bytecode = false) {
     this.inputSubmission = null;
     const ide = this.ide;
     const request = this.startEpoch.next();
@@ -20,13 +20,13 @@ class ExecutionController {
     if (!ide.ensureConsole()) { ide.running = false; this.starting = false; this.startEpoch.next(); ide.trace?.finished(); return; }
     // Фокус консоли устанавливается до запуска: поздний focus может скрыть уже открытое окно программы.
     ide.term.reset(); ide.term.focus(); this.startedAt = performance.now();
-    const document = ide.openFiles.get(file);
-    const project=ide.openFiles.captureProject?.(file);
-    const snapshot = this.sourceSnapshot = { documentId: document.documentId, sourceText: document.model.getValue(), file,
+    const document = bytecode ? null : ide.openFiles.get(file);
+    const project=bytecode ? null : ide.openFiles.captureProject?.(file);
+    const snapshot = this.sourceSnapshot = { documentId: document?.documentId ?? null, sourceText: document?.model.getValue() ?? null, file, bytecode,
       documents:project?.documents || [] };
     let response;
     try {
-      response = await this.api.startExecution({ documentId: document.documentId,
+      response = await this.api.startExecution(bytecode ? {bytecodeFilePath:file, launchKind:'run'} : { documentId: document.documentId,
         documentRevision: document.revision, sourceText: snapshot.sourceText, sourceFilePath: file,
         projectDocuments:snapshot.documents,
         projectFilePath,
@@ -122,7 +122,7 @@ class ExecutionController {
           this.ide.applyDiagnostics(payload.diagnostics.map(d => {
             const origin=this.snapshotForFile(d.sourceFilePath || snapshot?.file);
             const current=origin && [...this.ide.openFiles.values()].find(entry=>entry.documentId===origin.documentId);
-            return {...d,file:current?.path || d.sourceFilePath || file,executionSnapshot:origin,
+            return {...d,file:current?.path || d.sourceFilePath || file,executionSnapshot:origin, artifactOnly:!!snapshot?.bytecode,
               col:d.column,severity:'error'};
           }), false, file);
           this.ide.switchPanel('diagnostics');

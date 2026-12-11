@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('axiom', {
   openProjectFileDialog: () => ipcRenderer.invoke('open-project-file-dialog'),
   backendReady: () => ipcRenderer.invoke('backend-ready'),
   documentCommand: (method, snapshot) => ipcRenderer.invoke('backend-document', method, snapshot),
+  selectBytecodeFile: () => ipcRenderer.invoke('backend-select-bytecode'),
   startExecution: document => ipcRenderer.invoke('backend-start', document),
   stopExecution: sessionId => ipcRenderer.invoke('backend-stop', sessionId),
   submitInput: (sessionId, requestId, text) => ipcRenderer.invoke('backend-input', sessionId, requestId, text),

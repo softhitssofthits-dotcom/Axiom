@@ -1,4 +1,5 @@
 using Axiom.Execution;
+using Axiom.Bytecode;
 using Axiom.Ide.Models;
 using Axiom.Ide.Services.Diagnostics;
 using Axiom.Ide.Services.EventLog;
@@ -319,6 +320,51 @@ public sealed class ProgramRunService : IProgramRunService
             };
 
             return new ProgramRunResult(ProgramRunStatus.InfrastructureFailure, diagnostics, string.Empty);
+        }
+    }
+
+    /// <summary>Run a saved module in the same console and graphics host without a source document.</summary>
+    public ProgramRunResult RunBytecodeFile(string path, IRuntimeCancellationProvider? cancellationProvider = null)
+    {
+        CurrentSourceDocuments = [];
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            _consoleService.ResourceBaseDirectory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+            _consoleService.BeginSession();
+            var module = BytecodeProgramFile.Load(path);
+            stopwatch.Stop();
+            var result = _pipeline.RunBytecode(module, new ExecutionRequest(string.Empty,
+                inputProvider: new IdeInputProvider(_consoleService), outputWriter: _consoleService,
+                cancellationProvider: cancellationProvider, resourceBaseDirectory: _consoleService.ResourceBaseDirectory));
+            return new ProgramRunResult(MapStatus(result.Status),
+                result.Diagnostics.Select(ProgramDiagnosticItem.FromDiagnostic).ToArray(),
+                BuildOutputText(result.Output, result.PendingOutput),
+                preparationDuration: stopwatch.Elapsed, executionDuration: result.RuntimeExecutionDuration,
+                actualEngine: result.ActualEngine);
+        }
+        catch (OperationCanceledException) when (cancellationProvider?.IsCancellationRequested == true ||
+            (_consoleService as IRuntimeCancellationProvider)?.IsCancellationRequested == true)
+        {
+            return new ProgramRunResult(ProgramRunStatus.Cancelled, [], GetConsoleOutputText(),
+                actualEngine: ExecutionEngineKind.BytecodeVm);
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _traceService.WriteException("run.bytecode.invalid", exception, "Saved bytecode could not be loaded.");
+            return new ProgramRunResult(ProgramRunStatus.InfrastructureFailure,
+                [ProgramDiagnosticItem.CreateInfrastructure("AXBC0001", exception.Message)], string.Empty);
+        }
+        catch (Exception exception)
+        {
+            _traceService.WriteException("run.bytecode.exception", exception, "Saved bytecode execution failure.");
+            return new ProgramRunResult(ProgramRunStatus.InfrastructureFailure,
+                [ProgramDiagnosticItem.CreateInfrastructure("IDE0001", exception.Message)], string.Empty);
+        }
+        finally
+        {
+            if (_consoleService.IsScreenActive) _consoleService.DeactivateScreen();
+            _consoleService.EndSession();
         }
     }
 

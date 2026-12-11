@@ -10,7 +10,7 @@
 
 ![version](https://img.shields.io/badge/version-0.12.33-blue)
 ![compiler](https://img.shields.io/badge/%D0%9A%D0%BE%D0%BC%D0%BF%D0%B8%D0%BB%D1%8F%D1%82%D0%BE%D1%80%20%2F%20CLI-0.16.0-blueviolet)
-![IDE](https://img.shields.io/badge/IDE-0.16.0-green)
+![IDE](https://img.shields.io/badge/IDE-0.16.1-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 ![status](https://img.shields.io/badge/status-early%20preview-orange)
 ![license](https://img.shields.io/badge/license-MIT-blue)
@@ -157,7 +157,7 @@ cd Axiom
 
 ## Состояние проекта
 
-Axiom находится в ранней разработке. Текущие версии: язык `0.12.33`, компилятор `0.16.0`, IDE `0.16.0`. Основная платформа — Windows. Язык и IDE продолжают меняться; готовая переносимая поставка и поддержка других платформ пока не заявлены.
+Axiom находится в ранней разработке. Текущие версии: язык `0.12.33`, компилятор `0.16.0`, IDE `0.16.1`. Основная платформа — Windows. Язык и IDE продолжают меняться; готовая переносимая поставка и поддержка других платформ пока не заявлены.
 
 ## Лицензия
 

@@ -63,6 +63,7 @@
     },
 
     diagnosticMatchesSnapshot(d) {
+      if (d.artifactOnly) return false;
       if (!d.executionSnapshot) return true;
       const entry = this.openFiles.get(d.file);
       return !!entry && (d.executionSnapshot.documentId==null || entry.documentId === d.executionSnapshot.documentId) && !entry.model.isDisposed?.() &&
@@ -194,6 +195,9 @@
 
     localizedDiagText(d) {
       const text = window.DiagnosticLanguage.text(d, this.settings.language);
+      if (d.artifactOnly) return text + (this.settings.language === 'en'
+        ? ' [Compiled file; source navigation unavailable.]'
+        : ' [Скомпилированный файл; переход к исходнику недоступен.]');
       if (this.diagnosticMatchesSnapshot(d)) return text;
       return text + (this.settings.language === 'en'
         ? ' [Error in the executed version; the current document has changed or was closed.]'
@@ -255,6 +259,7 @@
 
     // Problems panel: a click navigates AND opens the extended error details in the editor.
     jumpToDiagnostic(d) {
+      if (d.artifactOnly) { this.setStatus(this.localizedDiagText(d)); return; }
       if(d.file && !this.openFiles.has(d.file) && this.openFile && (!d.executionSnapshot || d.executionSnapshot.documentId==null)) {
         return this.openFile(d.file).then(()=>{
           if(this.openFiles.has(d.file)) {

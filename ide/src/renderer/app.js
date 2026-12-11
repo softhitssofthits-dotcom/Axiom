@@ -239,6 +239,7 @@ class AxiomIDE {
       case 'run': this.run(); break;
       case 'check': this.check(true); break;
       case 'export-bytecode': return this.exportBytecode();
+      case 'run-bytecode': return this.runBytecode();
       case 'stop': this.stop(); break;
       case 'toggle-output': this.togglePanel(); break;
       case 'toggle-toolbar': this.setToolbarVisible(this.settings.toolbarVisible === false); break;
@@ -423,6 +424,20 @@ class AxiomIDE {
       return r;
     } catch (error) {
       this.showIdeProblem('status.bytecodeExportFailed', error?.message || String(error));
+    } finally { this._exportBytecodeBusy = false; }
+  }
+
+  async runBytecode() {
+    if (this.running || this._exportBytecodeBusy) return;
+    this._exportBytecodeBusy = true;
+    try {
+      const result = await API.selectBytecodeFile();
+      if (!result.ok) throw new Error(result.error?.message || I18N.t('status.runStartFailed'));
+      if (!result.payload || this.running) return;
+      this._runFile = result.payload;
+      await this.execution.start(result.payload, 'run', [], false, null, true);
+    } catch (error) {
+      this.showIdeProblem('status.runStartFailed', error?.message || String(error));
     } finally { this._exportBytecodeBusy = false; }
   }
 

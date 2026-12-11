@@ -272,6 +272,17 @@ internal sealed class DesktopHost : IDisposable
     {
         if (_sessionId is not null) throw new HostError("BUSY", "Программа ещё выполняется.");
         if (string.IsNullOrWhiteSpace(session) || session.Length > 128) throw new HostError("INVALID_SESSION", "Недопустимая сессия.");
+        if (String(payload, "bytecodeFilePath") is { } bytecodeFile)
+        {
+            if (!Path.IsPathFullyQualified(bytecodeFile) || !File.Exists(bytecodeFile) ||
+                !Path.GetExtension(bytecodeFile).Equals(".axbc", StringComparison.OrdinalIgnoreCase))
+                throw new HostError("INVALID_DOCUMENT", "Выберите существующий файл .axbc.");
+            if (String(payload, "launchKind") != "run")
+                throw new HostError("INVALID_REQUEST", "Запуск байт-кода поддерживает только режим выполнения.");
+            BeginExecution(id, session, "Running",
+                () => _runner.RunBytecodeFile(bytecodeFile, _cancel));
+            return;
+        }
         string source = String(payload, "sourceText") ?? throw new HostError("INVALID_REQUEST", "Отсутствует исходный текст.");
         string file = String(payload, "sourceFilePath") ?? "";
         if (!Path.IsPathFullyQualified(file) || !File.Exists(file)) throw new HostError("INVALID_DOCUMENT", "Перед запуском сохраните документ.");
@@ -294,15 +305,20 @@ internal sealed class DesktopHost : IDisposable
                 document: point.GetProperty("sourceFilePath").GetString())).ToArray()
             : [];
         bool stopFirst = launch == "debug" && payload.TryGetProperty("stopBeforeFirstInstruction", out var stop) && stop.GetBoolean();
+        BeginExecution(id, session, "Compiling", () => _runner.RunWithSourceBreakpoints(source, launch == "debug" ? sourceBreakpoints : [],
+            launch == "debug" ? breakpoints : [], stopFirst, file, cancellationProvider: _cancel,projectDocuments:openDocuments, resourceBaseDirectory:project?.RootDirectory));
+    }
+
+    private void BeginExecution(string id, string session, string state, Func<ProgramRunResult> action)
+    {
         _frames?.Reset();
         _publishedSourceDocuments.Clear();
         _publishedOutput = ""; _pendingOutputVersion = null;
         _sessionId = session; _graphicsSessionId = session; _sequence = 0; _cancel = new ManualCancellationProvider(); _working = true;
         _console.GraphicsHost.SetNativeDiagnosticsEnabled(true);
         Volatile.Write(ref _cancellationRegistration, new CancellationRegistration(session, _cancel));
-        Respond(id, new { accepted = true }); Event("execution.state", new { state = "Compiling" });
-        Work(() => _runner.RunWithSourceBreakpoints(source, launch == "debug" ? sourceBreakpoints : [],
-            launch == "debug" ? breakpoints : [], stopFirst, file, cancellationProvider: _cancel,projectDocuments:openDocuments, resourceBaseDirectory:project?.RootDirectory));
+        Respond(id, new { accepted = true }); Event("execution.state", new { state });
+        Work(action);
     }
 
     private void Work(Func<ProgramRunResult> action)
