@@ -16,10 +16,11 @@ public static class StandaloneProgramFile
     private const int ResourceHeaderSize = 40;
     private static ReadOnlySpan<byte> Magic => "AXEXE001"u8;
     private static ReadOnlySpan<byte> ResourceMagic => "AXEXE002"u8;
+    private static ReadOnlySpan<byte> ConsoleTemplateMagic => "AXRUN002"u8;
     private static readonly byte[] CompilerIdentity = SHA256.HashData(Encoding.UTF8.GetBytes(AxiomVersionInfo.CompilerVersion));
 
     /// <summary>Only the published runner itself calls this build-time operation.</summary>
-    public static void CreateTemplate(string publishedRunnerPath, string templatePath)
+    public static void CreateTemplate(string publishedRunnerPath, string templatePath, bool consoleOnly = false)
     {
         using var runner = OpenSource(publishedRunnerPath, templatePath);
         if (GetImagePayloadEnd(runner) != runner.Length)
@@ -30,7 +31,7 @@ public static class StandaloneProgramFile
         {
             runner.Position = 0;
             runner.CopyTo(output);
-            WriteFooter(output, 0);
+            WriteFooter(output, 0, consoleOnlyTemplate: consoleOnly);
         });
     }
 
@@ -41,8 +42,15 @@ public static class StandaloneProgramFile
         using var runner = OpenSource(templatePath, path);
         if (GetImagePayloadEnd(runner) != runner.Length)
             throw new InvalidDataException("Шаблон runner должен быть неподписанным.");
-        if (ReadFooter(runner, runner.Length - FooterSize, out var resourceTemplate) != 0 || resourceTemplate)
+        if (ReadFooter(runner, runner.Length - FooterSize, out var resourceTemplate, out var consoleOnlyTemplate) != 0 || resourceTemplate)
             throw new InvalidDataException("Ожидался шаблон runner без программы.");
+        if (consoleOnlyTemplate)
+        {
+            StandaloneConsoleCompatibility.Validate(module);
+            if (applicationMode == StandaloneApplicationMode.Graphical)
+                throw new InvalidDataException("Облегчённый консольный runner не поддерживает графическую подсистему.");
+            applicationMode = StandaloneApplicationMode.Console;
+        }
         var runnerLength = runner.Length - FooterSize;
         using var archive = resources is { Count: > 0 } ? StandaloneResourceArchive.Create(resources, path, templatePath) : null;
         WriteAtomic(path, output =>
@@ -85,7 +93,7 @@ public static class StandaloneProgramFile
     {
         using var stream = File.OpenRead(path);
         var footerOffset = FindFooter(stream, GetImagePayloadEnd(stream));
-        var length = ReadFooter(stream, footerOffset, out var hasResources);
+        var length = ReadFooter(stream, footerOffset, out var hasResources, out _);
         if (length == 0)
             throw new InvalidDataException("Шаблон Axiom не содержит программы.");
         if (!hasResources)
@@ -174,12 +182,12 @@ public static class StandaloneProgramFile
             if (offset < 0) break;
             stream.Position = offset;
             stream.ReadExactly(magic);
-            if (magic.SequenceEqual(Magic) || magic.SequenceEqual(ResourceMagic)) return offset;
+            if (magic.SequenceEqual(Magic) || magic.SequenceEqual(ResourceMagic) || magic.SequenceEqual(ConsoleTemplateMagic)) return offset;
         }
         return -1;
     }
 
-    private static long ReadFooter(Stream stream, long footerOffset, out bool hasResources)
+    private static long ReadFooter(Stream stream, long footerOffset, out bool hasResources, out bool consoleOnlyTemplate)
     {
         if (footerOffset < 0)
             throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
@@ -187,24 +195,25 @@ public static class StandaloneProgramFile
         stream.Position = footerOffset;
         stream.ReadExactly(footer);
         hasResources = footer[..8].SequenceEqual(ResourceMagic);
-        if (!hasResources && !footer[..8].SequenceEqual(Magic))
+        consoleOnlyTemplate = footer[..8].SequenceEqual(ConsoleTemplateMagic);
+        if (!hasResources && !consoleOnlyTemplate && !footer[..8].SequenceEqual(Magic))
             throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
         if (BinaryPrimitives.ReadInt32LittleEndian(footer[8..]) != BytecodeProgramFile.ContainerVersion ||
             BinaryPrimitives.ReadInt32LittleEndian(footer[12..]) != BytecodeModuleSerializer.CurrentArtifactSchemaVersion ||
             !CryptographicOperations.FixedTimeEquals(CompilerIdentity, footer[24..]))
             throw new InvalidDataException("Несовместимая версия шаблона Axiom runner.");
         var length = BinaryPrimitives.ReadInt64LittleEndian(footer[16..]);
-        if ((hasResources && length == 0) || length < 0 || length > BytecodeProgramFile.MaxContainerBytes ||
+        if ((hasResources && length == 0) || (consoleOnlyTemplate && length != 0) || length < 0 || length > BytecodeProgramFile.MaxContainerBytes ||
             (length != 0 && length < BytecodeProgramFile.HeaderSize + 1) ||
             footerOffset - length <= 0)
             throw new InvalidDataException("Неверная длина встроенного байт-кода.");
         return length;
     }
 
-    private static void WriteFooter(Stream stream, long length, bool hasResources = false)
+    private static void WriteFooter(Stream stream, long length, bool hasResources = false, bool consoleOnlyTemplate = false)
     {
         Span<byte> footer = stackalloc byte[FooterSize];
-        (hasResources ? ResourceMagic : Magic).CopyTo(footer);
+        (consoleOnlyTemplate ? ConsoleTemplateMagic : hasResources ? ResourceMagic : Magic).CopyTo(footer);
         BinaryPrimitives.WriteInt32LittleEndian(footer[8..], BytecodeProgramFile.ContainerVersion);
         BinaryPrimitives.WriteInt32LittleEndian(footer[12..], BytecodeModuleSerializer.CurrentArtifactSchemaVersion);
         BinaryPrimitives.WriteInt64LittleEndian(footer[16..], length);

@@ -35,6 +35,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.DesktopHost", "src\Ax
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Standalone", "src\Axiom.Standalone\Axiom.Standalone.csproj", "{6EA52881-D2CF-4A92-82B4-1CB3D770A1EF}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Standalone.Console", "src\Axiom.Standalone.Console\Axiom.Standalone.Console.csproj", "{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -225,6 +227,18 @@ Global
 		{6EA52881-D2CF-4A92-82B4-1CB3D770A1EF}.Release|x64.Build.0 = Release|Any CPU
 		{6EA52881-D2CF-4A92-82B4-1CB3D770A1EF}.Release|x86.ActiveCfg = Release|Any CPU
 		{6EA52881-D2CF-4A92-82B4-1CB3D770A1EF}.Release|x86.Build.0 = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|x64.Build.0 = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Debug|x86.Build.0 = Debug|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|x64.ActiveCfg = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|x64.Build.0 = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|x86.ActiveCfg = Release|Any CPU
+		{A6CF1DB7-A647-4BA6-9D7D-F0F4E2FD1AE1}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

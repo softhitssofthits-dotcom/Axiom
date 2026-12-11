@@ -2,10 +2,16 @@ namespace Axiom.Semantics;
 
 public static partial class BuiltinFunctions
 {
+    private static readonly IReadOnlyList<BuiltinFunctionDescriptor> InputDescriptors = GetInputDescriptors();
+
+    // The full native host provides the input and graphics family; RGB is pure.
+    public static bool RequiresNativeHost(BuiltinFunctionId id) =>
+        id != BuiltinFunctionId.Rgb && InputDescriptors.Any(d => d.Id == id);
+
     private static readonly IReadOnlyList<BuiltinFunctionDescriptor> AllDescriptors =
     [
         .. GetArrayDescriptors(),
-        .. GetInputDescriptors(),
+        .. InputDescriptors,
         CreateDefault(BuiltinFunctionId.CommandArgs, "COMMANDARGS", ArrayTypeSymbol.Create(TypeSymbol.String), []),
         .. GetBasicStringDescriptors(),
         .. GetCharStringDescriptors(),

@@ -19,11 +19,19 @@ internal static class Program
                 Path.GetFileName(executable).Equals(StandaloneProgramFile.TemplateFileName, StringComparison.OrdinalIgnoreCase) &&
                 !StandaloneProgramFile.IsSealed(executable))
             {
+#if AXIOM_CONSOLE_ONLY
+                StandaloneProgramFile.CreateTemplate(executable, destination, consoleOnly: true);
+#else
                 StandaloneProgramFile.CreateTemplate(executable, destination);
+#endif
                 return 0;
             }
             using var package = StandaloneProgramFile.LoadPackage(executable);
+#if AXIOM_CONSOLE_ONLY
+            return ConsoleProgramHost.Run(package, executable, args);
+#else
             return NativeProgramHost.Run(package, executable, args);
+#endif
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or
             InvalidOperationException or NotSupportedException or BadImageFormatException or System.ComponentModel.Win32Exception or DllNotFoundException)
