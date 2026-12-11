@@ -24,9 +24,10 @@ internal static partial class CliApp
     private static readonly string UsageText =
         $"""
         usage: axiom <command> [options] <file>
-          commands: run | compile | check | fmt | metadata | migrate-arrays
+          commands: run | compile | package | check | fmt | metadata | migrate-arrays
           projects: run/check/compile принимают .axproj; fmt работает с исходниками .axm
-          compile <file.axm|file.axproj> [-o file.axbc]
+          compile <file.axm|file.axproj> [-o file.axbc|file.exe] [--runner file.exe]
+          package <file.axbc> [-o file.exe] [--runner file.exe]
           run <file.axbc> [--resource-dir directory]
           options:  --json    машинно-читаемые диагностики (check) или результат миграции (migrate-arrays)
                     --stdin   читать источник из stdin (check, fmt, migrate-arrays)
@@ -51,6 +52,7 @@ internal static partial class CliApp
         }
 
         if (args[0] == "compile") return CompileFile(args, stderr);
+        if (args[0] == "package") return PackageBytecodeFile(args, stderr);
         if (args[0] == "run" && args.Length >= 2 &&
             Path.GetExtension(args[1]).Equals(".axbc", StringComparison.OrdinalIgnoreCase))
             return RunBytecodeFile(args, stdout, stderr, stdin);

@@ -11,7 +11,8 @@ public static class BytecodeProgramFile
     public const string Extension = ".axbc";
     public const int ContainerVersion = 1;
     public const int MaxPayloadBytes = 128 * 1024 * 1024;
-    private const int HeaderSize = 44;
+    internal const int HeaderSize = 44;
+    internal const long MaxContainerBytes = HeaderSize + (long)MaxPayloadBytes;
     private static ReadOnlySpan<byte> Magic => "AXBC"u8;
 
     public static void Save(string path, BytecodeModule module)
@@ -23,16 +24,6 @@ public static class BytecodeProgramFile
         if (File.Exists(path) && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
             throw new IOException("Запись байт-кода через ссылку запрещена.");
 
-        Validate(module);
-        var payload = Encoding.UTF8.GetBytes(BytecodeModuleSerializer.SerializeToJson(module));
-        if (payload.Length > MaxPayloadBytes)
-            throw new InvalidDataException("Байт-код превышает допустимый размер 128 МиБ.");
-        Span<byte> header = stackalloc byte[HeaderSize];
-        Magic.CopyTo(header);
-        BinaryPrimitives.WriteInt32LittleEndian(header[4..], ContainerVersion);
-        BinaryPrimitives.WriteInt32LittleEndian(header[8..], payload.Length);
-        SHA256.HashData(payload, header[12..]);
-
         var temporary = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.axbc.tmp");
         var created = false;
         try
@@ -40,8 +31,7 @@ public static class BytecodeProgramFile
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 created = true;
-                stream.Write(header);
-                stream.Write(payload);
+                Write(stream, module);
                 stream.Flush(flushToDisk: true);
             }
             File.Move(temporary, path, overwrite: true);
@@ -53,9 +43,31 @@ public static class BytecodeProgramFile
         }
     }
 
+    internal static void Write(Stream stream, BytecodeModule module)
+    {
+        Validate(module);
+        var payload = Encoding.UTF8.GetBytes(BytecodeModuleSerializer.SerializeToJson(module));
+        if (payload.Length > MaxPayloadBytes)
+            throw new InvalidDataException("Байт-код превышает допустимый размер 128 МиБ.");
+        Span<byte> header = stackalloc byte[HeaderSize];
+        Magic.CopyTo(header);
+        BinaryPrimitives.WriteInt32LittleEndian(header[4..], ContainerVersion);
+        BinaryPrimitives.WriteInt32LittleEndian(header[8..], payload.Length);
+        SHA256.HashData(payload, header[12..]);
+        stream.Write(header);
+        stream.Write(payload);
+    }
+
     public static BytecodeModule Load(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return Read(stream, stream.Length);
+    }
+
+    internal static BytecodeModule Read(Stream stream, long containerLength)
+    {
+        if (containerLength <= HeaderSize || containerLength > MaxContainerBytes)
+            throw new InvalidDataException("Неверный размер файла байт-кода.");
         Span<byte> header = stackalloc byte[HeaderSize];
         stream.ReadExactly(header);
         if (!header[..4].SequenceEqual(Magic))
@@ -63,7 +75,7 @@ public static class BytecodeProgramFile
         if (BinaryPrimitives.ReadInt32LittleEndian(header[4..]) != ContainerVersion)
             throw new InvalidDataException("Несовместимая версия контейнера байт-кода.");
         var length = BinaryPrimitives.ReadInt32LittleEndian(header[8..]);
-        if (length <= 0 || length > MaxPayloadBytes || stream.Length != HeaderSize + (long)length)
+        if (length <= 0 || length > MaxPayloadBytes || containerLength != HeaderSize + (long)length)
             throw new InvalidDataException("Неверный размер файла байт-кода.");
         var payload = new byte[length];
         stream.ReadExactly(payload);

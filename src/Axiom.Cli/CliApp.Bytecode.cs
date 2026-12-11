@@ -7,9 +7,7 @@ internal static partial class CliApp
 {
     private static int CompileFile(string[] args, TextWriter stderr)
     {
-        if (args.Length != 2 && (args.Length != 4 || args[2] != "-o"))
-            return Usage(stderr);
-        if (args[1].StartsWith('-') || (args.Length == 4 && args[3].StartsWith('-')))
+        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption))
             return Usage(stderr);
 
         try
@@ -25,9 +23,10 @@ internal static partial class CliApp
             else if (!extension.Equals(".axm", StringComparison.OrdinalIgnoreCase))
                 return Usage(stderr);
 
-            var output = args.Length == 4 ? Path.GetFullPath(args[3]) : Path.ChangeExtension(input, BytecodeProgramFile.Extension);
-            if (!Path.GetExtension(output).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
-                return Usage(stderr);
+            var output = outputOption is not null ? Path.GetFullPath(outputOption) : Path.ChangeExtension(input, BytecodeProgramFile.Extension);
+            var executable = Path.GetExtension(output).Equals(StandaloneProgramFile.Extension, StringComparison.OrdinalIgnoreCase);
+            if ((!executable && !Path.GetExtension(output).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase)) ||
+                (!executable && runnerOption is not null)) return Usage(stderr);
             var entry = project?.EntryPath ?? input;
             var source = ReadSource(entry, stderr);
             if (source is null) return 2;
@@ -41,13 +40,67 @@ internal static partial class CliApp
                 diagnosticSink: sink, sourceName: entry, additionalDocuments: dependencies));
             PrintDiagnostics(sink.Diagnostics, stderr, entry);
             if (!result.Succeeded) return 1;
-            BytecodeProgramFile.Save(output, result.CompiledProgram!.BytecodeModule!);
+            if (executable)
+                StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), result.CompiledProgram!.BytecodeModule!);
+            else
+                BytecodeProgramFile.Save(output, result.CompiledProgram!.BytecodeModule!);
             return 0;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException or InvalidOperationException or System.Text.Json.JsonException)
+            or NotSupportedException or InvalidOperationException or BadImageFormatException or System.Text.Json.JsonException)
         {
-            stderr.WriteLine("axiom: ошибка сохранения байт-кода: " + error.Message);
+            stderr.WriteLine("axiom: ошибка компиляции в файл: " + error.Message);
+            return 2;
+        }
+    }
+
+    private static bool TryParseExportArguments(string[] args, out string? output, out string? runner)
+    {
+        output = null;
+        runner = null;
+        if (args.Length < 2 || args[1].StartsWith('-') || (args.Length - 2) % 2 != 0)
+            return false;
+        for (var i = 2; i < args.Length; i += 2)
+        {
+            if (string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith('-'))
+                return false;
+            switch (args[i])
+            {
+                case "-o" when output is null: output = args[i + 1]; break;
+                case "--runner" when runner is null: runner = args[i + 1]; break;
+                default: return false;
+            }
+        }
+        return true;
+    }
+
+    private static string ResolveRunner(string? runner)
+    {
+        var path = runner is null ? Path.Combine(AppContext.BaseDirectory, StandaloneProgramFile.TemplateFileName) : Path.GetFullPath(runner);
+        if (!File.Exists(path))
+            throw new FileNotFoundException("Не найден совместимый автономный runner. Соберите его через scripts/build-standalone.ps1.", path);
+        return path;
+    }
+
+    private static int PackageBytecodeFile(string[] args, TextWriter stderr)
+    {
+        if (!TryParseExportArguments(args, out var outputOption, out var runnerOption) ||
+            !Path.GetExtension(args[1]).Equals(BytecodeProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
+            return Usage(stderr);
+        try
+        {
+            var input = Path.GetFullPath(args[1]);
+            var output = outputOption is null ? Path.ChangeExtension(input, StandaloneProgramFile.Extension) : Path.GetFullPath(outputOption);
+            if (!Path.GetExtension(output).Equals(StandaloneProgramFile.Extension, StringComparison.OrdinalIgnoreCase))
+                return Usage(stderr);
+            var module = BytecodeProgramFile.Load(input);
+            StandaloneProgramFile.Save(output, ResolveRunner(runnerOption), module);
+            return 0;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or InvalidOperationException or BadImageFormatException)
+        {
+            stderr.WriteLine("axiom: ошибка упаковки EXE: " + error.Message);
             return 2;
         }
     }
