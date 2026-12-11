@@ -68,9 +68,9 @@ internal static class BuiltinFileSystemHelpers
         return lines;
     }
 
-    public static void CopyDirectory(string sourceDir, string destDir, bool overwrite, Action? checkCancellation = null)
+    public static void CopyDirectory(string sourceDir, string destDir, bool overwrite, Action? checkCancellation = null, ReadOnlyResourceOverlay? overlay = null)
     {
-        BuiltinDirectoryHelpers.CopyDirectory(sourceDir, destDir, overwrite, checkCancellation);
+        BuiltinDirectoryHelpers.CopyDirectory(sourceDir, destDir, overwrite, checkCancellation, overlay);
     }
 
     public static long GetDirectorySize(string dirPath, Action? checkCancellation = null)

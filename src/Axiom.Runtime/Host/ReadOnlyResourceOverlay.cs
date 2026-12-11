@@ -26,12 +26,22 @@ public sealed class ReadOnlyResourceOverlay
     private string? Map(string logicalPath) => RelativeInside(_logicalRoot, logicalPath) is { } relative
         ? Path.Combine(_resourceRoot, relative) : null;
 
+    // An embedded file shadows the whole external subtree at that logical name.
+    private bool HasEmbeddedFileAncestor(string embeddedPath)
+    {
+        for (var parent = Path.GetDirectoryName(embeddedPath);
+             parent is not null && RelativeInside(_resourceRoot, parent) is not null;
+             parent = Path.GetDirectoryName(parent))
+            if (File.Exists(parent)) return true;
+        return false;
+    }
+
     public bool IsEmbeddedFile(string logicalPath) => File.Exists(Map(logicalPath));
 
     public string ResolveReadPath(string logicalPath)
     {
         var embedded = Map(logicalPath);
-        return File.Exists(embedded) || Directory.Exists(embedded) ? embedded! : logicalPath;
+        return embedded is not null && (File.Exists(embedded) || Directory.Exists(embedded) || HasEmbeddedFileAncestor(embedded)) ? embedded : logicalPath;
     }
 
     public string ResolveWritePath(string logicalPath, bool directory = false)
@@ -39,7 +49,7 @@ public sealed class ReadOnlyResourceOverlay
         if (RelativeInside(_resourceRoot, logicalPath) is not null)
             throw new UnauthorizedAccessException("Встроенные ресурсы доступны только для чтения.");
         var embedded = Map(logicalPath);
-        if (File.Exists(embedded) || (!directory && Directory.Exists(embedded)))
+        if (embedded is not null && (File.Exists(embedded) || HasEmbeddedFileAncestor(embedded) || (!directory && Directory.Exists(embedded))))
             throw new UnauthorizedAccessException("Встроенные ресурсы доступны только для чтения.");
         return logicalPath;
     }
@@ -73,7 +83,7 @@ public sealed class ReadOnlyResourceOverlay
     {
         var seen = new HashSet<string>(Comparer);
         var embeddedDirectory = Map(logicalDirectory);
-        if (File.Exists(embeddedDirectory)) yield break;
+        if (embeddedDirectory is not null && (File.Exists(embeddedDirectory) || HasEmbeddedFileAncestor(embeddedDirectory))) yield break;
         if (Directory.Exists(embeddedDirectory))
         {
             foreach (var item in Entries(embeddedDirectory!, pattern, directories))

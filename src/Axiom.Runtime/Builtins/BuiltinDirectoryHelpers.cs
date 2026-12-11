@@ -25,7 +25,7 @@ internal static class BuiltinDirectoryHelpers
         return size;
     }
 
-    public static void CopyDirectory(string source, string destination, bool overwrite, Action? checkCancellation = null)
+    public static void CopyDirectory(string source, string destination, bool overwrite, Action? checkCancellation = null, ReadOnlyResourceOverlay? overlay = null)
     {
         var sourcePath = ResolveDirectoryPath(source);
         var destinationPath = ResolveDirectoryPath(destination);
@@ -37,24 +37,36 @@ internal static class BuiltinDirectoryHelpers
             throw new ArgumentException("Папка назначения не может совпадать с исходной папкой или находиться внутри исходной папки.");
 
         var pending = new Stack<(string Source, string Destination)>();
-        pending.Push((sourcePath, destinationPath));
+        pending.Push(overlay is null ? (sourcePath, destinationPath) : (Path.GetFullPath(source), Path.GetFullPath(destination)));
         while (pending.TryPop(out var pair))
         {
             checkCancellation?.Invoke();
-            RejectDestinationLink(pair.Destination);
-            Directory.CreateDirectory(pair.Destination);
-            foreach (var entry in Directory.EnumerateFileSystemEntries(pair.Source))
+            var destinationDirectory = overlay?.ResolveWritePath(pair.Destination, directory: true) ?? pair.Destination;
+            RejectDestinationLink(destinationDirectory);
+            var physicalDestination = overlay is null ? destinationDirectory : ResolveDirectoryPath(destinationDirectory);
+            overlay?.ResolveWritePath(physicalDestination, directory: true);
+            Directory.CreateDirectory(destinationDirectory);
+            var entries = overlay is null ? Directory.EnumerateFileSystemEntries(pair.Source) :
+                overlay.Enumerate(pair.Source, "*", directories: false)
+                    .Concat(overlay.Enumerate(pair.Source, "*", directories: true));
+            foreach (var entry in entries)
             {
                 checkCancellation?.Invoke();
-                var attributes = File.GetAttributes(entry);
+                var resolved = overlay?.ResolveReadPath(entry) ?? entry;
+                var attributes = File.GetAttributes(resolved);
                 if ((attributes & FileAttributes.ReparsePoint) != 0) continue;
                 var target = Path.Combine(pair.Destination, Path.GetFileName(entry));
                 if ((attributes & FileAttributes.Directory) != 0)
                     pending.Push((entry, target));
                 else
                 {
+                    overlay?.ResolveWritePath(target);
+                    if (overlay is not null)
+                        overlay.ResolveWritePath(Path.Combine(physicalDestination, Path.GetFileName(target)));
                     RejectDestinationLink(target);
-                    File.Copy(entry, target, overwrite);
+                    File.Copy(resolved, target, overwrite);
+                    if (overlay?.IsEmbeddedFile(entry) == true)
+                        File.SetAttributes(target, File.GetAttributes(target) & ~FileAttributes.ReadOnly);
                 }
             }
         }

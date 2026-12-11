@@ -24,7 +24,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = WriteFileSystemArgument("DELETEDIR", "path", path, location, directory: true);
+            var fullPath = WriteFileSystemArgument("DELETEDIR", "path", path, location);
             if (!Directory.Exists(fullPath))
             {
                 return RuntimeValue.FromBoolean(false);
@@ -44,7 +44,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var fullPath = WriteFileSystemArgument("DELETEDIRRECURSIVE", "path", path, location, directory: true);
+            var fullPath = WriteFileSystemArgument("DELETEDIRRECURSIVE", "path", path, location);
             if (!Directory.Exists(fullPath))
             {
                 return RuntimeValue.FromBoolean(false);
@@ -66,8 +66,8 @@ public sealed partial class BytecodeVm
         {
             var sourcePath = NormalizeFileSystemArgument("COPYDIR", "source", source, location);
             var destinationPath = WriteFileSystemArgument("COPYDIR", "destination", destination, location, directory: true);
-            EnsureDirectoryExists("COPYDIR", "source", sourcePath, location);
-            BuiltinFileSystemHelpers.CopyDirectory(sourcePath, destinationPath, overwrite, ThrowIfBuiltinCancellationRequested);
+            EnsureDirectoryExists("COPYDIR", "source", ResolveReadPath(sourcePath), location);
+            BuiltinFileSystemHelpers.CopyDirectory(sourcePath, destinationPath, overwrite, ThrowIfBuiltinCancellationRequested, _host.EmbeddedResources);
             return RuntimeValue.FromBoolean(true);
         }
         catch (RuntimeFailureException)
@@ -85,8 +85,8 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var sourcePath = WriteFileSystemArgument("MOVEDIR", "source", source, location, directory: true);
-            var destinationPath = WriteFileSystemArgument("MOVEDIR", "destination", destination, location, directory: true);
+            var sourcePath = WriteFileSystemArgument("MOVEDIR", "source", source, location);
+            var destinationPath = WriteFileSystemArgument("MOVEDIR", "destination", destination, location);
             EnsureDirectoryExists("MOVEDIR", "source", sourcePath, location);
             Directory.Move(sourcePath, destinationPath);
             return RuntimeValue.FromBoolean(true);
@@ -106,7 +106,7 @@ public sealed partial class BytecodeVm
     {
         try
         {
-            var sourcePath = WriteFileSystemArgument("RENAMEDIR", "path", path, location, directory: true);
+            var sourcePath = WriteFileSystemArgument("RENAMEDIR", "path", path, location);
             EnsureDirectoryExists("RENAMEDIR", "path", sourcePath, location);
             EnsureSimpleFileSystemName("RENAMEDIR", "newName", newName, location);
 
@@ -117,7 +117,7 @@ public sealed partial class BytecodeVm
                 throw new RuntimeFailureException();
             }
 
-            Directory.Move(sourcePath, ResolveWritePath(Path.Combine(parent, newName), directory: true));
+            Directory.Move(sourcePath, ResolveWritePath(Path.Combine(parent, newName)));
             return RuntimeValue.FromBoolean(true);
         }
         catch (RuntimeFailureException)
