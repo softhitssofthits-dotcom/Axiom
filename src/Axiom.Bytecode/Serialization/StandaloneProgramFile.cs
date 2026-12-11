@@ -20,8 +20,9 @@ public static class StandaloneProgramFile
     public static void CreateTemplate(string publishedRunnerPath, string templatePath)
     {
         using var runner = OpenSource(publishedRunnerPath, templatePath);
-        EnsureWindowsX64(runner);
-        if (HasFooter(runner))
+        if (GetImagePayloadEnd(runner) != runner.Length)
+            throw new InvalidDataException("Шаблон runner должен быть неподписанным.");
+        if (FindFooter(runner, runner.Length) >= 0)
             throw new InvalidDataException("Исполняемый файл уже содержит метку Axiom.");
         WriteAtomic(templatePath, output =>
         {
@@ -36,8 +37,9 @@ public static class StandaloneProgramFile
     {
         ArgumentNullException.ThrowIfNull(module);
         using var runner = OpenSource(templatePath, path);
-        EnsureWindowsX64(runner);
-        if (ReadFooter(runner) != 0)
+        if (GetImagePayloadEnd(runner) != runner.Length)
+            throw new InvalidDataException("Шаблон runner должен быть неподписанным.");
+        if (ReadFooter(runner, runner.Length - FooterSize) != 0)
             throw new InvalidDataException("Ожидался шаблон runner без программы.");
         var runnerLength = runner.Length - FooterSize;
         WriteAtomic(path, output =>
@@ -53,18 +55,18 @@ public static class StandaloneProgramFile
     public static bool IsSealed(string path)
     {
         using var stream = File.OpenRead(path);
-        return HasFooter(stream);
+        return FindFooter(stream, GetImagePayloadEnd(stream)) >= 0;
     }
 
     /// <summary>Read AXBC directly from the executable; no temporary bytecode file.</summary>
     public static BytecodeModule Load(string path)
     {
         using var stream = File.OpenRead(path);
-        EnsureWindowsX64(stream);
-        var length = ReadFooter(stream);
+        var footerOffset = FindFooter(stream, GetImagePayloadEnd(stream));
+        var length = ReadFooter(stream, footerOffset);
         if (length == 0)
             throw new InvalidDataException("Шаблон Axiom не содержит программы.");
-        stream.Position = stream.Length - FooterSize - length;
+        stream.Position = footerOffset - length;
         return BytecodeProgramFile.Read(stream, length);
     }
 
@@ -75,31 +77,70 @@ public static class StandaloneProgramFile
         return File.OpenRead(source);
     }
 
-    private static void EnsureWindowsX64(Stream stream)
+    // The PE security directory is a file offset, not an RVA. Authenticode appends
+    // an aligned certificate table after the overlay. This is structural parsing,
+    // not signature validation; trust remains the responsibility of Windows.
+    private static long GetImagePayloadEnd(Stream stream)
     {
         stream.Position = 0;
         using var pe = new PEReader(stream, PEStreamOptions.LeaveOpen);
-        if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64 || pe.PEHeaders.PEHeader?.Magic != PEMagic.PE32Plus)
+        var header = pe.PEHeaders.PEHeader;
+        if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64 || header?.Magic != PEMagic.PE32Plus)
             throw new InvalidDataException("Ожидался исполняемый файл Windows x64.");
-        stream.Position = 0;
+        var directory = header.CertificateTableDirectory;
+        long offset = directory.RelativeVirtualAddress;
+        long size = directory.Size;
+        if (offset == 0 && size == 0) return stream.Length;
+        if (offset <= 0 || (offset & 7) != 0 || size < 8 || (size & 7) != 0 ||
+            offset + size != stream.Length || offset < header.SizeOfHeaders)
+            throw new InvalidDataException("Неверная граница таблицы сертификатов EXE.");
+        foreach (var section in pe.PEHeaders.SectionHeaders)
+            if ((long)section.PointerToRawData + section.SizeOfRawData > offset)
+                throw new InvalidDataException("Таблица сертификатов пересекает секцию EXE.");
+        Span<byte> entry = stackalloc byte[8];
+        for (long cursor = offset; cursor < stream.Length;)
+        {
+            stream.Position = cursor;
+            stream.ReadExactly(entry);
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(entry);
+            var aligned = ((long)length + 7) & ~7L;
+            if (length < 8 || aligned > stream.Length - cursor)
+                throw new InvalidDataException("Неверная запись таблицы сертификатов EXE.");
+            cursor += aligned;
+        }
+        return offset;
     }
 
-    private static bool HasFooter(Stream stream)
+    private static long FindFooter(Stream stream, long payloadEnd)
     {
-        if (stream.Length < FooterSize) return false;
+        // Only a certificate table permits up to seven zero alignment bytes.
+        var maxPadding = payloadEnd == stream.Length ? 0 : 7;
         Span<byte> magic = stackalloc byte[8];
-        stream.Position = stream.Length - FooterSize;
-        stream.ReadExactly(magic);
-        return magic.SequenceEqual(Magic);
+        for (var padding = 0; padding <= maxPadding; padding++)
+        {
+            if (padding != 0)
+            {
+                stream.Position = payloadEnd - padding;
+                if (stream.ReadByte() != 0) break;
+            }
+            var offset = payloadEnd - padding - FooterSize;
+            if (offset < 0) break;
+            stream.Position = offset;
+            stream.ReadExactly(magic);
+            if (magic.SequenceEqual(Magic)) return offset;
+        }
+        return -1;
     }
 
-    private static long ReadFooter(Stream stream)
+    private static long ReadFooter(Stream stream, long footerOffset)
     {
-        if (!HasFooter(stream))
+        if (footerOffset < 0)
             throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
         Span<byte> footer = stackalloc byte[FooterSize];
-        stream.Position = stream.Length - FooterSize;
+        stream.Position = footerOffset;
         stream.ReadExactly(footer);
+        if (!footer[..8].SequenceEqual(Magic))
+            throw new InvalidDataException("Отсутствует метка автономного Axiom EXE.");
         if (BinaryPrimitives.ReadInt32LittleEndian(footer[8..]) != BytecodeProgramFile.ContainerVersion ||
             BinaryPrimitives.ReadInt32LittleEndian(footer[12..]) != BytecodeModuleSerializer.CurrentArtifactSchemaVersion ||
             !CryptographicOperations.FixedTimeEquals(CompilerIdentity, footer[24..]))
@@ -107,7 +148,7 @@ public static class StandaloneProgramFile
         var length = BinaryPrimitives.ReadInt64LittleEndian(footer[16..]);
         if (length < 0 || length > BytecodeProgramFile.MaxContainerBytes ||
             (length != 0 && length < BytecodeProgramFile.HeaderSize + 1) ||
-            stream.Length - FooterSize - length <= 0)
+            footerOffset - length <= 0)
             throw new InvalidDataException("Неверная длина встроенного байт-кода.");
         return length;
     }
