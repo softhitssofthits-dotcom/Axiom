@@ -8,7 +8,7 @@ using Axiom.Runtime;
 
 namespace Axiom.Ide.Services.Input;
 
-public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConsoleService, IConsoleOutputSnapshot, IRuntimeCancellationProvider, IGraphicsWindowInputSink
+public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConsoleService, IConsoleOutputSnapshot, IRuntimeCancellationProvider, IGraphicsWindowInputSink, IInputProvider
 {
     private readonly IIdeTraceService _traceService;
     private readonly IHostDispatcher _dispatcher;
@@ -18,15 +18,19 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
     private readonly InputStateService _inputState;
     private readonly InputPromptService _inputPrompt;
     private readonly GraphicsHostService _graphicsHostService;
+    private readonly IInputProvider? _terminalInputProvider;
+    private int _runtimeInputRequestCount;
 
     public ProgramConsoleService(
         IHostDispatcher dispatcher,
         IInputWaitScheduler inputScheduler,
         IIdeTraceService? traceService = null,
         IIdeEventLogService? eventLogService = null,
-        IScreenModeSizeProvider? screenModeSizeProvider = null)
+        IScreenModeSizeProvider? screenModeSizeProvider = null,
+        IInputProvider? terminalInputProvider = null)
     {
         _dispatcher = dispatcher ?? throw new ArgumentNullException(nameof(dispatcher));
+        _terminalInputProvider = terminalInputProvider;
         ArgumentNullException.ThrowIfNull(inputScheduler);
         _traceService = traceService ?? NullIdeTraceService.Instance;
         _eventLogService = eventLogService ?? NullIdeEventLogService.Instance;
@@ -597,6 +601,7 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
     public void BeginSession()
     {
         InvokeOnDispatcher(ResetSessionState);
+        _runtimeInputRequestCount = 0;
         _sessionManager.BeginSession(() => { });
     }
 
@@ -623,6 +628,13 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
     public void ClearOutput()
     {
         InvokeOnDispatcher(ClearOutputCore);
+    }
+
+    string IInputProvider.ReadInput(InputRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return _terminalInputProvider is not null ? _terminalInputProvider.ReadInput(request) :
+            RequestInput(new ProgramInputRequest(++_runtimeInputRequestCount, request.PromptText, request.ValueCount));
     }
 
     public string RequestInput(ProgramInputRequest request)
