@@ -128,6 +128,18 @@ public sealed class AxiomExecutionPipeline
             actualEngine: null);
     }
 
+    /// <summary>Execute a deserialized module without parsing or binding source.</summary>
+    public ExecutionResult RunBytecode(BytecodeModule module, ExecutionRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(request);
+        var validation = new BytecodeModuleValidator().Validate(module);
+        if (!validation.Succeeded)
+            return CreateExecutionResult(ExecutionStatus.BackendFailure,
+                validation.Diagnostics.Select(MapBackendDiagnostic), [], request.DiagnosticSink, actualEngine: null);
+        return RunThroughBytecodeVm(module, request);
+    }
+
     private static CompilationResult CompileCore(
         string sourceText,
         IProgress<int>? progressReporter,

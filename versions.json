@@ -1,12 +1,13 @@
 {
   "language": "0.12.33",
-  "compiler": "0.15.77",
+  "compiler": "0.16.0",
   "ide": "0.15.65",
   "compilerOnlyChange": {
-    "version": "0.15.77",
-    "reason": "Session 2187: preflight shared text budget before broad set UNION capacity reserve; semantics unchanged",
     "paths": [
-      "src/Axiom.Runtime/Values/RuntimeSetValue.cs"
-    ]
+      "src/Axiom.Bytecode/Serialization/BytecodeProgramFile.cs",
+      "src/Axiom.Execution/Pipeline/AxiomExecutionPipeline.cs"
+    ],
+    "reason": "Executable container and direct VM entry point; no change to language semantics or VM instructions",
+    "version": "0.16.0"
   }
 }
