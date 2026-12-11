@@ -44,6 +44,7 @@ internal static class DocumentCommands
         IReadOnlyList<SourceDocument> Dependencies(string text,string? file,IEnumerable<SourceDocument> open) => project is not null && file is not null ? project.Dependencies(text,file,open,syntaxCache) : SourceProject.LoadDependencies(text,file,open,syntaxCache:syntaxCache);
         string? exportPath = null;
         var executable = method == "document.exportExecutable";
+        var executableOptions = executable ? ExecutableExportOptions.Read(payload, project) : null;
         if (method is "document.exportBytecode" or "document.exportExecutable")
         {
             exportPath = payload.GetProperty("outputPath").GetString();
@@ -150,7 +151,11 @@ internal static class DocumentCommands
             {
                 var module = result.CompiledProgram!.BytecodeModule!;
                 if (executable)
-                    StandaloneProgramFile.Save(exportPath!, Path.Combine(AppContext.BaseDirectory, StandaloneProgramFile.TemplateFileName), module);
+                {
+                    var options = executableOptions!;
+                    StandaloneProgramFile.Save(exportPath!, Path.Combine(AppContext.BaseDirectory, options.TemplateName), module,
+                        options.EmbedResources ? project!.GetStandaloneResources() : null, options.Metadata, options.Mode);
+                }
                 else
                     BytecodeProgramFile.Save(exportPath!, module);
             }

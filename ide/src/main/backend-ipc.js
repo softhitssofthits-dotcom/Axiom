@@ -7,6 +7,7 @@ const { BackendClient } = require('./backend-client');
 const { sourceFingerprint } = require('./backend-fingerprint');
 const { resolveHostPath } = require('./host-ensure');
 const { ensureStandaloneRunner } = require('./standalone-ensure');
+const { validateStandaloneOptions } = require('./standalone-options');
 const { CanvasWindow } = require('./canvas-window');
 const { sameSourceText } = require('./file-service');
 const { portableRuntime } = require('./portable-runtime');
@@ -83,6 +84,8 @@ function setupBackendIpc(logger) {
     if (method === 'document.exportBytecode' || method === 'document.exportExecutable') {
       const executable = method === 'document.exportExecutable';
       const extension = executable ? '.exe' : '.axbc';
+      const executableOptions = executable ? validateStandaloneOptions(snapshot.executableOptions, !!snapshot.projectFilePath) : undefined;
+      if (!executable && snapshot.executableOptions !== undefined) throw new Error('Параметры EXE допустимы только для .exe.');
       if (sessionId || exportingBytecode) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
       const source = snapshot.projectFilePath || snapshot.sourceFilePath;
       if (source != null && (typeof source !== 'string' || !path.isAbsolute(source) ||
@@ -99,12 +102,21 @@ function setupBackendIpc(logger) {
           throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
         if (!path.isAbsolute(selected.filePath) || path.extname(selected.filePath).toLowerCase() !== extension)
           throw new Error('Ожидался файл ' + extension + '.');
-        if (executable) await ensureStandaloneRunner(root, resolveHostPath(process.env, root));
+        if (executable) await ensureStandaloneRunner(root, resolveHostPath(process.env, root), {variant:executableOptions.runner});
         if (sessionId || window.isDestroyed()) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
-        return await getClient().request(method, {...snapshot,outputPath:selected.filePath});
+        return await getClient().request(method, {...snapshot,outputPath:selected.filePath,...(executable ? {executableOptions} : {})});
       } finally { exportingBytecode = false; }
     }
     return getClient().request(method, snapshot);
+  });
+  handle('backend-select-executable-icon', async () => {
+    if (sessionId || exportingBytecode) throw Object.assign(new Error('Компиляция сейчас недоступна.'), {code:'BUSY'});
+    const window = BrowserWindow.fromWebContents(owner);
+    const selected = await dialog.showOpenDialog(window, {properties:['openFile'], filters:[{name:'Windows Icon',extensions:['ico']}]});
+    if (selected.canceled || !selected.filePaths[0]) return null;
+    const iconPath = selected.filePaths[0];
+    validateStandaloneOptions({iconPath}, false);
+    return iconPath;
   });
   handle('backend-select-bytecode', async () => {
     if (sessionId || exportingBytecode) throw Object.assign(new Error('Программа ещё выполняется.'), {code:'BUSY'});

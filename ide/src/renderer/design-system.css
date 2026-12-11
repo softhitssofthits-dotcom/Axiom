@@ -912,3 +912,11 @@ body > .context-view > .monaco-menu .action-label {
 .xs-menu-surface { border:1px solid var(--xs-menu-border); }
 
 :is(.modal,.project-properties) :is(input:not([type="checkbox"]),textarea):focus { color:var(--xs-dialog-field-focus-text); background:var(--xs-dialog-field-focus-bg); }
+
+/* Export uses the same modal tokens as project properties. */
+.executable-export-dialog select { box-sizing:border-box; width:100%; padding:6px; color:var(--xs-dialog-field-text); background:var(--xs-dialog-field-bg); border:1px var(--xs-dialog-field-style) var(--xs-dialog-border); }
+.executable-export-dialog .exe-export-check { flex-direction:row; align-items:center; gap:8px; }
+.executable-export-dialog .exe-export-check input { width:auto; }
+.executable-export-dialog .exe-export-hint { margin:0; font-size:12px; line-height:1.4; }
+.exe-export-icon-actions { display:flex; gap:8px; }
+.executable-export-dialog .project-entry-error:empty { display:none; }

@@ -398,6 +398,7 @@ class AxiomIDE {
       if (this.running || !entry || entry.model.isDisposed?.()) return;
       const project = this.openFiles.captureProject(target);
       const projectFilePath = this.projectSession?.descriptor?.projectFilePath || null;
+      const descriptorHash = this.projectSession?.descriptor?.contentHash || null;
       const context = this.projectSession?.analysisContext();
       const snapshot = { documentId:entry.documentId, documentRevision:entry.revision,
         sourceText:entry.model.getValue(), sourceFilePath:target.startsWith('untitled') ? null : target,
@@ -406,6 +407,12 @@ class AxiomIDE {
         !entry.model.isDisposed?.() && entry.revision === snapshot.documentRevision &&
         entry.model.getValue() === snapshot.sourceText && project.isCurrent() &&
         this.projectSession?.analysisContext() === context && this.runTarget() === target;
+      if (executable) {
+        const options = await window.ExecutableExportDialog.choose(this.projectSession?.descriptor || null);
+        if (!options || this.running) return;
+        snapshot.executableOptions = options;
+        snapshot.projectContentHash = descriptorHash;
+      }
       const response = await API.documentCommand(executable ? 'document.exportExecutable' : 'document.exportBytecode', snapshot);
       if (!response.ok) throw new Error(response.error?.message || I18N.t('status.bytecodeExportFailed'));
       const r = response.payload;
