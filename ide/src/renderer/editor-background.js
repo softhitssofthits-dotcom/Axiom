@@ -38,8 +38,10 @@
       // проверка, поставленная в очередь до запуска, не должна их стирать.
       // Действующая ошибка сохраняется независимо от файла происхождения: снимок
       // проверяется по документу самой диагностики, а не по активному файлу.
+      // AXBC is not an editor snapshot: live source analysis cannot invalidate it.
+      // Explicit checks and the next execution still replace/clear diagnostics.
       const runtime = (this._lastDiagnostics || []).filter((d) =>
-        d.executionSnapshot && this.diagnosticMatchesSnapshot(d));
+        d.artifactOnly || (d.executionSnapshot && this.diagnosticMatchesSnapshot(d)));
       const diagnostics = runtime.length ? [...r.diagnostics, ...runtime] : r.diagnostics;
       this.applyDiagnostics(diagnostics, true);
       this.log('check.live.applied', { seq, diagnostics: diagnostics.length, runtime: runtime.length });
