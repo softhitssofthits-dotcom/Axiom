@@ -255,6 +255,18 @@ internal sealed class DesktopHost : IDisposable
                         throw new HostError("INVALID_VARIABLE", "Недопустимый путь к значению.");
                     }
                     break;
+                case "debug.evaluateWatch":
+                    RequireSession(request);
+                    if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)
+                        throw new HostError("INVALID_STOP", "Отладочная остановка уже недействительна.");
+                    if (!payload.TryGetProperty("frameIndex", out var watchFrame) || watchFrame.ValueKind != JsonValueKind.Number
+                        || !watchFrame.TryGetInt32(out var watchFrameIndex) || watchFrameIndex < 0
+                        || watchFrameIndex >= (_debugger.StopInfo.CallFrames?.Count ?? 0)
+                        || !payload.TryGetProperty("expression", out var watchExpression) || watchExpression.ValueKind != JsonValueKind.String
+                        || watchExpression.GetString() is not { Length: > 0 and <= 512 } watchText)
+                        throw new HostError("INVALID_WATCH", "Недопустимое выражение или кадр Watch.");
+                    Respond(id, new { watch = _debugger.EvaluateWatch(watchText, watchFrameIndex) });
+                    break;
                 case "debug.inspectFrame":
                     RequireSession(request);
                     if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)

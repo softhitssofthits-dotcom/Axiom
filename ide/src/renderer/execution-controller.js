@@ -4,6 +4,7 @@ class ExecutionController {
     this.stopEpoch = new window.RequestEpoch();
     this.debugEpoch = new window.RequestEpoch();
     this.frameEpoch = new window.RequestEpoch();
+    this.watchExpressions = [];
     this.inputSubmission = null; this.outputLineCount = 0; this.clearedOutputLineCount = 0;
     this.ide = ide; this.api = api; this.sessionId = null; this.stopId = null;
     this.inputRequestId = null; this.inputTarget = null; this.inputRevision = 0; this.inputText = ''; this.inputPrompt = ''; this.outputText = ''; this.streamedOutputText = ''; this.pendingEvents = [];
@@ -248,6 +249,17 @@ class ExecutionController {
     this.variables = view ?? null;
     this.ide.setDebugVariables?.(this.variables, this.callFrames || [], this.frameError);
   }
+  async evaluateDebugWatch(view, expression) {
+    if (!this.stopId || this.debugBusy || view !== this.variables) return null;
+    const sessionId = this.sessionId, stopId = this.stopId, request = this.frameEpoch.current;
+    let result;
+    try {
+      result = await this.api.evaluateDebugWatch(sessionId, stopId, view.frameIndex ?? 0, expression);
+    } catch (error) { result = {ok:false,error:{message:error?.message}}; }
+    if (this.sessionId !== sessionId || this.stopId !== stopId || view !== this.variables
+        || !this.frameEpoch.isCurrent(request)) return null;
+    return result;
+  }
   async inspectDebugChildren(view, kind, slot, path, offset) {
     if (!this.stopId || this.debugBusy || view !== this.variables) return null;
     const sessionId = this.sessionId, stopId = this.stopId, request = this.frameEpoch.current;
@@ -295,6 +307,7 @@ class ExecutionController {
     if (!result.ok) {
       this.stopId = stopId;this.debugError=result.error?.message || I18N.t('status.debugFailed');
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
+      this.debugBusy=false;
       this.setInspection(variables, callFrames);
       this.ide.trace?.mark({stopId,line,column,sourceFilePath});
       this.ide.setStatus(this.debugError);

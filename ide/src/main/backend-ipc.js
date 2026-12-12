@@ -181,6 +181,13 @@ function setupBackendIpc(logger) {
       throw new Error('Недопустимая команда отладки.');
     return getClient().request('debug.' + command, { stopId }, id);
   });
+  handle('backend-evaluate-watch', async (id, stopId, frameIndex, expression) => {
+    if (!sessionId || id !== sessionId || typeof stopId !== 'string'
+        || !Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex > 2147483647
+        || typeof expression !== 'string' || expression.length < 1 || expression.length > 512)
+      throw new Error('Недопустимое выражение Watch.');
+    return getClient().request('debug.evaluateWatch', {stopId, frameIndex, expression}, id);
+  });
   handle('backend-inspect-frame', async (id, stopId, frameIndex) => {
     if (!sessionId || id !== sessionId || typeof stopId !== 'string' || !Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex > 2147483647)
       throw new Error('Недопустимый кадр отладки.');

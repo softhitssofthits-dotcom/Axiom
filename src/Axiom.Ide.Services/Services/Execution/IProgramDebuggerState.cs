@@ -29,6 +29,7 @@ public interface IProgramDebuggerState
     DebuggerStopInfo StopInfo { get; }
 
     BytecodeDebugVariables InspectFrame(int frameIndex);
+    BytecodeDebugWatch EvaluateWatch(string expression, int frameIndex);
     BytecodeDebugChildren InspectChildren(int frameIndex, string kind, int slot, IReadOnlyList<int> path, int offset);
 
     /// <summary>

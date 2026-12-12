@@ -703,3 +703,9 @@ body.splitter-y { cursor: row-resize; }
 .debug-variable-table button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 3px; cursor: pointer; text-align: left; }
 .debug-variable-table button::before { content: "▸ "; }
 .debug-variable-table button:hover { text-decoration: underline; }
+
+.debug-watch { margin: 8px 0; border-top: 1px solid var(--border-color); padding-top: 4px; }
+.debug-watch h4 { margin: 4px 0; }
+.debug-watch form, .debug-watch-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.debug-watch input { flex: 1; min-width: 0; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); font: inherit; }
+.debug-watch-row code, .debug-watch-value { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }

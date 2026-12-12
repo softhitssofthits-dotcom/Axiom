@@ -271,6 +271,57 @@
         message.setAttribute('role','alert');panel.append(message);
       }
       panel.append(text('p', I18N.t('debug.variables.routine', view.routineName)));
+      const watch = document.createElement('section');
+      watch.className = 'debug-watch';
+      watch.append(text('h4', I18N.t('debug.watch.title')));
+      const form = document.createElement('form');
+      const input = document.createElement('input');
+      input.id = 'debug-watch-expression'; input.maxLength = 512; input.type = 'text';
+      input.placeholder = I18N.t('debug.watch.placeholder');
+      UIControls.setLabel(input, I18N.t('debug.watch.placeholder'), {tooltip:false});
+      const add = text('button', I18N.t('debug.watch.add')); add.type = 'submit';
+      form.append(input,add);
+      const results = document.createElement('div');
+      results.className = 'debug-watch-results';
+      const expressions = this.execution.watchExpressions ||= [];
+      const renderWatch = () => {
+        results.replaceChildren();
+        UIControls.setEnabled(add, expressions.length < 16);
+        for (const expression of expressions) {
+          const line = document.createElement('div');
+          line.className = 'debug-watch-row';
+          line.dataset.expression = expression;
+          const name = text('code',expression);
+          const value = text('span',I18N.t('debug.children.loading'));
+          value.className = 'debug-watch-value'; value.setAttribute('aria-live','polite');
+          const remove = text('button',I18N.t('debug.watch.remove'));
+          remove.type = 'button'; remove.addEventListener('click',() => {
+            const index = expressions.indexOf(expression);
+            if (index >= 0) expressions.splice(index,1);
+            renderWatch();
+          });
+          line.append(name,value,remove);
+          results.append(line);
+          this.execution.evaluateDebugWatch(view, expression).then(result => {
+            if (!result || !line.isConnected) return;
+            const item = result.payload?.watch;
+            value.textContent = item?.error || result.error?.message
+              || (item ? item.value + (item.truncated ? '…' : '') + ' (' + item.type + ')' : I18N.t('debug.variables.unavailable'));
+            value.dataset.error = String(!result.ok || !!item?.error);
+          });
+        }
+      };
+      form.addEventListener('submit',event => {
+        event.preventDefault();
+        const expression = input.value.trim();
+        if (expression && expressions.length < 16 && !expressions.includes(expression)) {
+          expressions.push(expression);
+          input.value = '';
+          renderWatch();
+        }
+      });
+      watch.append(form,results); panel.append(watch);
+      renderWatch();
       const table = document.createElement('table');
       table.className = 'debug-variable-table';
       const head = table.createTHead().insertRow();

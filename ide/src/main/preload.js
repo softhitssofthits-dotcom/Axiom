@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('axiom', {
   submitInput: (sessionId, requestId, text) => ipcRenderer.invoke('backend-input', sessionId, requestId, text),
   programKey: (sessionId, data) => ipcRenderer.invoke('backend-key', sessionId, data),
   debugCommand: (sessionId, command, stopId) => ipcRenderer.invoke('backend-debug', sessionId, command, stopId),
+  evaluateDebugWatch: (sessionId, stopId, frameIndex, expression) => ipcRenderer.invoke('backend-evaluate-watch', sessionId, stopId, frameIndex, expression),
   inspectDebugFrame: (sessionId, stopId, frameIndex) => ipcRenderer.invoke('backend-inspect-frame', sessionId, stopId, frameIndex),
   inspectDebugChildren: (sessionId, stopId, frameIndex, kind, slot, path, offset) =>
     ipcRenderer.invoke('backend-inspect-children', sessionId, stopId, frameIndex, kind, slot, path, offset),
