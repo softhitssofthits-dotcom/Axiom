@@ -189,7 +189,7 @@
         el.id='panel-tab-'+tab;el.tabIndex=selected?0:-1;
         el.setAttribute('role','tab');el.setAttribute('aria-selected',String(selected));el.setAttribute('aria-controls',tab+'-content');
         byId(tab+'-content').setAttribute('role','tabpanel');byId(tab+'-content').setAttribute('aria-labelledby',el.id);
-        if(tab!=='variables')UIControls.setMenuChecked(document.querySelector('[data-check="panel'+({console:'Console',diagnostics:'Diagnostics',assistant:'Assistant'}[tab])+'"]'),selected&&this.ide.settings.bottomPanelVisible!==false);
+        UIControls.setMenuChecked(document.querySelector('[data-check="panel'+({console:'Console',diagnostics:'Diagnostics',variables:'Variables',assistant:'Assistant'}[tab])+'"]'),selected&&this.ide.settings.bottomPanelVisible!==false);
       }
     }
     reset() {

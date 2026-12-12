@@ -254,6 +254,7 @@ class AxiomIDE {
       case 'show-outline': this.studio.select('outline'); break;
       case 'panel-console': this.showPanel(); this.switchPanel('console'); break;
       case 'panel-diagnostics': this.showPanel(); this.switchPanel('diagnostics'); break;
+      case 'panel-variables': this.showPanel(); this.switchPanel('variables'); break;
       case 'panel-assistant': this.showPanel(); this.switchPanel('assistant'); break;
       case 'reset-layout': this.studio.reset(); break;
       case 'refresh-project': if(this.projectDir)this.refreshProjectFiles(); break;
