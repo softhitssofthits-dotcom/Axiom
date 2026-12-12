@@ -17,6 +17,8 @@ public sealed class BoundRoutine : BoundNode
     public override BoundNodeKind Kind => BoundNodeKind.Routine;
 
     public FunctionSymbol Symbol { get; }
+    internal BoundDebugScope? DebugExitScope { get; set; }
+    public BoundDebugScope? GetDebugExitScope() => DebugExitScope;
 
     public IReadOnlyList<BoundStatement> Statements { get; }
 }

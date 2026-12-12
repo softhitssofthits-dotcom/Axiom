@@ -25,7 +25,7 @@ public sealed partial class BytecodeModuleValidator
 
         ValidateEntryPoint(module, routinesById);
 
-        ValidateDebugInfo(module, routinesById);
+        ValidateDebugInfo(module, routinesById, globalsBySlot);
 
         foreach (var routine in module.Routines)
         {

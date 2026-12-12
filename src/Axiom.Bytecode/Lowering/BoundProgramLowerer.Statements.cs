@@ -367,6 +367,7 @@ public sealed partial class BoundProgramLowerer
 
         LowerExpression(forStatement.StartExpression, instructions);
         instructions.Add(LoweredInstruction.StoreVariable(forStatement.StartExpression.Location, forStatement.Variable));
+        var debugLoopStart = instructions.Count;
 
         LowerExpression(forStatement.EndExpression, instructions);
         instructions.Add(LoweredInstruction.StoreVariable(forStatement.EndExpression.Location, endVariable));
@@ -448,6 +449,7 @@ public sealed partial class BoundProgramLowerer
         }
 
         instructions.Add(LoweredInstruction.Jump(forStatement.Location, checkLabel));
+        AddDebugScopeRange(forStatement.GetDebugScope()?.Declare(forStatement.Variable), debugLoopStart, instructions.Count);
         instructions.Add(LoweredInstruction.LabelMarker(forStatement.Location, endLabel));
     }
 

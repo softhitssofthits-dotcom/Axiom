@@ -19,6 +19,7 @@ public sealed partial class Binder
                 continue;
             }
 
+            var debugScope = _scope.DebugScope;
             var (type, initializer, fixedStringLength) = BindDimDeclaration(declaration, firstValid);
 
             foreach (var declarator in declaration.Declarators)
@@ -64,7 +65,8 @@ public sealed partial class Binder
                     declaratorInitializer = ApplyExpectedType(declaration.Initializer!, declaratorInitializer, variableType);
                 }
 
-                declarations.Add(new BoundVariableDeclarationStatement(GetLocation(statement), variable, declaratorInitializer, arrayBounds, declarator.Identifier.Location));
+                declarations.Add(new BoundVariableDeclarationStatement(GetLocation(statement), variable, declaratorInitializer, arrayBounds, declarator.Identifier.Location)
+                { DebugScope = debugScope, DebugScopeAfter = _scope.DebugScope });
             }
         }
 

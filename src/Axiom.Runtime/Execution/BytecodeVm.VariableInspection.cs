@@ -7,7 +7,7 @@ public sealed record BytecodeDebugVariable(string Name, string Type, string Kind
     string? Value, bool Truncated, bool Expandable = false);
 
 public sealed record BytecodeDebugVariables(string RoutineName,
-    IReadOnlyList<BytecodeDebugVariable> Variables, int OmittedCount, int FrameIndex = 0);
+    IReadOnlyList<BytecodeDebugVariable> Variables, int OmittedCount, int FrameIndex = 0, bool LexicalVisibility = false);
 
 public sealed record BytecodeDebugFrame(int Index, string RoutineName, int? Line,
     int? Column, string? SourceFilePath);
@@ -39,60 +39,25 @@ public sealed partial class BytecodeVm
             throw new ArgumentOutOfRangeException(nameof(frameIndex));
 
         var frame = _callStack.ElementAt(frameIndex);
+        var bindings = GetDebugBindings(frameIndex, out var lexical);
         var rows = new List<BytecodeDebugVariable>();
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
         var omitted = 0;
-        var locals = frame.Routine.LocalVariables;
-        for (var index = 0; index < locals.Count && index < frame.LocalCount; index++)
+        foreach (var binding in bindings)
         {
-            // The debug table currently describes physical slots, not lexical scopes.
-            // In particular, do not infer compiler temporaries from a name prefix.
-            if (index >= DebugVariableLimitPerGroup)
+            var group = binding.Kind == "parameter" ? "local" : binding.Kind;
+            var count = counts.GetValueOrDefault(group);
+            if (count >= DebugVariableLimitPerGroup)
             {
                 omitted++;
                 continue;
             }
-
-            var variable = locals[index];
-            var slot = index;
-            rows.Add(InspectVariable(variable.Name, variable.Type,
-                index < frame.Routine.ParameterCount ? "parameter" : "local", slot,
-                () => frame.GetExistingLocalSlot(slot)?.Value
-                    ?? frame.PeekUnsharedLocalForSnapshot(slot).Materialize()));
+            counts[group] = count + 1;
+            rows.Add(binding.Type is { } type
+                ? InspectVariable(binding.Name, type, binding.Kind, binding.Slot, () => ReadDebugBinding(binding))
+                : new(binding.Name, binding.TypeName, binding.Kind, binding.Slot, null, false));
         }
-
-        var captures = frame.Routine.CapturedVariables;
-        for (var index = 0; index < captures.Count && index < frame.Captures.Length; index++)
-        {
-            if (index >= DebugVariableLimitPerGroup)
-            {
-                omitted++;
-                continue;
-            }
-
-            var variable = captures[index];
-            var slot = index;
-            rows.Add(InspectVariable(variable.Name, variable.Type, "capture", slot,
-                () => frame.Captures[slot].Value));
-        }
-
-        var globalCount = 0;
-        foreach (var global in _module.Globals)
-        {
-            if (globalCount++ >= DebugVariableLimitPerGroup)
-            {
-                omitted++;
-                continue;
-            }
-
-            rows.Add(InspectVariable(global.Name, global.Type, "global", global.Slot,
-                () =>
-                {
-                    var value = _globalValuesBySlot[global.Slot];
-                    return value.Materialize();
-                }));
-        }
-
-        return new BytecodeDebugVariables(frame.Routine.Name, rows.ToArray(), omitted, frameIndex);
+        return new BytecodeDebugVariables(frame.Routine.Name, rows.ToArray(), omitted, frameIndex, lexical);
     }
 
     private static BytecodeDebugVariable InspectVariable(string name, TypeSymbol type,

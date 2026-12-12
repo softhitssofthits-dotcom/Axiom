@@ -364,7 +364,8 @@ public sealed partial class BytecodeModuleValidator
         }
     }
 
-    private void ValidateDebugInfo(BytecodeModule module, IReadOnlyDictionary<int, BytecodeRoutine> routinesById)
+    private void ValidateDebugInfo(BytecodeModule module, IReadOnlyDictionary<int, BytecodeRoutine> routinesById,
+        IReadOnlyDictionary<int, BytecodeGlobal> globalsBySlot)
     {
         if (module.DebugInfo is null)
         {
@@ -434,6 +435,9 @@ public sealed partial class BytecodeModuleValidator
                     routineDebug.RoutineId);
                 continue;
             }
+
+            if (routineDebug.LexicalScopes is { } scopes)
+                ValidateLexicalScopes(module, routine, scopes, routinesById, globalsBySlot);
 
             foreach (var parameterSlot in routineDebug.ParameterNames.Keys)
             {

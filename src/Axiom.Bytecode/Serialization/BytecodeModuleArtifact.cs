@@ -113,7 +113,8 @@ public sealed record BytecodeRoutineDebugInfoArtifact(
     int RoutineId,
     IReadOnlyDictionary<int, string> ParameterNames,
     IReadOnlyDictionary<int, string> LocalNames,
-    IReadOnlyList<BytecodeBlockDebugRangeArtifact> BlockRanges);
+    IReadOnlyList<BytecodeBlockDebugRangeArtifact> BlockRanges,
+    BytecodeDebugScopeTable? LexicalScopes = null);
 
 public sealed record BytecodeBlockDebugRangeArtifact(
     string Name,

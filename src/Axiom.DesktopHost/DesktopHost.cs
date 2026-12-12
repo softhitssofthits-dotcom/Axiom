@@ -237,7 +237,7 @@ internal sealed class DesktopHost : IDisposable
                         || childPath.GetArrayLength() > 16)
                         throw new HostError("INVALID_VARIABLE", "Недопустимый путь к значению.");
                     var childKind = String(payload, "kind");
-                    if (childKind is not ("parameter" or "local" or "capture" or "global"))
+                    if (childKind is not ("parameter" or "local" or "capture" or "global" or "entryGlobal"))
                         throw new HostError("INVALID_VARIABLE", "Недопустимая категория переменной.");
                     var childIndices = new List<int>();
                     foreach (var part in childPath.EnumerateArray())

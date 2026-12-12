@@ -16,6 +16,7 @@ public sealed partial class BoundProgramLowerer
     private readonly Stack<LoopExitContext> _doContinueLabels = [];
     private readonly List<FinallyContext> _activeFinallyContexts = [];
     private HashSet<VariableSymbol> _currentRoutineLocals = [];
+    private List<LoweredDebugScopeRange> _debugScopeRanges = [];
     private bool _emitStatementBoundaries;
     private int _nextLabelId;
 
@@ -178,7 +179,8 @@ public sealed partial class BoundProgramLowerer
                 resultType: routine.Symbol.ReturnType,
                 isEntryPoint: false,
                 statements: routine.Statements,
-                location: routine.Location));
+                location: routine.Location,
+                debugExitScope: routine.GetDebugExitScope()));
         }
 
         if (_diagnostics.Count > 0)
@@ -196,9 +198,12 @@ public sealed partial class BoundProgramLowerer
         TypeSymbol resultType,
         bool isEntryPoint,
         IReadOnlyList<BoundStatement> statements,
-        Axiom.Core.TextLocation location)
+        Axiom.Core.TextLocation location,
+        BoundDebugScope? debugExitScope = null)
     {
         var instructions = new List<LoweredInstruction>();
+        var previousRanges = _debugScopeRanges;
+        _debugScopeRanges = [];
         var previousRoutineLocals = _currentRoutineLocals;
         _currentRoutineLocals = CollectDeclaredVariables(statements);
 
@@ -208,10 +213,13 @@ public sealed partial class BoundProgramLowerer
             {
                 if (_emitStatementBoundaries)
                 {
+                    var start = instructions.Count;
                     instructions.Add(LoweredInstruction.StatementBoundary(statement.Location));
+                    AddDebugScopeRange(statement.GetDebugScope(), start, instructions.Count);
                 }
 
                 LowerStatement(statement, instructions);
+                debugExitScope = statement.GetDebugScopeAfter() ?? debugExitScope;
 
                 if (instructions.Count > 0 && IsUnconditionalControlTransfer(instructions[^1]))
                 {
@@ -221,18 +229,34 @@ public sealed partial class BoundProgramLowerer
 
             if (instructions.Count == 0 || instructions[^1].Kind != LoweredInstructionKind.Return)
             {
+                var start = instructions.Count;
                 instructions.Add(LoweredInstruction.Return(location));
+                AddDebugScopeRange(debugExitScope, start, instructions.Count);
             }
 
-            return new LoweredRoutine(id, name, location, resultType, instructions, symbol, isEntryPoint, _currentRoutineLocals.ToArray());
+            return new LoweredRoutine(id, name, location, resultType, instructions, symbol, isEntryPoint,
+                _currentRoutineLocals.ToArray(), _debugScopeRanges.ToArray());
         }
         finally
         {
             _currentRoutineLocals = previousRoutineLocals;
+            _debugScopeRanges = previousRanges;
         }
     }
 
+    private void AddDebugScopeRange(BoundDebugScope? scope, int start, int end)
+    {
+        if (scope is not null && start < end) _debugScopeRanges.Add(new(start, end, scope));
+    }
+
     private void LowerStatement(BoundStatement statement, List<LoweredInstruction> instructions)
+    {
+        var start = instructions.Count;
+        LowerStatementCore(statement, instructions);
+        AddDebugScopeRange(statement.GetDebugScope(), start, instructions.Count);
+    }
+
+    private void LowerStatementCore(BoundStatement statement, List<LoweredInstruction> instructions)
     {
         switch (statement)
         {

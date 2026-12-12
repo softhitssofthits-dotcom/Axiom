@@ -13,7 +13,8 @@ public sealed class LoweredRoutine
         IReadOnlyList<LoweredInstruction> instructions,
         FunctionSymbol? symbol = null,
         bool isEntryPoint = false,
-        IReadOnlyList<VariableSymbol>? localVariables = null)
+        IReadOnlyList<VariableSymbol>? localVariables = null,
+        IReadOnlyList<LoweredDebugScopeRange>? debugScopeRanges = null)
     {
         if (id < 0)
         {
@@ -32,6 +33,7 @@ public sealed class LoweredRoutine
         Symbol = symbol;
         IsEntryPoint = isEntryPoint;
         LocalVariables = localVariables ?? Array.Empty<VariableSymbol>();
+        DebugScopeRanges = debugScopeRanges ?? [];
     }
 
     public int Id { get; }
@@ -49,4 +51,5 @@ public sealed class LoweredRoutine
     public bool IsEntryPoint { get; }
 
     public IReadOnlyList<VariableSymbol> LocalVariables { get; }
+    public IReadOnlyList<LoweredDebugScopeRange> DebugScopeRanges { get; }
 }

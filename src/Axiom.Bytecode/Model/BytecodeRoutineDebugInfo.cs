@@ -6,7 +6,8 @@ public sealed class BytecodeRoutineDebugInfo
         int routineId,
         IReadOnlyDictionary<int, string> parameterNames,
         IReadOnlyDictionary<int, string> localNames,
-        IReadOnlyList<BytecodeBlockDebugRange> blockRanges)
+        IReadOnlyList<BytecodeBlockDebugRange> blockRanges,
+        BytecodeDebugScopeTable? lexicalScopes = null)
     {
         ArgumentNullException.ThrowIfNull(parameterNames);
         ArgumentNullException.ThrowIfNull(localNames);
@@ -16,6 +17,7 @@ public sealed class BytecodeRoutineDebugInfo
         ParameterNames = parameterNames;
         LocalNames = localNames;
         BlockRanges = blockRanges;
+        LexicalScopes = lexicalScopes;
     }
 
     public int RoutineId { get; }
@@ -25,4 +27,5 @@ public sealed class BytecodeRoutineDebugInfo
     public IReadOnlyDictionary<int, string> LocalNames { get; }
 
     public IReadOnlyList<BytecodeBlockDebugRange> BlockRanges { get; }
+    public BytecodeDebugScopeTable? LexicalScopes { get; }
 }

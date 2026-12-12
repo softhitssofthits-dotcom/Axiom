@@ -43,7 +43,7 @@ public static partial class BytecodeModuleSerializer
             Globals: module.Globals.Select(global => ToArtifact(global, context)).ToArray(),
             Builtins: module.Builtins.Select(builtin => ToArtifact(builtin, context)).ToArray(),
             TypeDefinitions: context.UserDefinedTypes.Select(type => ToArtifact(type, context)).ToArray(),
-            DebugInfo: module.DebugInfo is null ? null : ToArtifact(module.DebugInfo),
+            DebugInfo: module.DebugInfo is null ? null : ToArtifact(module.DebugInfo, schemaVersion == CurrentArtifactSchemaVersion),
             EntryPointRoutineId: module.EntryPointRoutineId,
             TypeTable: context.TypeTable?.Descriptors.ToArray());
     }
@@ -395,7 +395,8 @@ public static partial class BytecodeModuleSerializer
             routine.RoutineId,
             routine.ParameterNames,
             localNames,
-            routine.BlockRanges.Select(FromArtifact).ToArray());
+            routine.BlockRanges.Select(FromArtifact).ToArray(),
+            legacyParameterOffsets.Count == 0 ? routine.LexicalScopes : null);
     }
 
     private static BytecodeBlockDebugRange FromArtifact(BytecodeBlockDebugRangeArtifact range)
@@ -582,11 +583,11 @@ public static partial class BytecodeModuleSerializer
             PassingMode: variable is ParameterSymbol parameter ? parameter.PassingMode.ToString() : null, TypeId: context.TypeId(variable.Type));
     }
 
-    private static BytecodeDebugInfoArtifact ToArtifact(BytecodeDebugInfo debugInfo)
+    private static BytecodeDebugInfoArtifact ToArtifact(BytecodeDebugInfo debugInfo, bool includeLexicalScopes)
     {
         return new BytecodeDebugInfoArtifact(
             InstructionMap: debugInfo.InstructionMap.Select(ToArtifact).ToArray(),
-            Routines: debugInfo.Routines.Select(ToArtifact).ToArray());
+            Routines: debugInfo.Routines.Select(routine => ToArtifact(routine, includeLexicalScopes)).ToArray());
     }
 
     private static SourceInstructionMapArtifact ToArtifact(SourceInstructionMap map)
@@ -597,7 +598,7 @@ public static partial class BytecodeModuleSerializer
             Location: ToArtifact(map.Location));
     }
 
-    private static BytecodeRoutineDebugInfoArtifact ToArtifact(BytecodeRoutineDebugInfo routine)
+    private static BytecodeRoutineDebugInfoArtifact ToArtifact(BytecodeRoutineDebugInfo routine, bool includeLexicalScopes)
     {
         return new BytecodeRoutineDebugInfoArtifact(
             RoutineId: routine.RoutineId,
@@ -605,7 +606,8 @@ public static partial class BytecodeModuleSerializer
                 routine.ParameterNames.ToDictionary(static entry => entry.Key, static entry => entry.Value)),
             LocalNames: new SortedDictionary<int, string>(
                 routine.LocalNames.ToDictionary(static entry => entry.Key, static entry => entry.Value)),
-            BlockRanges: routine.BlockRanges.Select(ToArtifact).ToArray());
+            BlockRanges: routine.BlockRanges.Select(ToArtifact).ToArray(),
+            LexicalScopes: includeLexicalScopes ? routine.LexicalScopes : null);
     }
 
     private static BytecodeBlockDebugRangeArtifact ToArtifact(BytecodeBlockDebugRange range)

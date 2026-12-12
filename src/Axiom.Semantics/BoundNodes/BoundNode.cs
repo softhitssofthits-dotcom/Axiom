@@ -20,6 +20,13 @@ public abstract class BoundStatement : BoundNode
         : base(location)
     {
     }
+
+    internal BoundDebugScope? DebugScope { get; set; }
+    internal BoundDebugScope? DebugScopeAfter { get; set; }
+
+    // Debug metadata is not a child of the semantic tree.
+    public BoundDebugScope? GetDebugScope() => DebugScope;
+    public BoundDebugScope? GetDebugScopeAfter() => DebugScopeAfter;
 }
 
 public abstract class BoundExpression : BoundNode

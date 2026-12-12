@@ -37,10 +37,11 @@ public sealed partial class Binder
         DeclareLocalFunctions(routineStatements);
         var statements = BindRoutineStatements(routineStatements);
 
+        var debugExitScope = _scope.DebugScope;
         _scope = parentScope;
         _currentFunction = parentFunction;
 
-        return new BoundRoutine(GetLocation(declaration), symbol, statements);
+        return new BoundRoutine(GetLocation(declaration), symbol, statements) { DebugExitScope = debugExitScope };
     }
 
     private void BindTypeMethods(TypeDeclarationSyntax declaration)

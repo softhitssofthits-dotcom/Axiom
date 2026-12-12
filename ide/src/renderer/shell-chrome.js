@@ -270,7 +270,8 @@
         const message = text('p', frameError);
         message.setAttribute('role','alert');panel.append(message);
       }
-      panel.append(text('p', I18N.t('debug.variables.routine', view.routineName)));
+      panel.append(text('p', I18N.t(view.lexicalVisibility ? 'debug.variables.scope' : 'debug.variables.routine', view.routineName)));
+      if (!view.lexicalVisibility) panel.append(text('p', I18N.t('debug.variables.legacyScope')));
       const watch = document.createElement('section');
       watch.className = 'debug-watch';
       watch.append(text('h4', I18N.t('debug.watch.title')));

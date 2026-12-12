@@ -33,6 +33,7 @@ public sealed partial class Binder
         int index,
         ElseClauseSyntax? elseClause)
     {
+        var debugScope = _scope.DebugScope;
         var clause = elseIfClauses[index];
         var condition = BindCondition(clause.Condition);
         var statements = BindStatementsInChildScope(clause.Statements, DeclarationContexts.ElseIfBranch);
@@ -42,7 +43,8 @@ public sealed partial class Binder
                 ? Array.Empty<BoundStatement>()
                 : BindStatementsInChildScope(elseClause.Statements, DeclarationContexts.ElseBranch);
 
-        return new BoundIfStatement(clause.ElseIfKeyword.Location, condition, statements, elseStatements);
+        return new BoundIfStatement(clause.ElseIfKeyword.Location, condition, statements, elseStatements)
+        { DebugScope = debugScope, DebugScopeAfter = debugScope };
     }
 
     private BoundStatement BindWhileStatement(WhileStatementSyntax statement)

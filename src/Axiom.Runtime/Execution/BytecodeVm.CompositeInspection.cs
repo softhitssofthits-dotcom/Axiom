@@ -24,24 +24,12 @@ public sealed partial class BytecodeVm
         if (offset < 0)
             throw new ArgumentOutOfRangeException(nameof(offset));
 
-        var frame = _callStack.ElementAt(frameIndex);
-        RuntimeValue value;
+        var binding = GetDebugBindings(frameIndex, out _)
+            .FirstOrDefault(candidate => candidate.Kind == kind && candidate.Slot == slot && candidate.Type is not null)
+            ?? throw new ArgumentOutOfRangeException(nameof(slot));
         try
         {
-            value = kind switch
-            {
-                "parameter" when slot >= 0 && slot < frame.Routine.ParameterCount
-                    && slot < frame.LocalCount => ReadLocal(),
-                "local" when slot >= frame.Routine.ParameterCount && slot < frame.LocalCount
-                    && slot < frame.Routine.LocalVariables.Count => ReadLocal(),
-                "capture" when (uint)slot < (uint)frame.Captures.Length => frame.Captures[slot].Value,
-                "global" when _module.Globals.Any(global => global.Slot == slot) =>
-                    _globalValuesBySlot[slot].Materialize(),
-                _ => throw new ArgumentOutOfRangeException(nameof(slot))
-            };
-
-            RuntimeValue ReadLocal() => frame.GetExistingLocalSlot(slot)?.Value
-                ?? frame.PeekUnsharedLocalForSnapshot(slot).Materialize();
+            var value = ReadDebugBinding(binding);
 
             var ancestors = new HashSet<object>(ReferenceEqualityComparer.Instance);
             foreach (var index in path)

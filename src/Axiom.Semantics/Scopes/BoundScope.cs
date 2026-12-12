@@ -13,6 +13,7 @@ public sealed class BoundScope
         EnclosingScope = enclosingScope;
         VariableParent = variableParent ?? enclosingScope;
         FunctionParent = functionParent ?? enclosingScope;
+        DebugScope = VariableParent?.DebugScope ?? BoundDebugScope.Empty;
     }
 
     public BoundScope? EnclosingScope { get; }
@@ -20,11 +21,14 @@ public sealed class BoundScope
     public BoundScope? VariableParent { get; }
 
     public BoundScope? FunctionParent { get; }
+    internal BoundDebugScope DebugScope { get; private set; }
 
     public bool TryDeclareVariable(VariableSymbol variable)
     {
         ArgumentNullException.ThrowIfNull(variable);
-        return _variables.TryAdd(variable.Name, variable);
+        if (!_variables.TryAdd(variable.Name, variable)) return false;
+        DebugScope = DebugScope.Declare(variable);
+        return true;
     }
 
     public bool TryDeclareFunction(FunctionSymbol function)

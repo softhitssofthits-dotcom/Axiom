@@ -18,6 +18,7 @@ public sealed partial class Binder
 
     private BoundStatement BindStatement(StatementSyntax statement)
     {
+        var debugScope = _scope.DebugScope;
         var bound = statement switch
         {
             TupleUnpackingStatementSyntax unpack => BindTupleUnpacking(unpack),
@@ -87,6 +88,8 @@ public sealed partial class Binder
             ExpressionStatementSyntax expressionStatement => BindExpressionStatement(expressionStatement),
             _ => throw new ArgumentOutOfRangeException(nameof(statement), statement, "Unsupported statement.")
         };
+        bound.DebugScope ??= debugScope;
+        bound.DebugScopeAfter = _scope.DebugScope;
         if (_editorStatements is not null) _editorStatements[bound] = statement;
         return bound;
     }

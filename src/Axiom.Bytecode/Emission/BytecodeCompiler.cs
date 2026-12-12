@@ -82,6 +82,7 @@ public sealed partial class BytecodeCompiler
         _globalSlots.Clear();
         _globals.Clear();
         _liftedEntryGlobals.Clear();
+        _entryDebugSlots.Clear();
         _builtinIndices.Clear();
         _builtins.Clear();
         _routineIds.Clear();
@@ -117,9 +118,15 @@ public sealed partial class BytecodeCompiler
         var captureSlots = CreateCaptureSlotMap(routine, parameterSlots, localSlots);
         var labelTargets = ResolveLabelTargets(routine, parameterSlots, localSlots, captureSlots);
         var instructions = new List<BytecodeInstruction>(routine.Instructions.Count);
+        var loweredScopes = MapLoweredScopes(routine);
+        var emittedScopes = new List<BoundDebugScope?>();
+        if (routine.IsEntryPoint)
+            foreach (var (variable, slot) in localSlots)
+                if (variable.IsGlobal) _entryDebugSlots.Add(variable, slot);
 
         for (var loweredIndex = 0; loweredIndex < routine.Instructions.Count; loweredIndex++)
         {
+            var scope = loweredScopes?[loweredIndex];
             var instruction = routine.Instructions[loweredIndex];
             if (instruction.Kind == LoweredInstructionKind.Label)
             {
@@ -164,6 +171,7 @@ public sealed partial class BytecodeCompiler
 
             var instructionIndex = instructions.Count;
             instructions.Add(bytecodeInstruction);
+            if (loweredScopes is not null) emittedScopes.Add(scope);
             _instructionMap.Add(new SourceInstructionMap(routine.Id, instructionIndex, sourceLocation));
         }
 
@@ -179,7 +187,8 @@ public sealed partial class BytecodeCompiler
             parameterSlots.ToDictionary(static pair => pair.Value, static pair => pair.Key.Name),
             localVariables.Select((variable, index) => new KeyValuePair<int, string>(index, variable.Name))
                 .ToDictionary(static pair => pair.Key, static pair => pair.Value),
-            [new BytecodeBlockDebugRange("body", 0, instructions.Count)]));
+            [new BytecodeBlockDebugRange("body", 0, instructions.Count)],
+            BuildDebugScopeTable(emittedScopes, parameterSlots, localSlots, captureSlots)));
 
         return new BytecodeRoutine(
             routine.Id,

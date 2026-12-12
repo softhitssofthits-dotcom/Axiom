@@ -197,7 +197,7 @@ function setupBackendIpc(logger) {
     const isIndex = value => Number.isInteger(value) && value >= 0 && value <= 2147483647;
     if (!sessionId || id !== sessionId || typeof stopId !== 'string'
         || !isIndex(frameIndex) || !isIndex(slot) || !isIndex(offset)
-        || !['parameter','local','capture','global'].includes(kind)
+        || !['parameter','local','capture','global','entryGlobal'].includes(kind)
         || !Array.isArray(path) || path.length > 16 || !path.every(isIndex))
       throw new Error('Недопустимый путь к значению.');
     return getClient().request('debug.inspectChildren', {stopId, frameIndex, kind, slot, path, offset}, id);

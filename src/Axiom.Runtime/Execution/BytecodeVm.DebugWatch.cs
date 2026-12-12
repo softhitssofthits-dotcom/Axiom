@@ -45,40 +45,19 @@ public sealed partial class BytecodeVm
             throw WatchError(parseDiagnostics.First().Message);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         CollectWatchNames(syntax, names, 0);
-        var frame = _callStack.ElementAt(frameIndex);
+        var visible = GetDebugBindings(frameIndex, out _);
         var bindings = new Dictionary<VariableSymbol, Func<RuntimeValue>>();
         foreach (var name in names)
         {
-            var candidates = new List<(TypeSymbol Type, Func<RuntimeValue> Read)>();
-            for (var index = 0; index < frame.Routine.LocalVariables.Count && index < frame.LocalCount; index++)
-            {
-                var variable = frame.Routine.LocalVariables[index];
-                if (!name.Equals(variable.Name, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var slot = index;
-                candidates.Add((variable.Type, () => frame.GetExistingLocalSlot(slot)?.Value
-                    ?? frame.PeekUnsharedLocalForSnapshot(slot).Materialize()));
-            }
-            for (var index = 0; index < frame.Routine.CapturedVariables.Count && index < frame.Captures.Length; index++)
-            {
-                var variable = frame.Routine.CapturedVariables[index];
-                if (!name.Equals(variable.Name, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                var slot = index;
-                candidates.Add((variable.Type, () => frame.Captures[slot].Value));
-            }
-            foreach (var global in _module.Globals)
-                if (name.Equals(global.Name, StringComparison.OrdinalIgnoreCase))
-                    candidates.Add((global.Type, () => _globalValuesBySlot[global.Slot].Materialize()));
-
-            // Physical slot names are not yet a lexical scope map. Do not
-            // silently pick an arbitrary slot when names are ambiguous.
-            if (candidates.Count > 1)
+            var candidates = visible.Where(binding => name.Equals(binding.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (candidates.Length > 1)
                 throw WatchError($"Неоднозначное имя: {name}.");
-            if (candidates.Count == 1)
+            if (candidates.Length == 1)
             {
                 var candidate = candidates[0];
-                bindings.Add(new VariableSymbol(name, candidate.Type, true, false), candidate.Read);
+                if (candidate.Type is not { } type)
+                    throw WatchError($"Переменная '{name}' недоступна в этом кадре.");
+                bindings.Add(new VariableSymbol(name, type, true, false), () => ReadDebugBinding(candidate));
             }
         }
 
