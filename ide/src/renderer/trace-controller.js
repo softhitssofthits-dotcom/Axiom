@@ -2,7 +2,7 @@
 class TraceController {
   constructor(ide) {
     this.restartEpoch = new window.RequestEpoch();
-    this.ide = ide; this.points = new Map(); this.marker = null;
+    this.ide = ide; this.points = new Map(); this.conditions = new Map(); this.marker = null;
     ide.editor.updateOptions({ glyphMargin: true });
     ide.editor.onMouseDown(e => {
       if (e.target.type === ide.monaco.editor.MouseTargetType.GUTTER_GLYPH_MARGIN && e.target.position)
@@ -12,23 +12,72 @@ class TraceController {
     ide.editor.onDidChangeModelContent(() => this.update());
     this.update();
   }
-  lines(model) {
-    return [...new Set((this.points.get(model) || []).map(id => model.getDecorationRange(id)?.startLineNumber).filter(Boolean))].sort((a,b)=>a-b);
+  entries(model) {
+    const entries = new Map();
+    for (const id of this.points.get(model) || []) {
+      const line = model.getDecorationRange(id)?.startLineNumber;
+      const condition = this.conditions?.get(model)?.get(id) || null;
+      if (line && (!entries.has(line) || !condition)) entries.set(line, condition);
+    }
+    return [...entries].map(([line,condition])=>({line,condition})).sort((a,b)=>a.line-b.line);
+  }
+  lines(model) { return this.entries(model).map(point=>point.line); }
+  unconditionalLines(model) { return this.entries(model).filter(point=>!point.condition).map(point=>point.line); }
+  decorationOptions(condition) {
+    return {glyphMarginClassName:condition?'trace-conditional-breakpoint':'trace-breakpoint',
+      stickiness:this.ide.monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+      glyphMarginHoverMessage:{value:I18N.t(condition?'trace.condition':'trace.breakpoint')}};
+  }
+  replacePoints(model, entries) {
+    const ids = model.deltaDecorations(this.points.get(model)||[], entries.map(point=>({
+      range:new this.ide.monaco.Range(point.line,1,point.line,1),options:this.decorationOptions(point.condition)
+    })));
+    this.points.set(model,ids);
+    (this.conditions ||= new Map()).set(model,new Map(ids.map((id,index)=>[id,entries[index].condition])));
+    this.update();
   }
   toggle(line = this.ide.editor.getPosition()?.lineNumber) {
     const model=this.ide.editor.getModel();
     if (!model || !line || this.ide.running) return;
-    const lines=this.lines(model); const next=lines.includes(line)?lines.filter(n=>n!==line):[...lines,line];
-    this.points.set(model, model.deltaDecorations(this.points.get(model)||[], next.map(n=>({
-      range:new this.ide.monaco.Range(n,1,n,1), options:{glyphMarginClassName:'trace-breakpoint',
-        stickiness:this.ide.monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-        glyphMarginHoverMessage:{value:I18N.t('trace.breakpoint')} }}))));
-    this.update();
+    const entries=this.entries(model);
+    this.replacePoints(model, entries.some(point=>point.line===line)
+      ? entries.filter(point=>point.line!==line) : [...entries,{line,condition:null}]);
+  }
+  setBreakpointCondition(line, condition, model=this.ide.editor.getModel()) {
+    if (!model || model.isDisposed?.() || !Number.isInteger(line) || line<1 || line>model.getLineCount()
+        || this.ide.running || typeof condition!=='string' || condition.length>512 || /[\r\n]/.test(condition)) return false;
+    const entries=this.entries(model).filter(point=>point.line!==line);
+    entries.push({line,condition:condition.trim()||null});
+    this.replacePoints(model,entries);
+    return true;
+  }
+  editCondition(line=this.ide.editor.getPosition()?.lineNumber) {
+    const model=this.ide.editor.getModel();
+    if (!this.allowed('breakpoint') || !model || !line || document.getElementById('trace-condition-dialog')) return;
+    const dialog=document.createElement('dialog');
+    dialog.id='trace-condition-dialog';dialog.className='editor-settings-dialog trace-condition-dialog';
+    dialog.setAttribute('aria-labelledby','trace-condition-title');
+    const form=document.createElement('form');
+    const title=document.createElement('h2');title.id='trace-condition-title';title.textContent=I18N.t('trace.condition');
+    const label=document.createElement('label');label.htmlFor='trace-condition-input';label.textContent=I18N.t('trace.conditionHint',line);
+    const input=document.createElement('input');input.id='trace-condition-input';input.maxLength=512;
+    input.value=this.entries(model).find(point=>point.line===line)?.condition||'';
+    const footer=document.createElement('footer');footer.className='settings-footer';
+    const cancel=document.createElement('button');cancel.type='button';cancel.textContent=I18N.t('trace.conditionCancel');
+    const submit=document.createElement('button');submit.type='submit';submit.textContent=I18N.t('trace.conditionSave');
+    cancel.onclick=()=>dialog.close();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      if(this.ide.editor.getModel()===model && this.setBreakpointCondition(line,input.value,model))dialog.close();
+    };
+    dialog.addEventListener('close',()=>{dialog.remove();this.ide.editor?.focus();},{once:true});
+    footer.append(cancel,submit);form.append(title,label,input,footer);dialog.append(form);
+    document.body.append(dialog);dialog.showModal();input.focus();input.select();
   }
   clear() {
     if (this.ide.running) return;
     for(const [model,ids] of this.points) if(!model.isDisposed()) model.deltaDecorations(ids,[]);
-    this.points.clear(); this.update();
+    this.points.clear(); this.conditions?.clear(); this.update();
   }
   mark(payload) {
     this.clearMarker();
@@ -86,14 +135,11 @@ class TraceController {
     ide.studio?.updateExecution();
     UIControls.setEnabled(document.getElementById('tb-run'), !ide.running);
     if(this.marker?.sourceText!==undefined && !this.marker.model.isDisposed() && this.marker.model.getValue()!==this.marker.sourceText) this.clearMarker();
-    for(const [model] of this.points) if(model.isDisposed()) this.points.delete(model);
+    for(const [model] of this.points) if(model.isDisposed()) {this.points.delete(model);this.conditions?.delete(model);}
     if(this.locale!==I18N.current) {
       this.locale=I18N.current;
       for(const [model,ids] of this.points) model.changeDecorations(accessor=>{
-        for(const id of ids) accessor.changeDecorationOptions(id,{
-          glyphMarginClassName:'trace-breakpoint',
-          stickiness:ide.monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
-          glyphMarginHoverMessage:{value:I18N.t('trace.breakpoint')} });
+        for(const id of ids) accessor.changeDecorationOptions(id,this.decorationOptions(this.conditions?.get(model)?.get(id)));
       });
     }
     document.querySelectorAll('[data-trace-command]').forEach(el=>{

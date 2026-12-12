@@ -138,6 +138,7 @@ public sealed partial class BytecodeVm
 
     private bool ShouldStopBefore(BytecodeVmExecutionSnapshot snapshot)
     {
+        _pendingBreakpointConditionError = null;
         if (ShouldSkipStopOnceAt(snapshot))
         {
             return false;
@@ -190,7 +191,24 @@ public sealed partial class BytecodeVm
 
         _suppressLineBreakpointsUntilDifferentLine = null;
         RefreshFastInstructionPathFlag();
-        return _breakpoints.ShouldStopBefore(snapshot);
+        if (_breakpoints.ShouldStopBefore(snapshot))
+            return true;
+
+        foreach (var condition in _breakpoints.GetLineConditions(snapshot))
+        {
+            // A false condition is evaluated once per contiguous source line.
+            // Never stop after an intermediate instruction changes its value.
+            _suppressLineBreakpointsUntilDifferentLine = SourceLine.From(snapshot.SourceLocation);
+            RefreshFastInstructionPathFlag();
+            if (EvaluateBreakpointCondition(condition, out var error))
+                return true;
+            if (error is not null)
+            {
+                _pendingBreakpointConditionError = new(condition, error);
+                return true;
+            }
+        }
+        return false;
     }
 
     private bool ShouldStopForDebugStep(BytecodeVmExecutionSnapshot snapshot)

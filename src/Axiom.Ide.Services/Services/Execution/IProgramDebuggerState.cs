@@ -15,7 +15,8 @@ public sealed record DebuggerStopInfo(
     Axiom.Core.TextLocation? SourceLocation = null,
     BytecodeVmForEachItem? ForEachItem = null,
     BytecodeDebugVariables? Variables = null,
-    IReadOnlyList<BytecodeDebugFrame>? CallFrames = null);
+    IReadOnlyList<BytecodeDebugFrame>? CallFrames = null,
+    BytecodeDebugConditionError? BreakpointConditionError = null);
 
 /// <summary>
 /// Абстракция состояния отладчика, скрывающая внутренности runtime от IDE.

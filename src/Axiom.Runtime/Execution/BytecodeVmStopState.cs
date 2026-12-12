@@ -1,6 +1,7 @@
 namespace Axiom.Runtime;
 
 public sealed record BytecodeVmForEachItem(string Name, string Type, string Value);
+public sealed record BytecodeDebugConditionError(string Expression, string Message);
 
 public sealed class BytecodeVmStopState
 {
@@ -10,17 +11,20 @@ public sealed class BytecodeVmStopState
     internal BytecodeVmStopState(
         BytecodeVmExecutionSnapshot snapshot,
         BytecodeVm? vm = null,
-        BytecodeVmStateSnapshot? previousStateSnapshot = null)
+        BytecodeVmStateSnapshot? previousStateSnapshot = null,
+        BytecodeDebugConditionError? breakpointConditionError = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
 
         Snapshot = snapshot;
+        BreakpointConditionError = breakpointConditionError;
         _vm = vm;
         PreviousStateSnapshot = previousStateSnapshot;
         CurrentForEachItem = vm?.GetCurrentForEachItem(snapshot.RoutineId);
     }
 
     public BytecodeVmExecutionSnapshot Snapshot { get; }
+    public BytecodeDebugConditionError? BreakpointConditionError { get; }
 
     public BytecodeVmForEachItem? CurrentForEachItem { get; }
 

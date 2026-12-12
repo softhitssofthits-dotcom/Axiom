@@ -358,11 +358,21 @@ internal sealed class DesktopHost : IDisposable
         int[] breakpoints = payload.TryGetProperty("breakpointLines", out var points) ? points.EnumerateArray().Select(x => x.GetInt32()).ToArray() : [];
         var sourceBreakpoints = payload.TryGetProperty("sourceBreakpoints", out var sourcePoints)
             ? sourcePoints.EnumerateArray().Select(point => new BytecodeSourceBreakpoint(point.GetProperty("line").GetInt32(),
-                document: point.GetProperty("sourceFilePath").GetString())).ToArray()
+                document: point.GetProperty("sourceFilePath").GetString(), condition: ReadBreakpointCondition(point))).ToArray()
             : [];
         bool stopFirst = launch == "debug" && payload.TryGetProperty("stopBeforeFirstInstruction", out var stop) && stop.GetBoolean();
         BeginExecution(id, session, "Compiling", () => _runner.RunWithSourceBreakpoints(source, launch == "debug" ? sourceBreakpoints : [],
             launch == "debug" ? breakpoints : [], stopFirst, file, cancellationProvider: _cancel,projectDocuments:openDocuments, resourceBaseDirectory:project?.RootDirectory));
+    }
+
+    private static string? ReadBreakpointCondition(JsonElement point)
+    {
+        if (!point.TryGetProperty("condition", out var condition) || condition.ValueKind == JsonValueKind.Null)
+            return null;
+        if (condition.ValueKind != JsonValueKind.String || condition.GetString() is not { Length: <= 512 } value
+            || value.IndexOfAny(['\r', '\n']) >= 0)
+            throw new HostError("INVALID_BREAKPOINT", "Недопустимое условие точки останова.");
+        return value;
     }
 
     private void BeginExecution(string id, string session, string state, Func<ProgramRunResult> action)
@@ -411,6 +421,7 @@ internal sealed class DesktopHost : IDisposable
                 forEachItem = debugger.StopInfo.ForEachItem,
                 variables = debugger.StopInfo.Variables,
                 callFrames = debugger.StopInfo.CallFrames,
+                breakpointConditionError = debugger.StopInfo.BreakpointConditionError,
                 sourceDocuments,
                 debugger.StopInfo.Opcode, debugger.StopInfo.CallDepth, debugger.StopInfo.CanStepBack, outputText = _console.OutputText, outputLineCount = _console.OutputCheckpoint });
             return;

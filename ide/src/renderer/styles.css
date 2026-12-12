@@ -709,3 +709,9 @@ body.splitter-y { cursor: row-resize; }
 .debug-watch form, .debug-watch-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
 .debug-watch input { flex: 1; min-width: 0; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); font: inherit; }
 .debug-watch-row code, .debug-watch-value { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.trace-conditional-breakpoint { background: radial-gradient(circle, transparent 0 22%, var(--xs-danger) 24% 40%, transparent 42%); }
+.editor-settings-dialog.trace-condition-dialog { width: min(460px, calc(100vw - 40px)); height: auto; margin: auto; }
+.trace-condition-dialog::backdrop { background: #0007; }
+.trace-condition-dialog form { display: grid; gap: 8px; }
+.trace-condition-dialog h2 { margin: 0 0 4px; }

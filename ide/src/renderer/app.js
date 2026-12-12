@@ -476,7 +476,7 @@ class AxiomIDE {
     // The integrated ConPTY console is the only run path: output, stderr and interactive
     // input all live in the terminal.
     document.getElementById('program-canvas')?.setAttribute('hidden', '');
-    await this.execution.start(target, launchKind, launchKind === 'debug' ? this.trace.lines(this.openFiles.get(target).model) : [], stopFirst, currentFile?null:this.projectSession?.descriptor?.projectFilePath||null);
+    await this.execution.start(target, launchKind, launchKind === 'debug' ? (this.trace.unconditionalLines?.(this.openFiles.get(target).model) ?? this.trace.lines(this.openFiles.get(target).model)) : [], stopFirst, currentFile?null:this.projectSession?.descriptor?.projectFilePath||null);
   }
 
   stop() {

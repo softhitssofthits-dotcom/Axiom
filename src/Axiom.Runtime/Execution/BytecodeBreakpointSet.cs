@@ -4,6 +4,7 @@ public sealed class BytecodeBreakpointSet
 {
     private readonly HashSet<SourceLine> _lines;
     private readonly HashSet<SourcePosition> _positions;
+    private readonly Dictionary<SourceLine, List<string>> _conditions = [];
 
     public BytecodeBreakpointSet(IEnumerable<BytecodeSourceBreakpoint> breakpoints)
     {
@@ -14,7 +15,15 @@ public sealed class BytecodeBreakpointSet
 
         foreach (var breakpoint in breakpoints)
         {
-            if (breakpoint.Column is { } column)
+            if (breakpoint.Condition is { } condition)
+            {
+                var line = new SourceLine(breakpoint.Document, breakpoint.Line);
+                if (!_conditions.TryGetValue(line, out var conditions))
+                    _conditions.Add(line, conditions = []);
+                if (!conditions.Contains(condition, StringComparer.Ordinal))
+                    conditions.Add(condition);
+            }
+            else if (breakpoint.Column is { } column)
             {
                 _positions.Add(new SourcePosition(breakpoint.Document, breakpoint.Line, column));
             }
@@ -25,7 +34,19 @@ public sealed class BytecodeBreakpointSet
         }
     }
 
-    public bool IsEmpty => _lines.Count == 0 && _positions.Count == 0;
+    public bool IsEmpty => _lines.Count == 0 && _positions.Count == 0 && _conditions.Count == 0;
+
+    internal IEnumerable<string> GetLineConditions(BytecodeVmExecutionSnapshot snapshot)
+    {
+        if (_conditions.Count == 0)
+            return [];
+        var location = snapshot.SourceLocation;
+        _conditions.TryGetValue(new SourceLine(null, location.Line), out var wildcard);
+        if (location.Document is null)
+            return wildcard ?? [];
+        _conditions.TryGetValue(new SourceLine(location.Document, location.Line), out var exact);
+        return wildcard is null ? exact ?? [] : exact is null ? wildcard : wildcard.Concat(exact);
+    }
 
     public static BytecodeBreakpointSet FromLines(params int[] lines)
     {

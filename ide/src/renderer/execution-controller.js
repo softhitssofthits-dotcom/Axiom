@@ -35,7 +35,7 @@ class ExecutionController {
         projectFilePath,
         launchKind, breakpointLines: breakpoints,
         sourceBreakpoints: launchKind === 'debug' ? [...ide.openFiles].flatMap(([path,entry]) =>
-          path.startsWith('untitled') ? [] : (ide.trace?.lines?.(entry.model) || []).map(line=>({sourceFilePath:path,line}))) : [],
+          path.startsWith('untitled') ? [] : (ide.trace?.entries?.(entry.model) ?? (ide.trace?.lines?.(entry.model) || []).map(line=>({line}))).map(point=>({sourceFilePath:path,...point}))) : [],
         stopBeforeFirstInstruction: launchKind === 'debug' && stopFirst });
     } catch (error) {
       if (this.startEpoch.isCurrent(request)) this.fault(error?.message || I18N.t('status.runStartFailed'));
@@ -98,7 +98,8 @@ class ExecutionController {
         break;
       }
       case 'debug.paused':
-        this.debugEpoch.next();this.debugBusy=false;this.debugError=null;
+        this.debugEpoch.next();this.debugBusy=false;
+        this.debugError=payload.breakpointConditionError ? I18N.t('trace.conditionError',payload.breakpointConditionError.expression,payload.breakpointConditionError.message) : null;
         // Защита открытия закрытой зависимости сравнивает именно новую остановку.
         // Публикуем её до mark: иначе корректное чтение отменяется как устаревшее.
         this.stopId = payload.stopId; this.canStepBack = payload.canStepBack;
@@ -106,7 +107,7 @@ class ExecutionController {
         this.currentForEachItem = payload.forEachItem || null; this.ide.setDebugCurrentElement?.(this.currentForEachItem);
         this.callDepth=payload.callDepth;this.line=payload.line;this.column=payload.column;this.sourceFilePath=payload.sourceFilePath;this.ide.trace?.mark(payload);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
-        this.ide.setStatus(I18N.t('trace.paused',payload.line ?? '—'));
+        this.ide.setStatus(this.debugError || I18N.t('trace.paused',payload.line ?? '—'));
         if (payload.line && !this.ide.trace?.mark) { this.ide.editor.revealLineInCenter(payload.line); this.ide.editor.setPosition({ lineNumber: payload.line, column: payload.column || 1 }); }
         this.ide.editor.focus(); break;
       case 'graphics.surface':

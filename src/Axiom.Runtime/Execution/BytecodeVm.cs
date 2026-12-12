@@ -141,6 +141,7 @@ public sealed partial class BytecodeVm
     private Diagnostic? _lastRuntimeFailureDiagnostic;
     private string? _lastRuntimeErrorMessage;
     private SourceLine? _suppressLineBreakpointsUntilDifferentLine;
+    private BytecodeDebugConditionError? _pendingBreakpointConditionError;
     private DebugStepBoundary? _debugStepBoundary;
     private bool _canUseFastInstructionPath;
     private bool _hasPendingOutput;
@@ -1238,7 +1239,7 @@ public sealed partial class BytecodeVm
         var canCheckStopFirst = _instructionObserver is null && _shouldStopBeforeInstruction is null;
         if (canCheckStopFirst && snapshot is not null && ShouldStopBefore(snapshot))
         {
-            _stopState = new BytecodeVmStopState(snapshot, this, _previousReversibleStateSnapshot);
+            _stopState = new BytecodeVmStopState(snapshot, this, _previousReversibleStateSnapshot, _pendingBreakpointConditionError);
             return;
         }
 
@@ -1262,7 +1263,7 @@ public sealed partial class BytecodeVm
 
         if (!canCheckStopFirst && snapshot is not null && ShouldStopBefore(snapshot))
         {
-            _stopState = new BytecodeVmStopState(snapshot, this, _previousReversibleStateSnapshot);
+            _stopState = new BytecodeVmStopState(snapshot, this, _previousReversibleStateSnapshot, _pendingBreakpointConditionError);
             return;
         }
 

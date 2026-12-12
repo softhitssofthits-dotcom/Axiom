@@ -192,6 +192,7 @@
         { id: 'paste', translation: 'menu.edit.paste', icon: 'codicon-files' },
         { separator: true },
         { id: 'trace-breakpoint', translation: 'trace.breakpoint', key: 'F9', icon: 'codicon-debug-breakpoint', trace: 'breakpoint' },
+        { id: 'trace-condition', translation: 'trace.condition', icon: 'codicon-debug-breakpoint-conditional', trace: 'breakpoint' },
         { id: 'trace-clear', translation: 'trace.clear', key: 'Ctrl+Shift+F9', icon: 'codicon-clear-all', trace: 'clear' },
         { separator: true },
         { id: 'assistant-incoming', translation: 'assistant.incoming', icon: 'codicon-references' },
@@ -208,6 +209,7 @@
         // The menu button temporarily owns focus. Restore Monaco first.
         this.editor?.focus();
         if (id === 'trace-breakpoint') { if (this.trace.allowed('breakpoint')) this.trace.toggle(contextLine); }
+        else if (id === 'trace-condition') { if (this.trace.allowed('breakpoint')) this.trace.editCondition(contextLine); }
         else if (id === 'trace-clear') this.trace.command('clear');
         else if (id === 'change-all') this.editor?.trigger('ax-context', 'editor.action.changeAll');
         else if (id === 'command-palette') this.editor?.trigger('ax-context', 'editor.action.quickCommand');

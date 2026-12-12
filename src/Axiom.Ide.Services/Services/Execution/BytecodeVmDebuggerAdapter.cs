@@ -48,7 +48,8 @@ public sealed class BytecodeVmDebuggerAdapter : IProgramDebuggerState
             snapshot.SourceLocation,
             stopState.CurrentForEachItem,
             stopState.InspectVariables(),
-            stopState.InspectCallFrames());
+            stopState.InspectCallFrames(),
+            stopState.BreakpointConditionError);
     }
 
     public DebuggerStopInfo StopInfo { get; }
