@@ -248,6 +248,17 @@ class ExecutionController {
     this.variables = view ?? null;
     this.ide.setDebugVariables?.(this.variables, this.callFrames || [], this.frameError);
   }
+  async inspectDebugChildren(view, kind, slot, path, offset) {
+    if (!this.stopId || this.debugBusy || view !== this.variables) return null;
+    const sessionId = this.sessionId, stopId = this.stopId, request = this.frameEpoch.current;
+    let result;
+    try {
+      result = await this.api.inspectDebugChildren(sessionId, stopId, view.frameIndex ?? 0, kind, slot, path, offset);
+    } catch (error) { result = {ok:false,error:{message:error?.message}}; }
+    if (this.sessionId !== sessionId || this.stopId !== stopId || view !== this.variables
+        || !this.frameEpoch.isCurrent(request)) return null;
+    return result;
+  }
   async selectDebugFrame(frameIndex) {
     if (!this.stopId || this.debugBusy || !this.callFrames?.some(frame => frame.index === frameIndex)) return;
     const sessionId = this.sessionId, stopId = this.stopId, request = this.frameEpoch.next();

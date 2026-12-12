@@ -695,3 +695,11 @@ body.splitter-y { cursor: row-resize; }
 .monaco-editor .minimap-slider {
   contain: size layout paint !important;
 }
+
+/* Bounded, read-only inspector for the selected complex variable. */
+.debug-children { margin-top: 8px; border-top: 1px solid var(--border-color); padding-top: 6px; }
+.debug-children h4 { margin: 4px 0; overflow-wrap: anywhere; }
+.debug-children-navigation { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; }
+.debug-variable-table button { font: inherit; color: inherit; background: transparent; border: 1px solid currentColor; border-radius: 3px; cursor: pointer; text-align: left; }
+.debug-variable-table button::before { content: "▸ "; }
+.debug-variable-table button:hover { text-decoration: underline; }

@@ -4,7 +4,7 @@ namespace Axiom.Runtime;
 
 // Detached display data only; never expose a live slot or mutable RuntimeValue.
 public sealed record BytecodeDebugVariable(string Name, string Type, string Kind, int Slot,
-    string? Value, bool Truncated);
+    string? Value, bool Truncated, bool Expandable = false);
 
 public sealed record BytecodeDebugVariables(string RoutineName,
     IReadOnlyList<BytecodeDebugVariable> Variables, int OmittedCount, int FrameIndex = 0);
@@ -124,7 +124,7 @@ public sealed partial class BytecodeVm
             if (truncated && preview.Length > 0 && char.IsHighSurrogate(preview[^1]))
                 preview = preview[..^1];
 
-            return new(name, type.Name, kind, slot, preview, truncated);
+            return new(name, type.Name, kind, slot, preview, truncated, DebugChildCount(value) > 0);
         }
         catch (Exception exception) when (exception is ExpiredArrayViewException or InvalidOperationException)
         {

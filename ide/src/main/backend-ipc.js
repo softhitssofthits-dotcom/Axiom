@@ -186,6 +186,15 @@ function setupBackendIpc(logger) {
       throw new Error('Недопустимый кадр отладки.');
     return getClient().request('debug.inspectFrame', { stopId, frameIndex }, id);
   });
+  handle('backend-inspect-children', async (id, stopId, frameIndex, kind, slot, path, offset) => {
+    const isIndex = value => Number.isInteger(value) && value >= 0 && value <= 2147483647;
+    if (!sessionId || id !== sessionId || typeof stopId !== 'string'
+        || !isIndex(frameIndex) || !isIndex(slot) || !isIndex(offset)
+        || !['parameter','local','capture','global'].includes(kind)
+        || !Array.isArray(path) || path.length > 16 || !path.every(isIndex))
+      throw new Error('Недопустимый путь к значению.');
+    return getClient().request('debug.inspectChildren', {stopId, frameIndex, kind, slot, path, offset}, id);
+  });
   handle('backend-frame-ack', async (id, frameId) => {
     if (id !== sessionId || typeof frameId !== 'string') throw new Error('Устаревший кадр.');
     return getClient().request('graphics.ack', { frameId }, id);

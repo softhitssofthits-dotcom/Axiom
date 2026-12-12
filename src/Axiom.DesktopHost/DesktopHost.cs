@@ -222,6 +222,39 @@ internal sealed class DesktopHost : IDisposable
                         throw new HostError("INVALID_INPUT", "Запрос ввода уже завершён.");
                     _console.CurrentInputText = String(payload, "text") ?? throw new HostError("INVALID_REQUEST", "Отсутствует текст ввода.");
                     _console.SubmitInput(); Respond(id, new { accepted = true }); break;
+                case "debug.inspectChildren":
+                    RequireSession(request);
+                    if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)
+                        throw new HostError("INVALID_STOP", "Отладочная остановка уже недействительна.");
+                    if (!payload.TryGetProperty("frameIndex", out var childFrame) || childFrame.ValueKind != JsonValueKind.Number
+                        || !childFrame.TryGetInt32(out var childFrameIndex) || childFrameIndex < 0
+                        || childFrameIndex >= (_debugger.StopInfo.CallFrames?.Count ?? 0)
+                        || !payload.TryGetProperty("slot", out var childSlot) || childSlot.ValueKind != JsonValueKind.Number
+                        || !childSlot.TryGetInt32(out var childSlotIndex) || childSlotIndex < 0
+                        || !payload.TryGetProperty("offset", out var childOffset) || childOffset.ValueKind != JsonValueKind.Number
+                        || !childOffset.TryGetInt32(out var childStart) || childStart < 0
+                        || !payload.TryGetProperty("path", out var childPath) || childPath.ValueKind != JsonValueKind.Array
+                        || childPath.GetArrayLength() > 16)
+                        throw new HostError("INVALID_VARIABLE", "Недопустимый путь к значению.");
+                    var childKind = String(payload, "kind");
+                    if (childKind is not ("parameter" or "local" or "capture" or "global"))
+                        throw new HostError("INVALID_VARIABLE", "Недопустимая категория переменной.");
+                    var childIndices = new List<int>();
+                    foreach (var part in childPath.EnumerateArray())
+                    {
+                        if (part.ValueKind != JsonValueKind.Number || !part.TryGetInt32(out var partIndex) || partIndex < 0)
+                            throw new HostError("INVALID_VARIABLE", "Недопустимый индекс дочернего значения.");
+                        childIndices.Add(partIndex);
+                    }
+                    try
+                    {
+                        Respond(id, new { page = _debugger.InspectChildren(childFrameIndex, childKind, childSlotIndex, childIndices, childStart) });
+                    }
+                    catch (ArgumentOutOfRangeException)
+                    {
+                        throw new HostError("INVALID_VARIABLE", "Недопустимый путь к значению.");
+                    }
+                    break;
                 case "debug.inspectFrame":
                     RequireSession(request);
                     if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)

@@ -36,6 +36,14 @@ public sealed class BytecodeVmStopState
         return _vm!.InspectCallFrames(Snapshot);
     }
 
+    public BytecodeDebugChildren InspectChildren(int frameIndex, string kind, int slot,
+        IReadOnlyList<int> path, int offset = 0)
+    {
+        if (!CanResume)
+            throw new InvalidOperationException("The debug stop is no longer active.");
+        return _vm!.InspectChildren(frameIndex, kind, slot, path, offset);
+    }
+
     public BytecodeDebugVariables InspectVariables(int frameIndex = 0)
     {
         if (!CanResume)

@@ -279,6 +279,63 @@
         cell.scope = 'col'; head.append(cell);
       }
       const body = table.createTBody();
+      const detail = document.createElement('section');
+      detail.className = 'debug-children';
+      detail.hidden = true;
+      let currentRequest;
+      const button = (label, action) => {
+        const control = text('button', label);
+        control.type = 'button';
+        control.addEventListener('click', action);
+        return control;
+      };
+      const inspect = async (variable, path, names, offset) => {
+        const request = currentRequest = {};
+        detail.hidden = false;
+        detail.replaceChildren(text('p', I18N.t('debug.children.loading')));
+        detail.scrollIntoView?.({block:'nearest'});
+        const result = await this.execution.inspectDebugChildren(view, variable.kind, variable.slot, path, offset);
+        if (!result || currentRequest !== request || !detail.isConnected) return;
+        const heading = text('h4', [variable.name, ...names].join(' / '));
+        const navigation = document.createElement('div');
+        navigation.className = 'debug-children-navigation';
+        navigation.append(button(I18N.t('debug.children.close'), () => {
+          currentRequest = null; detail.hidden = true; detail.replaceChildren();
+        }));
+        if (path.length) navigation.append(button(I18N.t('debug.children.parent'), () =>
+          inspect(variable, path.slice(0,-1), names.slice(0,-1), 0)));
+        detail.replaceChildren(heading, navigation);
+        const page = result.payload?.page;
+        if (!result.ok || !page || page.unavailable) {
+          detail.append(text('p', result.error?.message || I18N.t('debug.variables.unavailable')));
+          return;
+        }
+        detail.append(text('p', I18N.t('debug.children.count', page.count)));
+        const childTable = document.createElement('table');
+        childTable.className = 'debug-variable-table debug-child-table';
+        const header = childTable.createTHead().insertRow();
+        for (const key of ['name','type','value']) {
+          const cell = text('th', I18N.t('debug.variables.' + key));
+          cell.scope = 'col'; header.append(cell);
+        }
+        const childBody = childTable.createTBody();
+        for (const child of page.children) {
+          const row = childBody.insertRow();
+          row.dataset.index = String(child.index);
+          row.append(text('td',child.name), text('td',child.type));
+          const cell = row.insertCell();
+          const preview = child.value == null ? I18N.t('debug.variables.unavailable')
+            : child.value + (child.truncated ? '…' : '');
+          if (child.expandable) cell.append(button(preview, () =>
+            inspect(variable, [...path,child.index], [...names,child.name], 0)));
+          else cell.textContent = preview + (child.cycle ? ' — ' + I18N.t('debug.children.cycle') : '');
+        }
+        detail.append(childTable);
+        if (page.offset > 0) navigation.append(button(I18N.t('debug.children.previous'), () =>
+          inspect(variable,path,names,Math.max(0,page.offset-64))));
+        if (page.nextOffset != null) navigation.append(button(I18N.t('debug.children.next'), () =>
+          inspect(variable,path,names,page.nextOffset)));
+      };
       for (const variable of view.variables) {
         const row = body.insertRow();
         row.dataset.kind = variable.kind;
@@ -286,9 +343,12 @@
         const kind = I18N.t('debug.variables.' + variable.kind);
         const value = variable.value == null ? I18N.t('debug.variables.unavailable')
           : variable.value + (variable.truncated ? '…' : '');
-        for (const item of [variable.name, variable.type, kind, value]) row.append(text('td', item));
+        for (const item of [variable.name, variable.type, kind]) row.append(text('td', item));
+        const cell = row.insertCell();
+        if (variable.expandable) cell.append(button(value, () => inspect(variable, [], [], 0)));
+        else cell.textContent = value;
       }
-      panel.append(table);
+      panel.append(table, detail);
       if (view.omittedCount) panel.append(text('p', I18N.t('debug.variables.omitted', view.omittedCount)));
     },
 

@@ -53,6 +53,9 @@ public sealed class BytecodeVmDebuggerAdapter : IProgramDebuggerState
 
     public DebuggerStopInfo StopInfo { get; }
 
+    public BytecodeDebugChildren InspectChildren(int frameIndex, string kind, int slot, IReadOnlyList<int> path, int offset)
+        => _stopState.InspectChildren(frameIndex, kind, slot, path, offset);
+
     public BytecodeDebugVariables InspectFrame(int frameIndex)
         => _stopState.InspectVariables(frameIndex);
 

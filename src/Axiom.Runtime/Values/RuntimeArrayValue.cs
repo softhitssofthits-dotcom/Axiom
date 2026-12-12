@@ -662,6 +662,15 @@ public sealed partial class RuntimeArrayValue : IRuntimeStoredValue
         return _elements![GetLinearIndex(indices)];
     }
 
+    internal RuntimeValue ReadDebugValue(ReadOnlySpan<int> indices)
+    {
+        EnsureAllocated();
+        var index = GetLinearIndex(indices);
+        return ElementStorage.HasLazyDefaults(ElementType)
+            ? _elements!.ReadExistingReference(index) ?? RuntimeValue.Default(ElementType)
+            : _elements![index];
+    }
+
     public RuntimeValue GetValue(ReadOnlySpan<int> indices)
     {
         EnsureAllocated();

@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('axiom', {
   programKey: (sessionId, data) => ipcRenderer.invoke('backend-key', sessionId, data),
   debugCommand: (sessionId, command, stopId) => ipcRenderer.invoke('backend-debug', sessionId, command, stopId),
   inspectDebugFrame: (sessionId, stopId, frameIndex) => ipcRenderer.invoke('backend-inspect-frame', sessionId, stopId, frameIndex),
+  inspectDebugChildren: (sessionId, stopId, frameIndex, kind, slot, path, offset) =>
+    ipcRenderer.invoke('backend-inspect-children', sessionId, stopId, frameIndex, kind, slot, path, offset),
   acknowledgeFrame: (sessionId, frameId) => ipcRenderer.invoke('backend-frame-ack', sessionId, frameId),
   acknowledgeOutput: (sessionId, outputVersion) => ipcRenderer.invoke('backend-output-ack', sessionId, outputVersion),
   onBackendEvent: cb => { const listener = (_e, data) => cb(data); ipcRenderer.on('backend-event', listener); return () => ipcRenderer.removeListener('backend-event', listener); },

@@ -594,6 +594,18 @@ public sealed class RuntimeDictionaryValue
         Append(key, value, prepareValue: false);
     }
 
+    internal int DebugSlotCount => _indexShared ? VisibleSlotCount : _entries.Count;
+
+    internal bool TryReadDebugEntry(int index, out RuntimeValue key, out RuntimeValue value)
+    {
+        key = value = RuntimeValue.Void;
+        if ((uint)index >= (uint)DebugSlotCount || ReadEntry(index) is not { } entry)
+            return false;
+        key = entry.Key.ToRuntimeValue(Type.KeyType);
+        value = entry.Value;
+        return true;
+    }
+
     public IEnumerable<(RuntimeValue Key, RuntimeValue Value)> Entries()
     {
         var entries = GetRawEntriesEnumerator();

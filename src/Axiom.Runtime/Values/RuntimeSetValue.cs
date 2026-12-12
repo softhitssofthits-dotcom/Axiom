@@ -723,6 +723,27 @@ public sealed class RuntimeSetValue
             throw new InvalidOperationException("Collection was modified; enumeration operation may not execute.");
     }
 
+    internal int DebugSlotCount => SnapshotBuffersShared ? VisibleSlotCount : _entries.Count;
+
+    internal bool TryReadDebugEntry(int index, out RuntimeValue value)
+    {
+        value = RuntimeValue.Void;
+        if ((uint)index >= (uint)DebugSlotCount)
+            return false;
+        RuntimeCollectionKey? key;
+        if (_overlay is { } overlay)
+        {
+            if (overlay.Removed.BinarySearch(index) >= 0)
+                return false;
+            key = index < overlay.BaseSlots ? _entries[index] : overlay.Added[index - overlay.BaseSlots];
+        }
+        else key = _entries[index];
+        if (key is null)
+            return false;
+        value = key.Value.ToRuntimeValue(Type.ElementType);
+        return true;
+    }
+
     public IEnumerable<RuntimeValue> Entries()
     {
         var entries = GetRawEntriesEnumerator();
