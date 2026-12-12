@@ -28,12 +28,20 @@ public sealed class BytecodeVmStopState
 
     public bool CanStepBack => _vm is not null && !_resumed && _vm.CanStepBackFrom(this);
 
-    public BytecodeDebugVariables InspectVariables()
+    public IReadOnlyList<BytecodeDebugFrame> InspectCallFrames()
     {
         if (!CanResume)
             throw new InvalidOperationException("The debug stop is no longer active.");
 
-        return _vm!.InspectVariables();
+        return _vm!.InspectCallFrames(Snapshot);
+    }
+
+    public BytecodeDebugVariables InspectVariables(int frameIndex = 0)
+    {
+        if (!CanResume)
+            throw new InvalidOperationException("The debug stop is no longer active.");
+
+        return _vm!.InspectVariables(frameIndex);
     }
 
     internal BytecodeVmStateSnapshot? PreviousStateSnapshot { get; private set; }

@@ -215,7 +215,7 @@
       this.refreshDirtyIndicators();
       this.projectSession?.render();
       this.assistant?.localize();
-      this.setDebugVariables(this.execution?.variables ?? null);
+      this.setDebugVariables(this.execution?.variables ?? null, this.execution?.callFrames ?? [], this.execution?.frameError);
       UIControls.setLabel(document.getElementById('menu-settings'), I18N.t('menu.settings'));
       this.applyMenuMnemonics();
       document.querySelectorAll('.xs-context-menu [data-translation]').forEach(row => {
@@ -233,9 +233,10 @@
       this.setStatusBarVisible(this.settings.statusBarVisible !== false);
     },
 
-    setDebugVariables(view) {
+    setDebugVariables(view, frames = [], frameError = null) {
       const panel = document.getElementById('variables-content');
       if (!panel) return;
+      const restoreFocus = document.activeElement?.id === 'debug-frame-select';
       panel.replaceChildren();
       const text = (tag, content) => {
         const element = document.createElement(tag);
@@ -245,6 +246,29 @@
       if (!view) {
         panel.append(text('p', I18N.t('debug.variables.empty')));
         return;
+      }
+      if (frames.length) {
+        const label = text('label', I18N.t('debug.frames.label'));
+        label.htmlFor = 'debug-frame-select';
+        const select = document.createElement('select');
+        select.id = 'debug-frame-select';
+        for (const frame of frames) {
+          const location = frame.sourceFilePath ? frame.sourceFilePath + ':' + (frame.line ?? '—') : (frame.line ?? '—');
+          const option = text('option', '#' + frame.index + '  ' + frame.routineName + '  —  ' + location);
+          option.value = String(frame.index);
+          select.append(option);
+        }
+        select.value = String(view.frameIndex ?? 0);
+        select.addEventListener('change', () => this.execution.selectDebugFrame(Number(select.value)));
+        const bar = document.createElement('div');
+        bar.className = 'debug-frame-selector';
+        bar.append(label, select);
+        panel.append(bar);
+        if (restoreFocus) select.focus();
+      }
+      if (frameError) {
+        const message = text('p', frameError);
+        message.setAttribute('role','alert');panel.append(message);
       }
       panel.append(text('p', I18N.t('debug.variables.routine', view.routineName)));
       const table = document.createElement('table');

@@ -181,6 +181,11 @@ function setupBackendIpc(logger) {
       throw new Error('Недопустимая команда отладки.');
     return getClient().request('debug.' + command, { stopId }, id);
   });
+  handle('backend-inspect-frame', async (id, stopId, frameIndex) => {
+    if (!sessionId || id !== sessionId || typeof stopId !== 'string' || !Number.isInteger(frameIndex) || frameIndex < 0 || frameIndex > 2147483647)
+      throw new Error('Недопустимый кадр отладки.');
+    return getClient().request('debug.inspectFrame', { stopId, frameIndex }, id);
+  });
   handle('backend-frame-ack', async (id, frameId) => {
     if (id !== sessionId || typeof frameId !== 'string') throw new Error('Устаревший кадр.');
     return getClient().request('graphics.ack', { frameId }, id);

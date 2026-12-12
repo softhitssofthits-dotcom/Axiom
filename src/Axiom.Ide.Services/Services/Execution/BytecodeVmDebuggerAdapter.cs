@@ -47,10 +47,14 @@ public sealed class BytecodeVmDebuggerAdapter : IProgramDebuggerState
             stopState.CanStepBack,
             snapshot.SourceLocation,
             stopState.CurrentForEachItem,
-            stopState.InspectVariables());
+            stopState.InspectVariables(),
+            stopState.InspectCallFrames());
     }
 
     public DebuggerStopInfo StopInfo { get; }
+
+    public BytecodeDebugVariables InspectFrame(int frameIndex)
+        => _stopState.InspectVariables(frameIndex);
 
     public bool CanResume => _stopState.CanResume;
 

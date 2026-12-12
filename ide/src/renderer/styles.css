@@ -429,6 +429,12 @@ body.splitter-y { cursor: row-resize; }
 
 #variables-content { white-space: normal; }
 #variables-content p { margin: 0 0 8px; color: var(--text-secondary); }
+.debug-frame-selector { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.debug-frame-selector label { flex-shrink: 0; color: var(--text-secondary); }
+.debug-frame-selector select {
+  min-width: 0; flex: 1; background: var(--bg-secondary); color: var(--text-primary);
+  border: 1px solid var(--border-color); font: inherit; padding: 3px 6px;
+}
 .debug-variable-table { width: 100%; border-collapse: collapse; table-layout: auto; }
 .debug-variable-table th, .debug-variable-table td {
   border-bottom: 1px solid var(--border-color); padding: 4px 8px;

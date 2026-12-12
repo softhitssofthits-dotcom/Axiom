@@ -3,6 +3,7 @@ class ExecutionController {
     this.startEpoch = new window.RequestEpoch();
     this.stopEpoch = new window.RequestEpoch();
     this.debugEpoch = new window.RequestEpoch();
+    this.frameEpoch = new window.RequestEpoch();
     this.inputSubmission = null; this.outputLineCount = 0; this.clearedOutputLineCount = 0;
     this.ide = ide; this.api = api; this.sessionId = null; this.stopId = null;
     this.inputRequestId = null; this.inputTarget = null; this.inputRevision = 0; this.inputText = ''; this.inputPrompt = ''; this.outputText = ''; this.streamedOutputText = ''; this.pendingEvents = [];
@@ -14,7 +15,7 @@ class ExecutionController {
     const ide = this.ide;
     const request = this.startEpoch.next();
     ide.running = true; this.starting = true; this.pendingStop = false; this.pendingEvents = []; this.clearedEmptyHistory = false; this.outputLineCount = 0; this.clearedOutputLineCount = 0; this.outputText = ''; this.streamedOutputText = ''; this.clearedOutputPrefix = ''; this.inputPrompt = ''; this.inputText = ''; this.inputRequestId = null; this.inputTarget = null; this.stopId = null; this.currentForEachItem = null; ide.setDebugCurrentElement?.(null);
-    this.setVariables(null);
+    this.setInspection(null);
     this.canStepBack=false;this.callDepth=0;this.line=null;this.column=null;this.sourceFilePath=null;this.debugBusy=false;this.debugEpoch.next();this.stopEpoch.next();this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
     ide._stopRequested = false; ide.clearDiagnostics(); ide.showPanel(); ide.switchPanel('console');
     ide.setStatus(I18N.t('trace.preparing'));
@@ -100,7 +101,7 @@ class ExecutionController {
         // Защита открытия закрытой зависимости сравнивает именно новую остановку.
         // Публикуем её до mark: иначе корректное чтение отменяется как устаревшее.
         this.stopId = payload.stopId; this.canStepBack = payload.canStepBack;
-        this.setVariables(payload.variables ?? null);
+        this.setInspection(payload.variables ?? null, payload.callFrames ?? []);
         this.currentForEachItem = payload.forEachItem || null; this.ide.setDebugCurrentElement?.(this.currentForEachItem);
         this.callDepth=payload.callDepth;this.line=payload.line;this.column=payload.column;this.sourceFilePath=payload.sourceFilePath;this.ide.trace?.mark(payload);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
@@ -117,7 +118,7 @@ class ExecutionController {
         this.debugEpoch.next();this.debugBusy=false;this.debugError=null;
         this.inputRequestId = null; this.inputTarget = null; this.inputPrompt = ''; this.inputText = '';
         this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
-        this.setVariables(null);
+        this.setInspection(null);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
         this.ide.running = false; this.inputRequestId = null; this.stopId = null; this.sessionId = null;
         this.ide.setStatus(I18N.t(({Succeeded:'status.finished',Cancelled:'status.stopped',CompilationFailed:'trace.compileFailed',RuntimeFailed:'trace.runtimeFailed'})[payload.status] || 'trace.failed'));
@@ -237,20 +238,42 @@ class ExecutionController {
     }
     return true;
   }
+  setInspection(view, frames = []) {
+    this.frameEpoch.next();
+    this.callFrames = frames;
+    this.frameError = null;
+    this.setVariables(view);
+  }
   setVariables(view) {
     this.variables = view ?? null;
-    this.ide.setDebugVariables?.(this.variables);
+    this.ide.setDebugVariables?.(this.variables, this.callFrames || [], this.frameError);
+  }
+  async selectDebugFrame(frameIndex) {
+    if (!this.stopId || this.debugBusy || !this.callFrames?.some(frame => frame.index === frameIndex)) return;
+    const sessionId = this.sessionId, stopId = this.stopId, request = this.frameEpoch.next();
+    this.frameError = null;
+    if (frameIndex === (this.variables?.frameIndex ?? 0)) { this.setVariables(this.variables); return; }
+    let result;
+    try { result = await this.api.inspectDebugFrame(sessionId, stopId, frameIndex); }
+    catch (error) { result = {ok:false,error:{message:error?.message}}; }
+    if (this.sessionId !== sessionId || this.stopId !== stopId || !this.frameEpoch.isCurrent(request)) return;
+    const view = result?.payload?.variables;
+    if (result?.ok && view?.frameIndex === frameIndex) this.setVariables(view);
+    else {
+      this.frameError = result?.error?.message || I18N.t('debug.frames.failed');
+      this.setVariables(this.variables);
+    }
   }
   async debug(command) {
     if (!this.stopId || !this.sessionId) return;
     const stopId = this.stopId, line = this.line, column = this.column, sourceFilePath = this.sourceFilePath;
     const currentForEachItem = this.currentForEachItem;
-    const variables = this.variables;
+    const variables = this.variables, callFrames = this.callFrames;
     const sessionId = this.sessionId, request = this.debugEpoch.next();
     this.debugError=null;
     this.stopId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
-    this.setVariables(null);
+    this.setInspection(null);
     this.debugBusy=true;this.ide.trace?.clearMarker();this.ide.trace?.update();
     this.ide.setStatus(I18N.t('trace.running'));
     let result;
@@ -261,7 +284,7 @@ class ExecutionController {
     if (!result.ok) {
       this.stopId = stopId;this.debugError=result.error?.message || I18N.t('status.debugFailed');
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
-      this.setVariables(variables);
+      this.setInspection(variables, callFrames);
       this.ide.trace?.mark({stopId,line,column,sourceFilePath});
       this.ide.setStatus(this.debugError);
     }
@@ -273,7 +296,7 @@ class ExecutionController {
     this.startEpoch.next(); this.starting = false; this.pendingStop = false; this.pendingEvents = [];
     this.ide.running = false; this.sessionId = null; this.stopId = null; this.inputRequestId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
-    this.setVariables(null);
+    this.setInspection(null);
     this.ide.showIdeProblem('status.runFailed', message); this.ide.setStatus(I18N.t('trace.failed'));
     this.ide.trace?.finished();
   }

@@ -222,6 +222,17 @@ internal sealed class DesktopHost : IDisposable
                         throw new HostError("INVALID_INPUT", "Запрос ввода уже завершён.");
                     _console.CurrentInputText = String(payload, "text") ?? throw new HostError("INVALID_REQUEST", "Отсутствует текст ввода.");
                     _console.SubmitInput(); Respond(id, new { accepted = true }); break;
+                case "debug.inspectFrame":
+                    RequireSession(request);
+                    if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)
+                        throw new HostError("INVALID_STOP", "Отладочная остановка уже недействительна.");
+                    if (!payload.TryGetProperty("frameIndex", out var frameIndexElement)
+                        || frameIndexElement.ValueKind != JsonValueKind.Number
+                        || !frameIndexElement.TryGetInt32(out var frameIndex)
+                        || frameIndex < 0 || frameIndex >= (_debugger.StopInfo.CallFrames?.Count ?? 0))
+                        throw new HostError("INVALID_FRAME", "Кадр вызова недействителен.");
+                    Respond(id, new { variables = _debugger.InspectFrame(frameIndex) });
+                    break;
                 case "debug.continue": case "debug.stepOver": case "debug.stepInto": case "debug.stepOut": case "debug.stepBack":
                     RequireSession(request);
                     if (_working || _debugger is null || _stopId is null || String(payload, "stopId") != _stopId)
@@ -354,6 +365,7 @@ internal sealed class DesktopHost : IDisposable
                 sourceFilePath = debugger.StopInfo.SourceLocation?.Document,
                 forEachItem = debugger.StopInfo.ForEachItem,
                 variables = debugger.StopInfo.Variables,
+                callFrames = debugger.StopInfo.CallFrames,
                 sourceDocuments,
                 debugger.StopInfo.Opcode, debugger.StopInfo.CallDepth, debugger.StopInfo.CanStepBack, outputText = _console.OutputText, outputLineCount = _console.OutputCheckpoint });
             return;

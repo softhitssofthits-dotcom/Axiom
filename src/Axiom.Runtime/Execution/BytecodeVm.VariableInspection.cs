@@ -7,16 +7,38 @@ public sealed record BytecodeDebugVariable(string Name, string Type, string Kind
     string? Value, bool Truncated);
 
 public sealed record BytecodeDebugVariables(string RoutineName,
-    IReadOnlyList<BytecodeDebugVariable> Variables, int OmittedCount);
+    IReadOnlyList<BytecodeDebugVariable> Variables, int OmittedCount, int FrameIndex = 0);
+
+public sealed record BytecodeDebugFrame(int Index, string RoutineName, int? Line,
+    int? Column, string? SourceFilePath);
 
 public sealed partial class BytecodeVm
 {
     private const int DebugVariableLimitPerGroup = 256;
     private const int DebugVariablePreviewLength = 256;
 
-    internal BytecodeDebugVariables InspectVariables()
+    internal IReadOnlyList<BytecodeDebugFrame> InspectCallFrames(BytecodeVmExecutionSnapshot stop)
     {
-        var frame = _callStack.Peek();
+        var frames = _callStack.ToArray();
+        var result = new BytecodeDebugFrame[frames.Length];
+        for (var index = 0; index < frames.Length; index++)
+        {
+            // The caller's IP has already advanced; use the callee's saved
+            // call site, not the next instruction in the suspended caller.
+            var location = index == 0 ? stop.SourceLocation : frames[index - 1].CallSiteLocation;
+            result[index] = new(index, frames[index].Routine.Name,
+                location.Line > 0 ? location.Line : null,
+                location.Column > 0 ? location.Column : null, location.Document);
+        }
+        return result;
+    }
+
+    internal BytecodeDebugVariables InspectVariables(int frameIndex)
+    {
+        if ((uint)frameIndex >= (uint)_callStack.Count)
+            throw new ArgumentOutOfRangeException(nameof(frameIndex));
+
+        var frame = _callStack.ElementAt(frameIndex);
         var rows = new List<BytecodeDebugVariable>();
         var omitted = 0;
         var locals = frame.Routine.LocalVariables;
@@ -70,7 +92,7 @@ public sealed partial class BytecodeVm
                 }));
         }
 
-        return new BytecodeDebugVariables(frame.Routine.Name, rows.ToArray(), omitted);
+        return new BytecodeDebugVariables(frame.Routine.Name, rows.ToArray(), omitted, frameIndex);
     }
 
     private static BytecodeDebugVariable InspectVariable(string name, TypeSymbol type,

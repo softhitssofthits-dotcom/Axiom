@@ -14,7 +14,8 @@ public sealed record DebuggerStopInfo(
     bool CanStepBack,
     Axiom.Core.TextLocation? SourceLocation = null,
     BytecodeVmForEachItem? ForEachItem = null,
-    BytecodeDebugVariables? Variables = null);
+    BytecodeDebugVariables? Variables = null,
+    IReadOnlyList<BytecodeDebugFrame>? CallFrames = null);
 
 /// <summary>
 /// Абстракция состояния отладчика, скрывающая внутренности runtime от IDE.
@@ -26,6 +27,8 @@ public interface IProgramDebuggerState
     /// Информация об остановке.
     /// </summary>
     DebuggerStopInfo StopInfo { get; }
+
+    BytecodeDebugVariables InspectFrame(int frameIndex);
 
     /// <summary>
     /// Можно ли продолжить выполнение.

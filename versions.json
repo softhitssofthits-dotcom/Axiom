@@ -1,14 +1,13 @@
 {
   "language": "0.12.37",
-  "compiler": "0.17.11",
-  "ide": "0.16.11",
+  "compiler": "0.17.12",
+  "ide": "0.16.12",
   "compilerOnlyChange": {
-    "version": "0.17.11",
-    "reason": "Read-only debugger inspection API and bounded display previews; no language syntax, binding or execution semantics changes.",
+    "version": "0.17.12",
+    "reason": "Read-only debugger frame inspection; no language execution semantics changes.",
     "paths": [
       "src/Axiom.Runtime/Execution/BytecodeVm.VariableInspection.cs",
-      "src/Axiom.Runtime/Execution/BytecodeVmStopState.cs",
-      "src/Axiom.Runtime/Values/RuntimeStringAccumulator.cs"
+      "src/Axiom.Runtime/Execution/BytecodeVmStopState.cs"
     ]
   }
 }
