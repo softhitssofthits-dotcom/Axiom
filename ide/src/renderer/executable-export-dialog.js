@@ -44,7 +44,7 @@
       const embed = document.createElement('input');
       embed.type = 'checkbox';
       embed.id = 'exe-export-embed';
-      embed.disabled = !project || !project.assetFiles?.length;
+      root.UIControls.setEnabled(embed, !!project?.assetFiles?.length);
       embedLabel.append(embed, document.createTextNode(t('embed')));
       form.append(embedLabel);
       const resources = document.createElement('p');
@@ -102,7 +102,7 @@
       clear.onclick = () => { icon.value = ''; };
       browse.onclick = async () => {
         browsing = true;
-        browse.disabled = submit.disabled = true;
+        root.UIControls.setEnabled(browse, false); root.UIControls.setEnabled(submit, false);
         error.textContent = '';
         try {
           const response = await root.axiom.selectExecutableIcon();
@@ -112,7 +112,7 @@
           if (dialog.isConnected) error.textContent = problem.message;
         } finally {
           browsing = false;
-          browse.disabled = submit.disabled = false;
+          root.UIControls.setEnabled(browse, true); root.UIControls.setEnabled(submit, true);
         }
       };
       form.onsubmit = event => {
