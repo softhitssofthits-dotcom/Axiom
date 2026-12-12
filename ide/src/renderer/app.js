@@ -110,7 +110,7 @@ class AxiomIDE {
       this.persistRecovery();
       this.renderRecentFiles();
       this.applyLocale();
-      this.switchPanel(['console','diagnostics','assistant'].includes(this.settings.bottomPanelTab)?this.settings.bottomPanelTab:'console');
+      this.switchPanel(['console','diagnostics','assistant','variables'].includes(this.settings.bottomPanelTab)?this.settings.bottomPanelTab:'console');
       API.onFileChanged((ev) => this.handleExternalChange(ev));
       document.getElementById('app')?.classList.add('ready');
       this.focusEditor();
@@ -575,6 +575,7 @@ class AxiomIDE {
 
   setStatus(t) { document.getElementById('status-text').textContent = t; }
 
+  setDebugVariables(...args) { return window.AxiomShellChrome.setDebugVariables.apply(this, args); }
   setDebugCurrentElement(...args) { return window.AxiomShellChrome.setDebugCurrentElement.apply(this, args); }
 
   focusEditor() {

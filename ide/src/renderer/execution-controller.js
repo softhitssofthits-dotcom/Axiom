@@ -14,6 +14,7 @@ class ExecutionController {
     const ide = this.ide;
     const request = this.startEpoch.next();
     ide.running = true; this.starting = true; this.pendingStop = false; this.pendingEvents = []; this.clearedEmptyHistory = false; this.outputLineCount = 0; this.clearedOutputLineCount = 0; this.outputText = ''; this.streamedOutputText = ''; this.clearedOutputPrefix = ''; this.inputPrompt = ''; this.inputText = ''; this.inputRequestId = null; this.inputTarget = null; this.stopId = null; this.currentForEachItem = null; ide.setDebugCurrentElement?.(null);
+    this.setVariables(null);
     this.canStepBack=false;this.callDepth=0;this.line=null;this.column=null;this.sourceFilePath=null;this.debugBusy=false;this.debugEpoch.next();this.stopEpoch.next();this.debugError=null;ide.trace?.clearMarker();ide.trace?.update();
     ide._stopRequested = false; ide.clearDiagnostics(); ide.showPanel(); ide.switchPanel('console');
     ide.setStatus(I18N.t('trace.preparing'));
@@ -78,7 +79,10 @@ class ExecutionController {
         this.inputRequestId = payload.inputRequestId; this.inputText = ''; this.inputPrompt = payload.prompt;
         this.inputTarget = payload.target || 'console';
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
-        if (this.inputTarget !== 'screen') this.ide.term.focus();
+        if (this.inputTarget !== 'screen') {
+          if (this.ide.settings?.bottomPanelTab === 'variables') this.ide.switchPanel('console');
+          this.ide.term.focus();
+        }
         break;
       case 'input.completed': {
         const active = payload.inputRequestId === this.inputRequestId;
@@ -96,6 +100,7 @@ class ExecutionController {
         // Защита открытия закрытой зависимости сравнивает именно новую остановку.
         // Публикуем её до mark: иначе корректное чтение отменяется как устаревшее.
         this.stopId = payload.stopId; this.canStepBack = payload.canStepBack;
+        this.setVariables(payload.variables ?? null);
         this.currentForEachItem = payload.forEachItem || null; this.ide.setDebugCurrentElement?.(this.currentForEachItem);
         this.callDepth=payload.callDepth;this.line=payload.line;this.column=payload.column;this.sourceFilePath=payload.sourceFilePath;this.ide.trace?.mark(payload);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
@@ -112,6 +117,7 @@ class ExecutionController {
         this.debugEpoch.next();this.debugBusy=false;this.debugError=null;
         this.inputRequestId = null; this.inputTarget = null; this.inputPrompt = ''; this.inputText = '';
         this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
+        this.setVariables(null);
         this.outputText = payload.outputText; this.outputLineCount = payload.outputLineCount ?? (payload.outputText ? payload.outputText.split(/\r?\n/).length : 0); this.renderOutput();
         this.ide.running = false; this.inputRequestId = null; this.stopId = null; this.sessionId = null;
         this.ide.setStatus(I18N.t(({Succeeded:'status.finished',Cancelled:'status.stopped',CompilationFailed:'trace.compileFailed',RuntimeFailed:'trace.runtimeFailed'})[payload.status] || 'trace.failed'));
@@ -231,14 +237,20 @@ class ExecutionController {
     }
     return true;
   }
+  setVariables(view) {
+    this.variables = view ?? null;
+    this.ide.setDebugVariables?.(this.variables);
+  }
   async debug(command) {
     if (!this.stopId || !this.sessionId) return;
     const stopId = this.stopId, line = this.line, column = this.column, sourceFilePath = this.sourceFilePath;
     const currentForEachItem = this.currentForEachItem;
+    const variables = this.variables;
     const sessionId = this.sessionId, request = this.debugEpoch.next();
     this.debugError=null;
     this.stopId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
+    this.setVariables(null);
     this.debugBusy=true;this.ide.trace?.clearMarker();this.ide.trace?.update();
     this.ide.setStatus(I18N.t('trace.running'));
     let result;
@@ -249,6 +261,7 @@ class ExecutionController {
     if (!result.ok) {
       this.stopId = stopId;this.debugError=result.error?.message || I18N.t('status.debugFailed');
       this.currentForEachItem = currentForEachItem; this.ide.setDebugCurrentElement?.(currentForEachItem);
+      this.setVariables(variables);
       this.ide.trace?.mark({stopId,line,column,sourceFilePath});
       this.ide.setStatus(this.debugError);
     }
@@ -260,6 +273,7 @@ class ExecutionController {
     this.startEpoch.next(); this.starting = false; this.pendingStop = false; this.pendingEvents = [];
     this.ide.running = false; this.sessionId = null; this.stopId = null; this.inputRequestId = null;
     this.currentForEachItem = null; this.ide.setDebugCurrentElement?.(null);
+    this.setVariables(null);
     this.ide.showIdeProblem('status.runFailed', message); this.ide.setStatus(I18N.t('trace.failed'));
     this.ide.trace?.finished();
   }

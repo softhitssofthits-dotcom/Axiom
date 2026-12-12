@@ -181,6 +181,7 @@
           <div id="panel-tabs">
             <button class="panel-tab active" data-tab="console" data-i18n="panel.console">Консоль</button>
             <button class="panel-tab" data-tab="diagnostics" data-i18n="panel.problems">Проблемы</button>
+            <button class="panel-tab" data-tab="variables" data-i18n="panel.variables">Переменные</button>
             <button class="panel-tab" data-tab="structure" data-i18n="panel.structure">Структура</button>
             <div id="diagnostic-filters" hidden role="group" aria-label="Категории сообщений">
               <button type="button" data-diagnostic-filter="all" aria-pressed="true">Все</button>
@@ -194,6 +195,7 @@
                  newlines/indent rendered as blank text rows above the terminal -->
             <div id="console-content" class="tab-content active"><div id="terminal"></div></div>
             <div id="diagnostics-content" class="tab-content"></div>
+            <div id="variables-content" class="tab-content"><p data-i18n="debug.variables.empty">Остановите программу в отладчике для просмотра переменных.</p></div>
             <div id="structure-content" class="tab-content"><div id="outline-list"></div></div>
           </div>
         </div>

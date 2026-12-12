@@ -28,6 +28,14 @@ public sealed class BytecodeVmStopState
 
     public bool CanStepBack => _vm is not null && !_resumed && _vm.CanStepBackFrom(this);
 
+    public BytecodeDebugVariables InspectVariables()
+    {
+        if (!CanResume)
+            throw new InvalidOperationException("The debug stop is no longer active.");
+
+        return _vm!.InspectVariables();
+    }
+
     internal BytecodeVmStateSnapshot? PreviousStateSnapshot { get; private set; }
 
     // A stop is a single-use continuation. Its public location metadata

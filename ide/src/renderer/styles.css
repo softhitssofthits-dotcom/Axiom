@@ -427,6 +427,16 @@ body.splitter-y { cursor: row-resize; }
   display: block;
 }
 
+#variables-content { white-space: normal; }
+#variables-content p { margin: 0 0 8px; color: var(--text-secondary); }
+.debug-variable-table { width: 100%; border-collapse: collapse; table-layout: auto; }
+.debug-variable-table th, .debug-variable-table td {
+  border-bottom: 1px solid var(--border-color); padding: 4px 8px;
+  text-align: left; vertical-align: top; overflow-wrap: anywhere;
+}
+.debug-variable-table th { color: var(--text-secondary); font-weight: normal; }
+.debug-variable-table td:last-child { white-space: pre-wrap; }
+
 /* Integrated console (D76): xterm.js fills the tab; FitAddon drives its size. */
 /* white-space normal (D80): .tab-content's pre-wrap turned HTML indentation into blank
    rows above the terminal — the console must start right under the panel tabs. */

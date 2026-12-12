@@ -215,6 +215,7 @@
       this.refreshDirtyIndicators();
       this.projectSession?.render();
       this.assistant?.localize();
+      this.setDebugVariables(this.execution?.variables ?? null);
       UIControls.setLabel(document.getElementById('menu-settings'), I18N.t('menu.settings'));
       this.applyMenuMnemonics();
       document.querySelectorAll('.xs-context-menu [data-translation]').forEach(row => {
@@ -230,6 +231,41 @@
       this.rebuildOutline();
       if(this.studio)this.studio.render();else this.setProjectExplorerVisible(this.settings.projectExplorer !== false);
       this.setStatusBarVisible(this.settings.statusBarVisible !== false);
+    },
+
+    setDebugVariables(view) {
+      const panel = document.getElementById('variables-content');
+      if (!panel) return;
+      panel.replaceChildren();
+      const text = (tag, content) => {
+        const element = document.createElement(tag);
+        element.textContent = content;
+        return element;
+      };
+      if (!view) {
+        panel.append(text('p', I18N.t('debug.variables.empty')));
+        return;
+      }
+      panel.append(text('p', I18N.t('debug.variables.routine', view.routineName)));
+      const table = document.createElement('table');
+      table.className = 'debug-variable-table';
+      const head = table.createTHead().insertRow();
+      for (const key of ['name','type','kind','value']) {
+        const cell = text('th', I18N.t('debug.variables.' + key));
+        cell.scope = 'col'; head.append(cell);
+      }
+      const body = table.createTBody();
+      for (const variable of view.variables) {
+        const row = body.insertRow();
+        row.dataset.kind = variable.kind;
+        row.dataset.name = variable.name;
+        const kind = I18N.t('debug.variables.' + variable.kind);
+        const value = variable.value == null ? I18N.t('debug.variables.unavailable')
+          : variable.value + (variable.truncated ? '…' : '');
+        for (const item of [variable.name, variable.type, kind, value]) row.append(text('td', item));
+      }
+      panel.append(table);
+      if (view.omittedCount) panel.append(text('p', I18N.t('debug.variables.omitted', view.omittedCount)));
     },
 
     setDebugCurrentElement(item) {

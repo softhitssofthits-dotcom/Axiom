@@ -1,14 +1,14 @@
 {
   "language": "0.12.37",
-  "compiler": "0.17.10",
-  "ide": "0.16.10",
+  "compiler": "0.17.11",
+  "ide": "0.16.11",
   "compilerOnlyChange": {
-    "version": "0.17.10",
-    "reason": "Optional standalone host composition and packaging capability checks; no changes to language grammar, binding or VM semantics.",
+    "version": "0.17.11",
+    "reason": "Read-only debugger inspection API and bounded display previews; no language syntax, binding or execution semantics changes.",
     "paths": [
-      "src/Axiom.Bytecode/Serialization/StandaloneProgramFile.cs",
-      "src/Axiom.Bytecode/Serialization/StandaloneConsoleCompatibility.cs",
-      "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs"
+      "src/Axiom.Runtime/Execution/BytecodeVm.VariableInspection.cs",
+      "src/Axiom.Runtime/Execution/BytecodeVmStopState.cs",
+      "src/Axiom.Runtime/Values/RuntimeStringAccumulator.cs"
     ]
   }
 }

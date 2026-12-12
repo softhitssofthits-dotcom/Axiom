@@ -13,7 +13,8 @@ public sealed record DebuggerStopInfo(
     int CallDepth,
     bool CanStepBack,
     Axiom.Core.TextLocation? SourceLocation = null,
-    BytecodeVmForEachItem? ForEachItem = null);
+    BytecodeVmForEachItem? ForEachItem = null,
+    BytecodeDebugVariables? Variables = null);
 
 /// <summary>
 /// Абстракция состояния отладчика, скрывающая внутренности runtime от IDE.

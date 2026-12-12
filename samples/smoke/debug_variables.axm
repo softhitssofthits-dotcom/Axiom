@@ -1,0 +1,11 @@
+' Установите точку останова на строке amount = amount + local.
+' Запустите трассировку и откройте нижнюю вкладку «Переменные».
+' Шаг вперёд меняет amount и shared с 10 на 17; шаг назад возвращает 10.
+DIM shared AS INTEGER = 10
+SUB Change(BYREF amount AS INTEGER)
+    DIM local AS INTEGER = 7
+    amount = amount + local
+    PRINT shared
+END SUB
+Change(shared)
+PRINT shared

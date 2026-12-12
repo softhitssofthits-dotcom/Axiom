@@ -27,6 +27,12 @@ internal sealed class RuntimeStringAccumulator
         _cachedText = null;
     }
 
+    internal string GetDebugPreview(int maximumLength, out bool truncated)
+    {
+        truncated = _builder.Length > maximumLength;
+        return _builder.ToString(0, Math.Min(_builder.Length, maximumLength));
+    }
+
     public override string ToString()
     {
         return _cachedText ??= _builder.ToString();
