@@ -345,6 +345,7 @@ public sealed partial class Parser
             TokenKind.AndKeyword => SyntaxKind.AndKeyword,
             TokenKind.AsKeyword => SyntaxKind.AsKeyword,
             TokenKind.AppendKeyword => SyntaxKind.AppendKeyword,
+            TokenKind.BinaryKeyword => SyntaxKind.BinaryKeyword,
             TokenKind.BeginFrameKeyword => SyntaxKind.BeginFrameKeyword,
             TokenKind.BooleanKeyword => SyntaxKind.BooleanKeyword,
             TokenKind.ByRefKeyword => SyntaxKind.ByRefKeyword,

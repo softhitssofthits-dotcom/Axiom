@@ -12,7 +12,7 @@ public static class AxiomLanguageKeywords
     /// </summary>
     public static readonly IReadOnlySet<string> Keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        "AND", "ANDALSO", "APPEND", "AS", "BEGINFRAME", "BYREF", "BYVAL",
+        "AND", "ANDALSO", "APPEND", "AS", "BEGINFRAME", "BINARY", "BYREF", "BYVAL",
         "CAMERA", "CANVAS", "CASE", "CATCH", "CIRCLE", "CLOSE", "CLS", "COLOR",
         "CONST", "CONTINUE",
         "DIM", "DO", "DRAW", "DRAWCIRCLE", "DRAWIMAGE", "DRAWLINE", "DRAWRECT",

@@ -179,6 +179,7 @@ public sealed partial class BytecodeVm
             0 => RuntimeTextFileMode.Input,
             1 => RuntimeTextFileMode.Output,
             2 => RuntimeTextFileMode.Append,
+            3 => RuntimeTextFileMode.Binary,
             _ => ReportInvalidRuntimeState<RuntimeTextFileMode>($"OPEN получил неизвестный режим файла {mode}.", location)
         };
     }

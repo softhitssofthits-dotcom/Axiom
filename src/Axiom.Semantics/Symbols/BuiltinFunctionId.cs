@@ -347,5 +347,9 @@ public enum BuiltinFunctionId
     DirDateUtc,
     ElapsedSecondsSinceStart,
     ElapsedSecondsBetween,
-    CommandArgs
+    CommandArgs,
+    ReadByte,
+    ReadBytes,
+    WriteByte,
+    WriteBytes
 }

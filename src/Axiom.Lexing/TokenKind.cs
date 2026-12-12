@@ -151,6 +151,7 @@ public enum TokenKind
     WindowKeyword,
     LoopKeyword,
     WhileKeyword,
+    BinaryKeyword,
     XorKeyword,
     InterpolatedStringStartToken,
     InterpolatedStringTextToken,

@@ -37,6 +37,12 @@ public sealed partial class RuntimeTextFile
     {
         EnsureNotDisposed();
 
+        if (Mode == RuntimeTextFileMode.Binary)
+        {
+            _stream.Flush();
+            return;
+        }
+
         if (Mode is not RuntimeTextFileMode.Output and not RuntimeTextFileMode.Append)
         {
             throw new InvalidOperationException($"File '{Path}' is not open for writing.");

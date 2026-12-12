@@ -254,12 +254,12 @@ public sealed partial class Parser
 
     private SyntaxToken ParseOpenModeKeyword()
     {
-        if (Current.Kind is SyntaxKind.InputKeyword or SyntaxKind.OutputKeyword or SyntaxKind.AppendKeyword)
+        if (Current.Kind is SyntaxKind.InputKeyword or SyntaxKind.OutputKeyword or SyntaxKind.AppendKeyword or SyntaxKind.BinaryKeyword)
         {
             return NextToken();
         }
 
-        ReportExpectedToken("INPUT, OUTPUT или APPEND");
+        ReportExpectedToken("INPUT, OUTPUT, APPEND или BINARY");
         return CreateMissingToken(SyntaxKind.InputKeyword);
     }
 

@@ -21,7 +21,7 @@ public sealed partial class BytecodeModuleValidator
         }
 
         var mode = instruction.GetOperand(0);
-        if (mode is < 0 or > 2)
+        if (mode is < 0 or > 3)
         {
             Report(
                 "BC4023",
@@ -29,6 +29,11 @@ public sealed partial class BytecodeModuleValidator
                 module,
                 routine.Id,
                 instructionIndex);
+        }
+
+        if (mode == 3 && instruction.OperandCount == 3)
+        {
+            Report("BC4023", "Инструкция OpenFile в режиме BINARY не допускает явную кодировку.", module, routine.Id, instructionIndex);
         }
 
         ValidateStringConstantIndex(module, routine, instructionIndex, instruction, operandIndex: 1, "имя файловой переменной");

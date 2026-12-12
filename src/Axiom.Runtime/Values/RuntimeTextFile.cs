@@ -7,7 +7,8 @@ public enum RuntimeTextFileMode
 {
     Input,
     Output,
-    Append
+    Append,
+    Binary
 }
 
 public sealed partial class RuntimeTextFile : IDisposable
@@ -37,8 +38,10 @@ public sealed partial class RuntimeTextFile : IDisposable
         _checkCancellation?.Invoke();
         Path = logicalPath ?? path;
         Mode = mode;
+        if (mode == RuntimeTextFileMode.Binary && explicitEncodingName is not null)
+            throw new ArgumentException("BINARY не допускает кодировку.", nameof(explicitEncodingName));
         _encoding = explicitEncodingName is null ? encoding : BuiltinTextEncodingHelpers.Resolve(explicitEncodingName);
-        _strictEncoding = CreateStrictEncoding(_encoding);
+        _strictEncoding = mode == RuntimeTextFileMode.Binary ? _encoding : CreateStrictEncoding(_encoding);
 
         FileStream? openedStream = null;
         try
@@ -93,6 +96,11 @@ public sealed partial class RuntimeTextFile : IDisposable
                     _stream.Seek(0, SeekOrigin.End);
                     break;
 
+                case RuntimeTextFileMode.Binary:
+                    // Никакой проверки кодировки, BOM или преобразования строк.
+                    _stream = openedStream = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read);
+                    break;
+
                 default:
                     throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported file mode.");
             }
@@ -145,7 +153,9 @@ public sealed partial class RuntimeTextFile : IDisposable
     {
         get
         {
-            EnsureMode(RuntimeTextFileMode.Input);
+            EnsureNotDisposed();
+            if (Mode != RuntimeTextFileMode.Binary)
+                EnsureMode(RuntimeTextFileMode.Input);
             return _position >= _length;
         }
     }

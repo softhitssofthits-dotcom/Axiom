@@ -1,0 +1,14 @@
+' Двоичный файл: ожидается вывод 2, 0, 255.
+DIM path AS STRING = MAKETEMPFILE("axiom_binary_")
+DIM f AS FILE
+OPEN path FOR BINARY AS f
+DIM data[] AS INTEGER
+WRITEBYTE(f, 0)
+WRITEBYTE(f, 255)
+REWIND(f)
+data[] = READBYTES(f, 5)
+PRINT ARRAYLENGTH(data[])
+PRINT data[1]
+PRINT data[2]
+CLOSE f
+DELETEFILE(path)

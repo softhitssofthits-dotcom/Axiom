@@ -10,6 +10,7 @@ public sealed partial class Lexer
         ["AND"] = TokenKind.AndKeyword,
         ["AS"] = TokenKind.AsKeyword,
         ["APPEND"] = TokenKind.AppendKeyword,
+        ["BINARY"] = TokenKind.BinaryKeyword,
         ["BOOLEAN"] = TokenKind.BooleanKeyword,
         ["BEGINFRAME"] = TokenKind.BeginFrameKeyword,
         ["BYREF"] = TokenKind.ByRefKeyword,

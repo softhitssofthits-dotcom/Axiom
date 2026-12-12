@@ -151,6 +151,7 @@ public enum SyntaxKind
     WindowKeyword,
     LoopKeyword,
     WhileKeyword,
+    BinaryKeyword,
     XorKeyword,
     Program,
     GlobalStatement,

@@ -1,3 +1,4 @@
+using Axiom.Core;
 using Axiom.Syntax;
 
 namespace Axiom.Semantics;
@@ -783,12 +784,18 @@ public sealed partial class Binder
             SyntaxKind.InputKeyword => BoundFileOpenMode.Input,
             SyntaxKind.OutputKeyword => BoundFileOpenMode.Output,
             SyntaxKind.AppendKeyword => BoundFileOpenMode.Append,
+            SyntaxKind.BinaryKeyword => BoundFileOpenMode.Binary,
             _ => BoundFileOpenMode.Input
         };
 
         var encodingExpression = statement.EncodingExpression is null
             ? null
             : BindExpression(statement.EncodingExpression, TypeSymbol.String);
+        if (mode == BoundFileOpenMode.Binary && statement.EncodingExpression is not null)
+        {
+            _diagnostics.Report(DiagnosticCodes.TypeMismatch, "OPEN FOR BINARY не допускает указания кодировки USING.", GetLocation(statement.EncodingExpression));
+        }
+
         return new BoundOpenStatement(GetLocation(statement), pathExpression, fileVariable, mode, encodingExpression);
     }
 

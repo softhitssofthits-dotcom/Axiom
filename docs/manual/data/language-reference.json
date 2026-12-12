@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "47101522902e279664732ef657c622078c2e6d0975e6ddf5e2697d6dc4b8c868",
+  "sourceFingerprint": "e9914957334474ae26e3e86e319c86b35690715fbb5487342370e6dfedd017b6",
   "functions": [
     {
       "name": "ABS",
@@ -5741,6 +5741,52 @@
       ]
     },
     {
+      "name": "READBYTE",
+      "description": "Читает один байт двоичного файла; при EOF возвращает -1.",
+      "sourceHref": "file-system-functions-open-files.html#readbyte",
+      "forms": [
+        {
+          "key": "READBYTE/0",
+          "id": "ReadByte",
+          "parameters": [
+            {
+              "name": "file",
+              "type": "FILE"
+            }
+          ],
+          "returnType": "INTEGER",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
+      "name": "READBYTES",
+      "description": "Читает не более заданного числа байтов в одномерный массив INTEGER.",
+      "sourceHref": "file-system-functions-open-files.html#readbytes",
+      "forms": [
+        {
+          "key": "READBYTES/0",
+          "id": "ReadBytes",
+          "parameters": [
+            {
+              "name": "file",
+              "type": "FILE"
+            },
+            {
+              "name": "count",
+              "type": "INTEGER"
+            }
+          ],
+          "returnType": "INTEGER[]",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
       "name": "READFILE",
       "description": "Читает весь текст файла в строку.",
       "sourceHref": "file-system-functions-text.html#readfile",
@@ -7845,6 +7891,56 @@
       ]
     },
     {
+      "name": "WRITEBYTE",
+      "description": "Записывает один байт в текущую позицию двоичного файла.",
+      "sourceHref": "file-system-functions-open-files.html#writebyte",
+      "forms": [
+        {
+          "key": "WRITEBYTE/0",
+          "id": "WriteByte",
+          "parameters": [
+            {
+              "name": "file",
+              "type": "FILE"
+            },
+            {
+              "name": "value",
+              "type": "INTEGER"
+            }
+          ],
+          "returnType": "BOOLEAN",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
+      "name": "WRITEBYTES",
+      "description": "Записывает байты из одномерного массива INTEGER.",
+      "sourceHref": "file-system-functions-open-files.html#writebytes",
+      "forms": [
+        {
+          "key": "WRITEBYTES/0",
+          "id": "WriteBytes",
+          "parameters": [
+            {
+              "name": "file",
+              "type": "FILE"
+            },
+            {
+              "name": "data",
+              "type": "INTEGER[]"
+            }
+          ],
+          "returnType": "BOOLEAN",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
       "name": "WRITEFILE",
       "description": "Записывает текст в файл, заменяя прежнее содержимое.",
       "sourceHref": "file-system-functions-text.html#writefile",
@@ -8524,6 +8620,7 @@
     "APPEND",
     "AS",
     "BEGINFRAME",
+    "BINARY",
     "BYREF",
     "BYVAL",
     "CAMERA",

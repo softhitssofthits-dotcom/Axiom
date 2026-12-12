@@ -915,6 +915,7 @@ public sealed partial class BytecodeCompiler
             BoundFileOpenMode.Input => 0,
             BoundFileOpenMode.Output => 1,
             BoundFileOpenMode.Append => 2,
+            BoundFileOpenMode.Binary => 3,
             _ => 0
         };
 

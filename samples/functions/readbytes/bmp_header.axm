@@ -1,0 +1,18 @@
+' Создаём временный BMP 1x1, 24 бита на пиксель; строка занимает 4 байта.
+' Читаем заголовок BITMAPFILEHEADER и BITMAPINFOHEADER.
+DIM path AS STRING = MAKETEMPFILE("axiom_bmp_")
+DIM f AS FILE
+DIM header[] AS INTEGER
+header[] = [66, 77, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255, 0]
+OPEN path FOR BINARY AS f
+WRITEBYTES(f, header[])
+REWIND(f)
+header[] = READBYTES(f, 54)
+PRINT header[1] = 66 AND header[2] = 77
+PRINT header[11] + header[12] * 256
+PRINT header[19] + header[20] * 256
+PRINT header[23] + header[24] * 256
+PRINT header[29] + header[30] * 256
+CLOSE f
+DELETEFILE(path)
+' Ожидается TRUE, 54, 1, 1, 24.

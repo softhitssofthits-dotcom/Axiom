@@ -1372,7 +1372,8 @@ public enum BoundFileOpenMode
 {
     Input,
     Output,
-    Append
+    Append,
+    Binary
 }
 
 public sealed class BoundOpenStatement : BoundStatement

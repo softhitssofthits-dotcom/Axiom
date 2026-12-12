@@ -26,11 +26,12 @@ internal static class BuiltinFileIOHelpers
         RuntimeValue fileValue,
         TextLocation location,
         string operationName,
-        Action<string, TextLocation> reportError)
+        Action<string, TextLocation> reportError,
+        bool allowBinary = false)
     {
         var file = RequireOpenFile(fileValue, location, operationName, reportError);
 
-        if (file.Mode == RuntimeTextFileMode.Input)
+        if (file.Mode == RuntimeTextFileMode.Input || (allowBinary && file.Mode == RuntimeTextFileMode.Binary))
         {
             return file;
         }
@@ -45,11 +46,12 @@ internal static class BuiltinFileIOHelpers
         RuntimeValue fileValue,
         TextLocation location,
         string operationName,
-        Action<string, TextLocation> reportError)
+        Action<string, TextLocation> reportError,
+        bool allowBinary = false)
     {
         var file = RequireOpenFile(fileValue, location, operationName, reportError);
 
-        if (file.Mode is RuntimeTextFileMode.Output or RuntimeTextFileMode.Append)
+        if (file.Mode is RuntimeTextFileMode.Output or RuntimeTextFileMode.Append || (allowBinary && file.Mode == RuntimeTextFileMode.Binary))
         {
             return file;
         }
@@ -118,7 +120,7 @@ internal static class BuiltinFileIOHelpers
         TextLocation location,
         Action<string, TextLocation> reportError)
     {
-        var file = RequireReadableFile(fileValue, location, "EOF", reportError);
+        var file = RequireReadableFile(fileValue, location, "EOF", reportError, allowBinary: true);
         return RuntimeValue.FromBoolean(file.IsEndOfFile);
     }
 
@@ -288,7 +290,7 @@ internal static class BuiltinFileIOHelpers
         TextLocation location,
         Action<string, TextLocation> reportError)
     {
-        var file = RequireWritableFile(fileValue, location, "FLUSH", reportError);
+        var file = RequireWritableFile(fileValue, location, "FLUSH", reportError, allowBinary: true);
 
         try
         {
@@ -429,6 +431,7 @@ internal static class BuiltinFileIOHelpers
             RuntimeTextFileMode.Input => "INPUT",
             RuntimeTextFileMode.Output => "OUTPUT",
             RuntimeTextFileMode.Append => "APPEND",
+            RuntimeTextFileMode.Binary => "BINARY",
             _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unsupported file mode.")
         };
     }

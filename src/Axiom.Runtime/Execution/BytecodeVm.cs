@@ -1043,6 +1043,10 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.Flush => false,
             BuiltinFunctionId.SeekFile => false,
             BuiltinFunctionId.Rewind => false,
+            BuiltinFunctionId.ReadByte => false,
+            BuiltinFunctionId.ReadBytes => false,
+            BuiltinFunctionId.WriteByte => false,
+            BuiltinFunctionId.WriteBytes => false,
             _ => true
         };
     }

@@ -1,0 +1,18 @@
+' Создаём временный PCM WAV с одним 16-битным отсчётом, моно, 8000 Гц.
+' Проверяем RIFF/WAVE и читаем поля заголовка в порядке little-endian.
+DIM path AS STRING = MAKETEMPFILE("axiom_wav_")
+DIM f AS FILE
+DIM header[] AS INTEGER
+header[] = [82, 73, 70, 70, 38, 0, 0, 0, 87, 65, 86, 69, 102, 109, 116, 32, 16, 0, 0, 0, 1, 0, 1, 0, 64, 31, 0, 0, 128, 62, 0, 0, 2, 0, 16, 0, 100, 97, 116, 97, 2, 0, 0, 0, 0, 0]
+OPEN path FOR BINARY AS f
+WRITEBYTES(f, header[])
+REWIND(f)
+header[] = READBYTES(f, 44)
+PRINT header[1] = 82 AND header[2] = 73 AND header[3] = 70 AND header[4] = 70
+PRINT header[9] = 87 AND header[10] = 65 AND header[11] = 86 AND header[12] = 69
+PRINT header[23] + header[24] * 256
+PRINT header[25] + header[26] * 256 + header[27] * 65536 + header[28] * 16777216
+PRINT header[35] + header[36] * 256
+CLOSE f
+DELETEFILE(path)
+' Ожидается TRUE, TRUE, 1, 8000, 16.

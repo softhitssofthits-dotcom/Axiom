@@ -23,7 +23,11 @@ public static partial class BuiltinFunctions
             CreateDefault(BuiltinFunctionId.NewLine, "NEWLINE", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File)]),
             CreateDefault(BuiltinFunctionId.Flush, "FLUSH", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File)]),
             CreateDefault(BuiltinFunctionId.SeekFile, "SEEKFILE", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File), Parameter("position", TypeSymbol.Long)]),
-            CreateDefault(BuiltinFunctionId.Rewind, "REWIND", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File)])
+            CreateDefault(BuiltinFunctionId.Rewind, "REWIND", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File)]),
+            CreateDefault(BuiltinFunctionId.ReadByte, "READBYTE", TypeSymbol.Integer, [Parameter("file", TypeSymbol.File)]),
+            CreateDefault(BuiltinFunctionId.ReadBytes, "READBYTES", ArrayTypeSymbol.Create(TypeSymbol.Integer), [Parameter("file", TypeSymbol.File), Parameter("count", TypeSymbol.Integer)]),
+            CreateDefault(BuiltinFunctionId.WriteByte, "WRITEBYTE", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File), Parameter("value", TypeSymbol.Integer)]),
+            CreateDefault(BuiltinFunctionId.WriteBytes, "WRITEBYTES", TypeSymbol.Boolean, [Parameter("file", TypeSymbol.File), Parameter("data", ArrayTypeSymbol.Create(TypeSymbol.Integer))])
         ];
     }
 }
