@@ -37,11 +37,17 @@ public static class SourceProject
         var pending = new Queue<string>();
         var documents = new List<SourceDocument>();
         EnqueueImports(entryText, entryPath);
-        var files = (pending.Count > 0 && Directory.Exists(directory)
+        var diskFiles = (pending.Count > 0 && Directory.Exists(directory)
                 ? Directory.EnumerateFiles(directory).Where(file => string.Equals(Path.GetExtension(file), ".axm", StringComparison.OrdinalIgnoreCase))
                 : Enumerable.Empty<string>())
-            .Concat(replacements.Keys)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+        // Не сворачиваем два физических файла, различающихся регистром:
+        // Binder должен получить оба и сообщить о конфликте имени модуля.
+        // Снимок уже найденного файла не создаёт вторую физическую запись.
+        var diskPaths = diskFiles.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var files = diskFiles
+            .Concat(replacements.Keys.Where(file => !diskPaths.Contains(file)))
             .ToLookup(Path.GetFileNameWithoutExtension, StringComparer.OrdinalIgnoreCase);
         while (pending.TryDequeue(out var name))
         {
