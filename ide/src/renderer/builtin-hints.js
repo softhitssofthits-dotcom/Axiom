@@ -202,8 +202,8 @@
     "Converts a number to DOUBLE."
   ],
   "CDEC": [
-    "Возвращает число, преобразованное в DECIMAL.",
-    "Converts a number to DECIMAL."
+    "Преобразует число в DECIMAL или точно разбирает десятичную строку без DOUBLE.",
+    "Converts a number to DECIMAL or parses decimal text exactly without DOUBLE."
   ],
   "CEIL": [
     "Возвращает наименьшее целое значение, не меньшее аргумента.",

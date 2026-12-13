@@ -3191,11 +3191,12 @@ window.AxiomSearchIndex = [
     "href": "function-reference.html#fn-cdec",
     "kind": "Функция",
     "category": "Числа и математические функции",
-    "description": "Возвращает число, преобразованное в DECIMAL.",
+    "description": "Преобразует число в DECIMAL или точно разбирает десятичную строку.",
     "keywords": [
       "CDEC",
       "numeric-functions-conversion-and-legacy",
-      "value"
+      "value",
+      "text"
     ],
     "aliases": [
       "CDEC"

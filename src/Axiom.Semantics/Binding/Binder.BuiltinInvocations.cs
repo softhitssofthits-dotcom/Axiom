@@ -194,6 +194,12 @@ public sealed partial class Binder
     {
         var resolvedSymbol = descriptor.CreateSymbol();
         var resolvedTarget = new BoundFunctionExpression(location, resolvedSymbol);
+        if (descriptor.BindingKind == BuiltinBindingKind.Numeric)
+        {
+            return BindNumericBuiltInCall(resolvedTarget, expression, descriptor,
+                FunctionTypeSymbol.FromFunction(resolvedSymbol), location, descriptor.Name, rawArguments);
+        }
+
         var arguments = new List<BoundExpression>(expression.Arguments.Count);
 
         for (var index = 0; index < expression.Arguments.Count; index++)
@@ -907,7 +913,8 @@ public sealed partial class Binder
         BuiltinFunctionDescriptor descriptor,
         FunctionTypeSymbol functionType,
         TextLocation location,
-        string callableName)
+        string callableName,
+        IReadOnlyList<BoundExpression>? preboundArguments = null)
     {
         if (expression.Arguments.Count != functionType.ParameterTypes.Count)
         {
@@ -922,7 +929,7 @@ public sealed partial class Binder
 
         for (var index = 0; index < expression.Arguments.Count; index++)
         {
-            var argument = BindExpression(expression.Arguments[index]);
+            var argument = preboundArguments?[index] ?? BindExpression(expression.Arguments[index]);
 
             if (argument.Type != TypeSymbol.Error && !IsNumeric(argument.Type))
             {

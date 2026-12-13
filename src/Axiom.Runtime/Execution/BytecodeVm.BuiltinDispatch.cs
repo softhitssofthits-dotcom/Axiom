@@ -216,6 +216,7 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.CLng => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateClngBuiltin(value, location)),
             BuiltinFunctionId.CDbl => BuiltinExecution.UnaryNoLocation(static (vm, value) => vm.EvaluateCdblBuiltin(value)),
             BuiltinFunctionId.CDec => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateCdecBuiltin(value, location)),
+            BuiltinFunctionId.CDecString => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateCdecStringBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.ArraySum => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateArraySumBuiltin(value, location)),
             BuiltinFunctionId.ArrayMin => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateArrayMinBuiltin(value, location)),
             BuiltinFunctionId.ArrayMax => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateArrayMaxBuiltin(value, location)),

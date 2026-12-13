@@ -13,7 +13,8 @@ public static partial class BuiltinFunctions
             CreateNumeric(BuiltinFunctionId.CInt, "CINT", TypeSymbol.Integer, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Declared, [Parameter("value", TypeSymbol.Double)]),
             CreateNumeric(BuiltinFunctionId.CLng, "CLNG", TypeSymbol.Long, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Declared, [Parameter("value", TypeSymbol.Double)]),
             CreateNumeric(BuiltinFunctionId.CDbl, "CDBL", TypeSymbol.Double, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Declared, [Parameter("value", TypeSymbol.Double)]),
-            CreateNumeric(BuiltinFunctionId.CDec, "CDEC", TypeSymbol.Decimal, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Declared, [Parameter("value", TypeSymbol.Double)])
+            CreateNumeric(BuiltinFunctionId.CDec, "CDEC", TypeSymbol.Decimal, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Declared, [Parameter("value", TypeSymbol.Double)]),
+            CreateDefault(BuiltinFunctionId.CDecString, "CDEC", TypeSymbol.Decimal, [Parameter("text", TypeSymbol.String)])
         ];
     }
 }

@@ -31,6 +31,18 @@ public sealed partial class BytecodeVm
         return BuiltinNumericHelpers.EvaluateCdec(value, location, _reportOverflow);
     }
 
+    private RuntimeValue EvaluateCdecStringBuiltin(string text, TextLocation location)
+    {
+        var status = ExactDecimalParser.Parse(text, ThrowIfBuiltinCancellationRequested, out var value);
+        if (status == ExactDecimalParser.Status.Success)
+            return RuntimeValue.FromDecimal(value);
+        if (status == ExactDecimalParser.Status.InvalidSyntax)
+            ReportBuiltInArgumentError("CDEC", "text", "должен содержать законченный десятичный числовой литерал.", location);
+        else
+            ReportNumericOverflow("Точное значение CDEC(text)", TypeSymbol.Decimal, location);
+        throw new RuntimeFailureException();
+    }
+
     private int EvaluateIntBuiltin(RuntimeValue value, TextLocation location)
     {
         return value.Type switch

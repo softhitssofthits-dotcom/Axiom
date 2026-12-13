@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "338a6d7fd8bf212eb2af78fcc938617e3e765aff35a35f12f0f53760238f8014",
+  "sourceFingerprint": "132ab59284fd0f2d600ee79f93f5d96d2161842bf1fcaa95c705da580a26d2ba",
   "functions": [
     {
       "name": "ABS",
@@ -1535,7 +1535,7 @@
     },
     {
       "name": "CDEC",
-      "description": "Возвращает число, преобразованное в DECIMAL.",
+      "description": "Преобразует число в DECIMAL или точно разбирает десятичную строку.",
       "sourceHref": "numeric-functions-conversion-and-legacy.html#cdec",
       "forms": [
         {
@@ -1550,6 +1550,20 @@
           "returnType": "DECIMAL",
           "binding": "Numeric",
           "operandPolicy": "PreserveNumericArguments",
+          "resultPolicy": "Declared"
+        },
+        {
+          "key": "CDEC/1",
+          "id": "CDecString",
+          "parameters": [
+            {
+              "name": "text",
+              "type": "STRING"
+            }
+          ],
+          "returnType": "DECIMAL",
+          "binding": "Default",
+          "operandPolicy": "Declared",
           "resultPolicy": "Declared"
         }
       ]
