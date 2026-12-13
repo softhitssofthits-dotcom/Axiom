@@ -66,6 +66,6 @@ public sealed partial class Binder
                     Add(guarded.CatchVariable, text.CatchClause.Identifier.Location, true); break;
             }
         }
-        return result.Distinct().ToArray();
+        return result.Where(site => site.IsDeclaration || !IsAmbiguousImportedSymbol(site.Symbol)).Distinct().ToArray();
     }
 }

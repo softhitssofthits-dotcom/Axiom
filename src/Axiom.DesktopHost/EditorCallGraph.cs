@@ -41,6 +41,11 @@ internal static class EditorCallGraph
             ids[routine.Symbol] = id;
             routines.Add(Describe(id, routine.Symbol, routine.Location.Line, routine.Location.Column, routine.Location.Span.Start, routine.Location.Document));
         }
+        // Не выдаём восстановительную привязку ошибочного IMPORT как настоящую
+        // связь. Индекс символов уже исключает неоднозначные ссылки.
+        var functionReferences = program.EditorSymbols
+            .Where(site => !site.IsDeclaration && site.Symbol is FunctionSymbol)
+            .Select(site => (site.Symbol, site.Location)).ToHashSet();
         var calls = new List<Edge>();
         var indirectCalls = new List<IndirectCall>();
         string? Resolve(FunctionSymbol symbol)
@@ -54,6 +59,7 @@ internal static class EditorCallGraph
         }
         void Add(string caller, BoundFunctionExpression target, string kind)
         {
+            if (!target.Function.IsBuiltIn && !functionReferences.Contains((target.Function, target.Location))) return;
             var callee = Resolve(target.Function);
             if (callee is null) return;
             var location = target.Location;

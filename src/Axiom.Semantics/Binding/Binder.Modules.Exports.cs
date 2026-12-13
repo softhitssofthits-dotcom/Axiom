@@ -7,6 +7,10 @@ namespace Axiom.Semantics;
 // зависимостей, таблица экспорта модуля и диагностика закрытых имён.
 public sealed partial class Binder
 {
+    private HashSet<Symbol>? _ambiguousImportedSymbols;
+
+    private bool IsAmbiguousImportedSymbol(Symbol symbol) => _ambiguousImportedSymbols?.Contains(symbol) == true;
+
     private void InjectImportedSymbols(ProgramSyntax syntax)
     {
         if (_imports.Count == 0)
@@ -25,6 +29,8 @@ public sealed partial class Binder
                 if (!functionOwners.TryAdd(name, import.Name))
                 {
                     ReportAmbiguity("Подпрограмма", name, functionOwners[name], import.Name);
+                    if (_globalScope.TryLookupFunctionInCurrentScope(name, out var first) && first is not null)
+                        MarkAmbiguous(first);
                     continue;
                 }
 
@@ -42,6 +48,8 @@ public sealed partial class Binder
                 if (!variableOwners.TryAdd(name, import.Name))
                 {
                     ReportAmbiguity("Переменная или константа", name, variableOwners[name], import.Name);
+                    if (_globalScope.TryLookupVariableInCurrentScope(name, out var first) && first is not null)
+                        MarkAmbiguous(first);
                     continue;
                 }
 
@@ -59,6 +67,7 @@ public sealed partial class Binder
                 if (!typeOwners.TryAdd(name, import.Name))
                 {
                     ReportAmbiguity("Тип", name, typeOwners[name], import.Name);
+                    MarkAmbiguous(_importedTypes[name]);
                     continue;
                 }
 
@@ -78,6 +87,11 @@ public sealed partial class Binder
                 }
             }
         }
+
+        // Сохраняем первый символ для восстановления Binder после ошибки, но
+        // не выдаём его как однозначную ссылку в редакторских проекциях.
+        void MarkAmbiguous(Symbol symbol) =>
+            (_ambiguousImportedSymbols ??= new(ReferenceEqualityComparer.Instance)).Add(symbol);
 
         TextLocation ImportLocation(string name) =>
             syntax.Members.OfType<ImportStatementSyntax>().FirstOrDefault(item =>

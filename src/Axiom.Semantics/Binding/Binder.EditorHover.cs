@@ -31,13 +31,16 @@ public sealed partial class Binder
             items[span.Start] = new(span.Start, span.Length, name, kind, type, signature, fields, parameters,
                 array?.ElementType.Name, array?.Rank);
         }
-        void Variable(TextSpan span, VariableSymbol symbol) => Add(span, symbol.Name,
-            symbol is ParameterSymbol ? "parameter" :
-            symbol.Type == TypeSymbol.RuntimeError && symbol.IsReadOnly ? "errorVariable" :
-            symbol.IsReadOnly ? "constant" : "variable", symbol.Type.Name, valueType: symbol.Type);
+        void Variable(TextSpan span, VariableSymbol symbol)
+        {
+            if (binder.IsAmbiguousImportedSymbol(symbol)) return;
+            Add(span, symbol.Name, symbol is ParameterSymbol ? "parameter" :
+                symbol.Type == TypeSymbol.RuntimeError && symbol.IsReadOnly ? "errorVariable" :
+                symbol.IsReadOnly ? "constant" : "variable", symbol.Type.Name, valueType: symbol.Type);
+        }
         void Function(TextSpan span, FunctionSymbol symbol)
         {
-            if (symbol.IsBuiltIn) return; // Все перегрузки берутся из реестра языка.
+            if (symbol.IsBuiltIn || binder.IsAmbiguousImportedSymbol(symbol)) return; // Встроенные — из реестра языка.
             if (symbol.ReturnType == TypeSymbol.Error || symbol.Parameters.Any(p => p.Type == TypeSymbol.Error)) return;
             // Скрывается только настоящий неявный получатель метода, а не любой
             // параметр с именем THIS или SELF.

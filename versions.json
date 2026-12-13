@@ -1,5 +1,14 @@
 {
   "language": "0.12.45",
-  "compiler": "0.17.23",
-  "ide": "0.16.23"
+  "compiler": "0.17.24",
+  "ide": "0.16.24",
+  "compilerOnlyChange": {
+    "version": "0.17.24",
+    "reason": "Editor-only projections; binding recovery and execution unchanged.",
+    "paths": [
+      "src/Axiom.Semantics/Binding/Binder.EditorHover.cs",
+      "src/Axiom.Semantics/Binding/Binder.EditorSymbols.cs",
+      "src/Axiom.Semantics/Binding/Binder.Modules.Exports.cs"
+    ]
+  }
 }
