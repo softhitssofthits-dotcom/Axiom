@@ -7,7 +7,7 @@
 <button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="manual-sidebar">Оглавление</button></div></header>
 <div class="layout"><aside class="sidebar" id="manual-sidebar" aria-label="Оглавление справочника"><div class="sidebar__inner"><nav id="manual-nav"></nav></div></aside>
 <main class="content" id="main-content" tabindex="-1"><nav class="breadcrumbs" aria-label="Путь темы"><a href="index.html">Справочник</a><span>/</span><span>Корни, степени, логарифмы и округление</span></nav>
-<p class="eyebrow">Справочник языка</p><h1 class="page-title">Корни, степени, логарифмы и округление</h1><p class="lead">Математические функции этого раздела делятся на два круга задач. SQR, CBRT, EXP, LOG, LOG10, LOG2 и POW вычисляют нелинейные зависимости и возвращают DOUBLE, а FLOOR, CEIL, ROUND и FIX сводят дробное значение к целому по выбранному правилу. Ограничения области определения у первых и направление округления у вторых определяют, какой результат получится на границе.</p><nav class="article-toc" aria-label="В этой статье"></nav>
+<p class="eyebrow">Справочник языка</p><h1 class="page-title">Корни, степени, логарифмы и округление</h1><p class="lead">Математические функции этого раздела делятся на два круга задач. SQR, HYPOT, CBRT, EXP, LOG, LOG10, LOG2 и POW вычисляют нелинейные зависимости и возвращают DOUBLE, а FLOOR, CEIL, ROUND и FIX сводят дробное значение к целому по выбранному правилу. Ограничения области определения у первых и направление округления у вторых определяют, какой результат получится на границе.</p><nav class="article-toc" aria-label="В этой статье"></nav>
 <section class="article-section" id="sqr"><h2>SQR</h2>
 <p>Функция <code>SQR</code> возвращает квадратный корень числа, выполняя это математическое преобразование непосредственно в числовом выражении. Вызывать её можно в выражении консольной или графической программы; оператор SCREEN или CANVAS не требуется.</p>
 <h3>Синтаксис</h3><pre><code class="language-axiom">SQR(&lt;значение&gt;)</code></pre>
@@ -25,6 +25,17 @@ PRINT SQR(81)</code></pre><p>Ожидаемый вывод:</p>
 9</code></pre>
 <h3>См. также</h3>
 <p><a href="function-reference.html">Указатель встроенных функций</a></p></section>
+<section class="article-section" id="hypot"><h2>HYPOT</h2>
+<p>Функция <code>HYPOT</code> возвращает длину двумерного вектора, или гипотенузу прямоугольного треугольника по двум катетам. Например, длина отрезка от начала координат до точки (3, 4) равна 5.</p>
+<h3>Синтаксис</h3><pre><code class="language-axiom">HYPOT(&lt;x&gt;, &lt;y&gt;)</code></pre>
+<h3>Аргументы и результат</h3><p>Ровно два числовых выражения типов INTEGER, LONG, DOUBLE или DECIMAL. Оба преобразуются к DOUBLE перед вычислением. Знаки координат и их порядок не влияют на результат; он имеет тип DOUBLE, неотрицателен, для двух нулей возвращается положительный ноль.</p>
+<h3>Правила и ограничения</h3><p>Вычисляется квадратный корень суммы квадратов, но с масштабированием и компенсацией погрешности. Это позволяет работать с очень большими и малыми координатами без промежуточного переполнения квадратов или их обнуления. Результат округляется в DOUBLE; точное представление исходных INTEGER, LONG и DECIMAL после преобразования не гарантируется. При неподдерживаемом числе или типе аргументов компилятор выдаёт диагностику. Неконечный аргумент вызывает MB3007, переполнение конечного результата — MB3008, обе ошибки перехватываются TRY/CATCH.</p>
+<h3>Пример</h3><pre><code class="language-axiom">PRINT HYPOT(3, 4)
+PRINT HYPOT(-5, 12)
+PRINT HYPOT(VAL("3e-200"), VAL("4e-200"))</code></pre><p>Ожидаемый вывод:</p><pre><code>5
+13
+5E-200</code></pre>
+<p>См. <a href="../../samples/functions/hypot/basic_usage.axm">обычный пример</a> и <a href="../../samples/functions/hypot/boundaries.axm">пограничные значения</a>.</p></section>
 <section class="article-section" id="cbrt"><h2>CBRT</h2>
 <p><code>CBRT</code> возвращает кубический корень числа и выполняет это преобразование непосредственно в числовом выражении. Вызов допустим в выражении консольной и графической программы; оператор SCREEN или CANVAS не нужен.</p>
 <h3>Синтаксис</h3><pre><code class="language-axiom">CBRT(&lt;значение&gt;)</code></pre>

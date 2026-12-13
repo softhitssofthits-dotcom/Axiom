@@ -237,6 +237,7 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.Cos => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDoubleMathBuiltin("COS", "value", value, Math.Cos, location)),
             BuiltinFunctionId.Tan => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDoubleMathBuiltin("TAN", "value", value, Math.Tan, location)),
             BuiltinFunctionId.Atn => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDoubleMathBuiltin("ATN", "value", value, Math.Atan, location)),
+            BuiltinFunctionId.Hypot => BuiltinExecution.Binary(static (vm, x, y, location) => vm.EvaluateHypotBuiltin(x, y, location)),
             BuiltinFunctionId.Atn2 => BuiltinExecution.Binary(static (vm, left, right, location) => vm.EvaluateAtn2Builtin(left, right, location)),
             BuiltinFunctionId.Sqr => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateSqrBuiltin(value, location)),
             BuiltinFunctionId.Cbrt => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDoubleMathBuiltin("CBRT", "value", value, Math.Cbrt, location)),

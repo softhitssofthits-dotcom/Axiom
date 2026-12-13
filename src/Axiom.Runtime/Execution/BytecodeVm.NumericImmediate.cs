@@ -136,11 +136,16 @@ public sealed partial class BytecodeVm
             return true;
         }
 
-        if (count == 2 && id is BuiltinFunctionId.Pow or BuiltinFunctionId.Atn2)
+        if (count == 2 && id is BuiltinFunctionId.Pow or BuiltinFunctionId.Atn2 or BuiltinFunctionId.Hypot)
         {
             if (!stack.TryGetDoubleOperands(out var a, out var b)
                 || !double.IsFinite(a) || !double.IsFinite(b)) return false;
-            var result = id == BuiltinFunctionId.Pow ? Math.Pow(a, b) : Math.Atan2(a, b);
+            var result = id switch
+            {
+                BuiltinFunctionId.Pow => Math.Pow(a, b),
+                BuiltinFunctionId.Hypot => StableHypot.Compute(a, b),
+                _ => Math.Atan2(a, b)
+            };
             if (!double.IsFinite(result)) return false;
             stack.ReplaceDoubleOperands(result);
             return true;

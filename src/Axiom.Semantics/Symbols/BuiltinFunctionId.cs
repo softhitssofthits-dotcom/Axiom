@@ -355,5 +355,6 @@ public enum BuiltinFunctionId
     RelativePath,
     RelativePathFromBase,
     CDecString,
-    RndLongRange
+    RndLongRange,
+    Hypot
 }

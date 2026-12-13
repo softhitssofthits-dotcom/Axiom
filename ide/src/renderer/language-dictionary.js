@@ -241,6 +241,7 @@ window.AxiomFallbackDictionary = {
     "GETDIRS",
     "GETFILES",
     "HOUR",
+    "HYPOT",
     "IMAGEHEIGHT",
     "IMAGEWIDTH",
     "INKEY",

@@ -241,6 +241,7 @@ window.AxiomCodeDictionary = {
     "GETDIRS",
     "GETFILES",
     "HOUR",
+    "HYPOT",
     "IMAGEHEIGHT",
     "IMAGEWIDTH",
     "INKEY",

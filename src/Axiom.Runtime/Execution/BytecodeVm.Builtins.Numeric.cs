@@ -105,6 +105,13 @@ public sealed partial class BytecodeVm
         return EnsureFiniteDoubleResult(result, "Result of ATN2(y, x)", location);
     }
 
+    private RuntimeValue EvaluateHypotBuiltin(RuntimeValue x, RuntimeValue y, TextLocation location)
+    {
+        var a = ToDoubleMathOperand(x, location, "HYPOT", "x");
+        var b = ToDoubleMathOperand(y, location, "HYPOT", "y");
+        return EnsureFiniteDoubleResult(StableHypot.Compute(a, b), "Result of HYPOT(x, y)", location);
+    }
+
     private RuntimeValue EvaluateSqrBuiltin(RuntimeValue value, TextLocation location)
     {
         var operand = ToDoubleMathOperand(value, location, "SQR", "value");

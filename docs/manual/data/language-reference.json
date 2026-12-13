@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "c4d31532a015657a79cd4585904214e6e8c1f65afe1b30c9821f8c33fd80e8d9",
+  "sourceFingerprint": "7bdd01421dd6a3dda0e27a0f92fe9b197ad52d85ac0c7dcf14d4202c0e1fc168",
   "functions": [
     {
       "name": "ABS",
@@ -3328,6 +3328,31 @@
           "binding": "Default",
           "operandPolicy": "Declared",
           "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
+      "name": "HYPOT",
+      "description": "Возвращает длину двумерного вектора без промежуточного переполнения квадратов.",
+      "sourceHref": "numeric-functions-roots-rounding.html#hypot",
+      "forms": [
+        {
+          "key": "HYPOT/0",
+          "id": "Hypot",
+          "parameters": [
+            {
+              "name": "x",
+              "type": "DOUBLE"
+            },
+            {
+              "name": "y",
+              "type": "DOUBLE"
+            }
+          ],
+          "returnType": "DOUBLE",
+          "binding": "Numeric",
+          "operandPolicy": "ConvertNumericArgumentsToDouble",
+          "resultPolicy": "Double"
         }
       ]
     },

@@ -1321,6 +1321,7 @@ public sealed partial class BytecodeVm
                 case BuiltinFunctionId.Pow:
                 case BuiltinFunctionId.SetSign:
                 case BuiltinFunctionId.Atn2:
+                case BuiltinFunctionId.Hypot:
                     return BuiltinFastPathKind.NumericImmediate;
                 case BuiltinFunctionId.CInt:
                     return BuiltinFastPathKind.CIntImmediate;
