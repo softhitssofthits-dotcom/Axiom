@@ -1,0 +1,10 @@
+' Безопасная проверка массива с произвольной нижней границей.
+' Ожидаемый вывод: 2
+DIM values[] AS INTEGER = [1, 2, 3]
+
+SELECT CASE TRUE
+    CASE ARRAYISALLOCATED(values[]) ANDALSO ARRAYLENGTH(values[]) = 3 ANDALSO values[LBOUND(values[])] = 1
+        PRINT values[LBOUND(values[]) + 1]
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT

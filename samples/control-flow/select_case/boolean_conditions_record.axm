@@ -1,0 +1,18 @@
+' Выбор действия по полям записи. Ожидаемый вывод: 7
+TYPE Point
+    X AS INTEGER
+    Y AS INTEGER
+END TYPE
+
+DIM p AS Point
+p.X = 0
+p.Y = 7
+
+SELECT CASE TRUE
+    CASE p.X = 0 AND p.Y > 0
+        PRINT p.Y
+    CASE p.X > 0 AND p.Y = 0
+        PRINT p.X
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT

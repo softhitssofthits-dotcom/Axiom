@@ -1,0 +1,11 @@
+' Именованные компоненты кортежа. Ожидаемый вывод: 7
+DIM point AS (X AS INTEGER, Y AS INTEGER) = (0, 7)
+
+SELECT CASE TRUE
+    CASE point.X = 0 AND point.Y > 0
+        PRINT point.Y
+    CASE point.X > 0 AND point.Y = 0
+        PRINT point.X
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT

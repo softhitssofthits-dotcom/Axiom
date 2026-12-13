@@ -41,6 +41,43 @@ END SELECT</code></pre><p>Результат:</p>
                 <li><code>MB1006</code> — в конструкции <code>SELECT CASE</code> допускается только один блок <code>CASE ELSE</code>.</li>
             </ul>
         </section>
+<section class="article-section" id="boolean-conditions"><h2>Выбор по нескольким логическим условиям: SELECT CASE TRUE</h2>
+<p>Если ветви зависят от нескольких переменных, полей записи или элементов массива, используйте <code>SELECT CASE TRUE</code>. Каждый обычный селектор CASE здесь представляет логическое выражение типа BOOLEAN. Выполняется первая ветвь, в которой выражение истинно; несколько селекторов через запятую проверяются по порядку до первого совпадения. Число и строка не заменяют логическое значение. При отсутствии совпадения выполняется CASE ELSE, если он указан.</p>
+<h3>Поля записи TYPE</h3>
+<pre><code class="language-axiom">TYPE Point
+    X AS INTEGER
+    Y AS INTEGER
+END TYPE
+DIM p AS Point
+p.X = 0
+p.Y = 7
+
+SELECT CASE TRUE
+    CASE p.X = 0 AND p.Y &gt; 0
+        PRINT p.Y
+    CASE p.X &gt; 0 AND p.Y = 0
+        PRINT p.X
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT</code></pre><p>Вывод: 7. Для получения значения поля не требуется специальная конструкция захвата: при необходимости объявите переменную обычным DIM внутри ветви.</p>
+<h3>Элементы массива</h3>
+<pre><code class="language-axiom">DIM values[] AS INTEGER = [1, 2, 3]
+
+SELECT CASE TRUE
+    CASE ARRAYISALLOCATED(values[]) ANDALSO ARRAYLENGTH(values[]) = 3 ANDALSO values[LBOUND(values[])] = 1
+        PRINT values[LBOUND(values[]) + 1]
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT</code></pre><p>Вывод: 2. В отличие от AND, <code>ANDALSO</code> не вычисляет правую часть, если левая ложна. Это важно, когда следующая проверка обращается к элементу массива: сначала проверяются выделение и длина. LBOUND учитывает фактическую нижнюю границу; пример рассчитан на одномерный массив. Для OR с коротким замыканием применяется ORELSE.</p>
+<h3>Именованные компоненты кортежа</h3>
+<pre><code class="language-axiom">DIM point AS (X AS INTEGER, Y AS INTEGER) = (0, 7)
+SELECT CASE TRUE
+    CASE point.X = 0 AND point.Y &gt; 0
+        PRINT point.Y
+    CASE ELSE
+        PRINT "Другой вариант"
+END SELECT</code></pre><p>Вывод: 7. Кортеж — существующий составной тип, компоненты которого можно читать по имени. Для сравнения составного значения проверяются нужные поля отдельно. Условие не является новым структурным образцом: обычные правила SELECT CASE, областей видимости и логических операций сохраняются.</p>
+<p>См. также <a href="arithmetic-and-logic.html">логические операции</a>, <a href="tuples.html">кортежи</a>, <a href="arrays-functions.html">функции массивов</a>.</p></section>
 <section class="article-section"><h2>Запускаемые примеры</h2><p>Откройте нужный файл в IDE и запустите его. Примеры с ошибкой предназначены для проверки сообщения компилятора или выполнения.</p><ul class="resource-list">
                 <li><a href="../../samples/control-flow/select_case/exact_values.axm">SELECT CASE: точные значения</a></li>
                 <li><a href="../../samples/control-flow/select_case/temporal_values.axm">SELECT CASE: временные значения</a></li>
@@ -49,6 +86,9 @@ END SELECT</code></pre><p>Результат:</p>
                 <li><a href="../../samples/control-flow/select_case/string_values.axm">SELECT CASE: строковые значения</a></li>
                 <li><a href="../../samples/control-flow/select_case/string_ranges.axm">SELECT CASE: строковые диапазоны</a></li>
                 <li><a href="../../samples/control-flow/select_case/boolean_values.axm">SELECT CASE: логические значения</a></li>
+                <li><a href="../../samples/control-flow/select_case/boolean_conditions_record.axm">SELECT CASE TRUE: условия по полям TYPE</a></li>
+                <li><a href="../../samples/control-flow/select_case/boolean_conditions_array.axm">SELECT CASE TRUE: безопасный доступ к массиву</a></li>
+                <li><a href="../../samples/control-flow/select_case/boolean_conditions_tuple.axm">SELECT CASE TRUE: именованные компоненты кортежа</a></li>
                 <li><a href="../../samples/control-flow/select_case/first_match.axm">SELECT CASE: первая подошедшая ветвь</a></li>
                 <li><a href="../../samples/control-flow/select_case/no_match_no_else.axm">SELECT CASE: продолжение без совпадения</a></li>
             </ul></section>
