@@ -1,6 +1,5 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace Axiom.Bytecode;
@@ -46,7 +45,7 @@ public static class BytecodeProgramFile
     internal static void Write(Stream stream, BytecodeModule module)
     {
         Validate(module);
-        var payload = Encoding.UTF8.GetBytes(BytecodeModuleSerializer.SerializeToJson(module));
+        var payload = BytecodeModuleSerializer.SerializeExecutablePayload(module);
         if (payload.Length > MaxPayloadBytes)
             throw new InvalidDataException("Байт-код превышает допустимый размер 128 МиБ.");
         Span<byte> header = stackalloc byte[HeaderSize];

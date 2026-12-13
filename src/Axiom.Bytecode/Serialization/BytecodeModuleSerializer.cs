@@ -56,6 +56,14 @@ public static partial class BytecodeModuleSerializer
         return JsonSerializer.Serialize(artifact, BytecodeJsonContext.Default.BytecodeModuleArtifact);
     }
 
+    // Executable payloads share the diagnostic JSON schema, but do not need
+    // indentation or an intermediate UTF-16 string.
+    private static readonly BytecodeJsonContext CompactJsonContext = new(
+        new JsonSerializerOptions(BytecodeJsonContext.Default.Options) { WriteIndented = false });
+
+    internal static byte[] SerializeExecutablePayload(BytecodeModule module)
+        => JsonSerializer.SerializeToUtf8Bytes(ToArtifact(module), CompactJsonContext.BytecodeModuleArtifact);
+
     public static BytecodeModuleArtifact DeserializeArtifactFromJson(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
