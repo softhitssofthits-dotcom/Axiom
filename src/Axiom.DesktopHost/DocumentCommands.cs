@@ -176,6 +176,7 @@ internal static class DocumentCommands
 
     private static string FormatPreviousLine(string source, int lineNumber, ICodeFormattingService formatter, CodeFormattingStyle style, ref int caret)
     {
+        if (MultilineStringLines.Find(source).Contains(lineNumber)) return source;
         var start = 0;
         for (var line = 1; line < lineNumber; line++)
         {

@@ -11,6 +11,12 @@ public sealed class BlockEditPlanner
     {
         ArgumentNullException.ThrowIfNull(sourceText);
         if (caretOffset < 0 || caretOffset > sourceText.Length) throw new ArgumentOutOfRangeException(nameof(caretOffset));
+        var protectedLines = MultilineStringLines.Find(sourceText);
+        if (protectedLines.Contains(previousLineNumber) || protectedLines.Contains(currentLineNumber))
+        {
+            return new BlockEditPlan(0, 0, string.Empty, caretOffset);
+        }
+
         var buffer = new EditBuffer(sourceText);
         TryHandleLineTransition(buffer, previousLineNumber, currentLineNumber, caretOffset, style, out var caret);
         var result = buffer.Text;
@@ -200,8 +206,10 @@ public sealed class BlockEditPlanner
     {
         var stack = new Stack<OpenBlockContext>();
 
+        var protectedLines = MultilineStringLines.Find(document.Text);
         for (var currentLineNumber = 1; currentLineNumber < lineNumber; currentLineNumber++)
         {
+            if (protectedLines.Contains(currentLineNumber)) continue;
             var analysis = AnalyzeLine(GetLineText(document, document.GetLineByNumber(currentLineNumber)));
 
             if (analysis.IsBlank)
@@ -241,8 +249,10 @@ public sealed class BlockEditPlanner
         var stack = new Stack<OpenBlockContext>();
         stack.Push(new OpenBlockContext(openingKind, openingAnalysis.Indentation));
 
+        var protectedLines = MultilineStringLines.Find(document.Text);
         for (var lineNumber = openingLineNumber + 1; lineNumber <= document.LineCount; lineNumber++)
         {
+            if (protectedLines.Contains(lineNumber)) continue;
             var analysis = AnalyzeLine(GetLineText(document, document.GetLineByNumber(lineNumber)));
 
             if (analysis.IsBlank)

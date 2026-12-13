@@ -210,6 +210,11 @@ public sealed partial class Lexer
             return ReadQuoteComment();
         }
 
+        if (Current == '@' && Peek(1) == '"')
+        {
+            return ReadStringLiteral(multiline: true);
+        }
+
         if (Current == '"' )
         {
             return ReadStringLiteral();

@@ -15,7 +15,7 @@
   ];
   const identifier = /[a-zA-Z_][a-zA-Z0-9_]*/;
   const rem = /REM(?=\s|$)[^\r\n]*/;
-  const invalid = /[#%$]/;
+  const invalid = /[#%$@]/;
   const prefix = pattern => new RegExp('^(?:' + pattern.source + ')', 'i');
   const matchers = rules => rules.map(([pattern, type]) => [prefix(pattern), type]);
   const numbers = matchers(numeric), ops = matchers(operators);
@@ -42,8 +42,9 @@
     [/[^"\r\n]+/, 'string'],
   ];
   const states = {
-    root: [newline, ...commentRules, ...stringStart],
+    root: [newline, ...commentRules, [/@"/, 'string.quote', 'push:multilineString'], ...stringStart],
     string: stringRules,
+    multilineString: [[/\r\n|\r|\n/, 'string'], ...stringRules.slice(1)],
     interpolatedString: [
       newline,
       [/\{\{|\}\}/, 'string.escape'],
@@ -54,7 +55,7 @@
       [/\}/, 'string'],
     ],
     interpolation: [
-      newline, ...commentRules, ...stringStart,
+      newline, ...commentRules, [/@"/, 'string.quote', 'push:string'], ...stringStart,
       [/\}/, 'delimiter.interpolation', 'pop'],
       [/:(?!=)/, 'formatColon', 'switch:interpolationFormat'],
     ],
@@ -85,7 +86,7 @@
         if (type === 'interpolatedOpen') {
           emit(position, position+1, 'delimiter.interpolation');
           emit(position+1, end, 'string.quote');
-        } else emit(position, end, type);
+        } else emit(position, end, type, state, transition);
         position = end;
         if (transition === 'reset') stack.length = 1;
         else if (transition === 'pop') stack.pop();

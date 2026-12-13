@@ -1,0 +1,10 @@
+' Многострочный литерал: LF и точное сохранение текста.
+DIM text AS STRING = @"Первая строка
+Вторая строка
+Третья строка"
+PRINT text
+DIM markup AS STRING = @"<a title=""Привет"">
+    {value}
+</a>"
+PRINT markup = "<a title=""Привет"">" & CHRW(10) & "    {value}" & CHRW(10) & "</a>"
+PRINT LEN(@"")

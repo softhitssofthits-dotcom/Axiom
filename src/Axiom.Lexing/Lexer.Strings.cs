@@ -4,10 +4,12 @@ namespace Axiom.Lexing;
 
 public sealed partial class Lexer
 {
-    private Token ReadStringLiteral()
+    private Token ReadStringLiteral(bool multiline = false)
     {
         var start = _position;
-        _position++;
+        _position += multiline ? 2 : 1;
+        // Interpolation retains its existing physical-line boundary.
+        var allowNewLine = multiline && _interpolatedStringStarts.Count == 0;
 
         var content = new System.Text.StringBuilder();
         var terminated = false;
@@ -30,9 +32,17 @@ public sealed partial class Lexer
 
             if (IsNewLine(Current))
             {
-                break;
-            }
+                if (!allowNewLine)
+                    break;
 
+                // Normalize physical line endings to LF in the literal value.
+                if (Current == '\r' && Peek(1) == '\n')
+                    _position++;
+
+                content.Append('\n');
+                _position++;
+                continue;
+            }
             content.Append(Current);
             _position++;
         }

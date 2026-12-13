@@ -1,13 +1,5 @@
 {
-  "language": "0.12.45",
-  "compiler": "0.17.26",
-  "ide": "0.16.25",
-  "compilerOnlyChange": {
-    "version": "0.17.26",
-    "reason": "Compact executable JSON representation only; language and VM semantics unchanged.",
-    "paths": [
-      "src/Axiom.Bytecode/Serialization/BytecodeModuleSerializer.cs",
-      "src/Axiom.Bytecode/Serialization/BytecodeProgramFile.cs"
-    ]
-  }
+  "language": "0.12.46",
+  "compiler": "0.17.27",
+  "ide": "0.16.26"
 }

@@ -8,7 +8,7 @@ const LangFeatures = (() => {
 
   // Разбор строк и объявлений общий с семантической раскраской: source-scan.js.
   if (!window.AxiomSourceScan) throw new Error('source-scan.js должен быть подключён раньше lang-features.js');
-  const { routineScopes, scopeChain, codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, parseVariables, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
+  const { routineScopes, scopeChain, codeOf, lexicalCode, maskMultiline, closingDelimiter, splitTopLevel, arrayType, declaration, parseParams, parseVariables, tupleFields, declarationLine, withoutModifier } = window.AxiomSourceScan;
 
   // Stable UI identity, shared by local preview and host-backed outline.
   function regionIdentity(parent, name, occurrences) {
@@ -64,7 +64,7 @@ const LangFeatures = (() => {
 
   function scanDoc(model) {
     const res = { subs: [], functions: [], types: [], vars: [] };
-    const lines = model.getValue().split(/\r\n|\r|\n/);
+    const lines = maskMultiline(model.getValue()).split(/\r\n|\r|\n/);
     const codeLines = lines.map(codeOf);
     for (const [lineIndex, code] of codeLines.entries()) {
       const found = declarationLine(code);
@@ -184,8 +184,21 @@ const LangFeatures = (() => {
   // Monaco can return a word at any character position, including comments and the text of a
   // string literal. Axiom hovers describe language code only, so comment/string interiors are
   // excluded with a small scanner (no full parse).
+  const multilineModels = new WeakMap();
+  function codeLine(model, lineNumber) {
+    // Cache by Monaco document version; test models without a version are not cached.
+    const version = model.getVersionId?.();
+    let cached = multilineModels.get(model);
+    if (!cached || cached.version !== version || version === undefined) {
+      const source = model.getValue();
+      cached = { version, lines: source.includes('@"') ? maskMultiline(source).split(/\r\n|\r|\n/) : null };
+      if (version !== undefined) multilineModels.set(model, cached);
+    }
+    return cached.lines?.[lineNumber - 1] ?? model.getLineContent(lineNumber);
+  }
+
   function isCodePosition(model, position) {
-    const line = model.getLineContent(position.lineNumber);
+    const line = codeLine(model, position.lineNumber);
     return /\S/.test(lexicalCode(line).mask[position.column - 1] || '');
   }
 
@@ -375,7 +388,7 @@ const LangFeatures = (() => {
     // Общий получатель для словаря и множества: один разбор выражения перед
     // точкой, дальше тип сравнивается с DICTIONARY(...) или HASHSET(...).
     function memberReceiver(model, position, doc = scanDoc(model)) {
-      const lineText = model.getLineContent(position.lineNumber).slice(0, position.column - 1);
+      const lineText = codeLine(model, position.lineNumber).slice(0, position.column - 1);
       const lexical = lexicalCode(lineText);
       if (lineText.length > lexical.commentStart) return null;
       const dot = lexical.mask.lastIndexOf('.');
@@ -496,7 +509,7 @@ const LangFeatures = (() => {
       async provideSignatureHelp(model, position, cancellation) {
         const version = model.getVersionId?.();
         const line = model.getValueInRange({ startLineNumber: position.lineNumber, startColumn: 1, endLineNumber: position.lineNumber, endColumn: position.column });
-        const lexical = lexicalCode(model.getLineContent(position.lineNumber));
+        const lexical = lexicalCode(codeLine(model, position.lineNumber));
         const code = lexical.mask.slice(0, line.length);
         const empty = { signatures: [], activeSignature: 0, activeParameter: 0 };
         if (line.length > lexical.commentStart) return { value: empty, dispose() {} };
@@ -623,7 +636,7 @@ const LangFeatures = (() => {
         if (!isCodePosition(model, position)) return null;
         let word = model.getWordAtPosition(position);
         if (!word?.word) {
-          const line = lexicalCode(model.getLineContent(position.lineNumber)).mask;
+          const line = lexicalCode(codeLine(model, position.lineNumber)).mask;
           const operator = [...line.matchAll(/<>|<=|>=|<<|>>|[+*/\\^&=<>-]/g)]
             .find(item => position.column - 1 >= item.index && position.column - 1 < item.index + item[0].length);
           if (operator) word = {word: operator[0], startColumn: operator.index + 1, endColumn: operator.index + operator[0].length + 1};

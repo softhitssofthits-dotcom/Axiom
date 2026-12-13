@@ -25,7 +25,7 @@
     // No quotes or comment introducers: the code is already its own mask.
     if (!/["']|REM(?=\s|$)/i.test(line)) return {mask:line,commentStart:line.length};
     const mask = line.split('');
-    const nextSpecial = /["'$\r\n}:]|REM(?=\s|$)/ig;
+    const nextSpecial = /["'$@\r\n}:]|REM(?=\s|$)/ig;
     let commentStart = line.length;
     lexical.walkStrings(line, (start,end,type)=>{
       if (type === 'comment') commentStart = Math.min(commentStart,start);
@@ -38,6 +38,20 @@
       return (next ? next.index : source.length)-position;
     });
     return { mask: mask.join(''), commentStart };
+  }
+
+  // Protect physical-line consumers from declarations and comments inside a
+  // multiline string. Preserve offsets and EOLs, and keep ordinary code intact.
+  function maskMultiline(source) {
+    if (!source.includes('@"')) return source;
+    const parts = source.split('');
+    lexical.walkStrings(source, (start, end, type, state, transition) => {
+      if (state !== 'multilineString' && transition !== 'push:multilineString') return;
+      for (let i = start; i < end; i++) {
+        if (parts[i] !== '\r' && parts[i] !== '\n') parts[i] = ' ';
+      }
+    }, () => 1);
+    return parts.join('');
   }
 
   function closingDelimiter(text, start) {
@@ -265,5 +279,5 @@
     }
     return chain;
   }
-  return { routineScopes, scopeChain, codeOf, lexicalCode, closingDelimiter, splitTopLevel, arrayType, declaration, nameBracket, withoutModifier, parseParams, parseVariables, tupleFields, declarationLine };
+  return { routineScopes, scopeChain, codeOf, lexicalCode, maskMultiline, closingDelimiter, splitTopLevel, arrayType, declaration, nameBracket, withoutModifier, parseParams, parseVariables, tupleFields, declarationLine };
 });

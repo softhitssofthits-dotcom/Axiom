@@ -15,6 +15,8 @@ public sealed class AxiomCodeFormattingService : ICodeFormattingService
 
         var builder = new StringBuilder(sourceText.Length);
         var lineStart = 0;
+        var lineNumber = 1;
+        var protectedLines = MultilineStringLines.Find(sourceText);
 
         while (lineStart < sourceText.Length)
         {
@@ -26,7 +28,8 @@ public sealed class AxiomCodeFormattingService : ICodeFormattingService
                 lineEnd++;
             }
 
-            builder.Append(LineFormatter.Format(sourceText[lineStart..lineEnd], style));
+            var line = sourceText[lineStart..lineEnd];
+            builder.Append(protectedLines.Contains(lineNumber++) ? line : LineFormatter.Format(line, style));
 
             if (lineEnd >= sourceText.Length)
             {
