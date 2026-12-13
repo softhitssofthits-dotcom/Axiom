@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "name": "Складские движения",
+  "entry": "main.axm",
+  "sources": [
+    "*.axm"
+  ],
+  "assets": [
+    "movements.csv"
+  ],
+  "exclude": []
+}

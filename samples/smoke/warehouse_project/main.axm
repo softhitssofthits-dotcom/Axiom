@@ -1,0 +1,11 @@
+' Сводный отчёт по складскому журналу. По умолчанию читается movements.csv.
+IMPORT movement_reader
+IMPORT movement_report
+
+DIM arguments[] AS STRING = COMMANDARGS()
+DIM filePath AS STRING = "movements.csv"
+IF ARRAYLENGTH(arguments[]) > 0 THEN
+    filePath = arguments[1]
+END IF
+ProcessFile(filePath)
+PrintSummary()

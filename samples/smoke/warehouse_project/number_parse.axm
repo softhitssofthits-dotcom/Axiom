@@ -1,0 +1,27 @@
+' Строгий разбор целого числа: только ASCII-цифры и необязательный знак.
+' Граница в семь цифр позволяет отвергать переполнение входного формата.
+PUBLIC FUNCTION ParseWhole(text AS STRING, BYREF value AS LONG) AS BOOLEAN
+    value = 0
+    DIM position AS INTEGER = 1
+    DIM negative AS BOOLEAN = FALSE
+    IF LEFT(text, 1) = "-" OR LEFT(text, 1) = "+" THEN
+        negative = LEFT(text, 1) = "-"
+        position = 2
+    END IF
+    DIM digits AS INTEGER = LEN(text) - position + 1
+    IF digits < 1 OR digits > 7 THEN
+        RETURN FALSE
+    END IF
+    WHILE position <= LEN(text)
+        DIM code AS INTEGER = ASCW(MID(text, position, 1))
+        IF code < 48 OR code > 57 THEN
+            RETURN FALSE
+        END IF
+        value = value * 10 + code - 48
+        position = position + 1
+    END WHILE
+    IF negative THEN
+        value = -value
+    END IF
+    RETURN TRUE
+END FUNCTION

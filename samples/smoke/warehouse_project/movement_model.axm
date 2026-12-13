@@ -1,0 +1,6 @@
+' Запись о приходе (положительное количество) или расходе товара.
+PUBLIC TYPE StockMovement
+    sku AS STRING
+    units AS LONG
+    unitCents AS LONG
+END TYPE

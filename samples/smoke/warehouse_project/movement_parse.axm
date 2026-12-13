@@ -1,0 +1,27 @@
+IMPORT movement_model
+IMPORT number_parse
+
+' Строка: код товара;количество;цена за единицу в копейках.
+PUBLIC FUNCTION ParseMovement(line AS STRING, BYREF movement AS StockMovement) AS BOOLEAN
+    DIM parts[] AS STRING = SPLIT(line, ";")
+    IF ARRAYLENGTH(parts[]) <> 3 THEN
+        RETURN FALSE
+    END IF
+    DIM sku AS STRING = TRIM(parts[1])
+    IF LEN(sku) < 1 OR LEN(sku) > 20 THEN
+        RETURN FALSE
+    END IF
+    DIM quantity AS LONG
+    DIM cents AS LONG
+    IF NOT ParseWhole(parts[2], quantity) THEN
+        RETURN FALSE
+    END IF
+    IF NOT ParseWhole(parts[3], cents) THEN
+        RETURN FALSE
+    END IF
+    IF cents < 0 THEN
+        RETURN FALSE
+    END IF
+    movement = StockMovement(sku, quantity, cents)
+    RETURN TRUE
+END FUNCTION

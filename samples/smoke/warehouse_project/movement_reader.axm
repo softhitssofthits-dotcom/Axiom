@@ -1,0 +1,22 @@
+IMPORT movement_model
+IMPORT movement_parse
+IMPORT ledger
+
+' Читаем поток последовательно, не загружая весь журнал в память.
+PUBLIC SUB ProcessFile(filePath AS STRING)
+    DIM handle AS FILE
+    OPEN filePath FOR INPUT AS handle
+    TRY
+        WHILE NOT EOF(handle)
+            DIM line AS STRING = READLINE(handle)
+            DIM movement AS StockMovement
+            IF ParseMovement(line, movement) THEN
+                RegisterMovement(movement)
+            ELSE
+                RejectMovement()
+            END IF
+        END WHILE
+    FINALLY
+        CLOSE handle
+    END TRY
+END SUB

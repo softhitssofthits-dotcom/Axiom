@@ -1,0 +1,54 @@
+IMPORT movement_model
+
+' В каждом словаре хранится свой независимый итог по коду товара.
+PRIVATE DIM quantities AS DICTIONARY(STRING, LONG)
+PRIVATE DIM values AS DICTIONARY(STRING, DECIMAL)
+PRIVATE DIM accepted AS LONG = 0
+PRIVATE DIM rejected AS LONG = 0
+PRIVATE DIM totalUnits AS LONG = 0
+PRIVATE DIM totalValue AS DECIMAL = CDEC(0)
+
+PUBLIC SUB RegisterMovement(movement AS StockMovement)
+    DIM previousUnits AS LONG = 0
+    DIM previousValue AS DECIMAL = CDEC(0)
+    DIM amount AS DECIMAL = CDEC(movement.units) * CDEC(movement.unitCents) / CDEC(100)
+    IF quantities.TryGetValue(movement.sku, previousUnits) THEN
+        previousValue = values[movement.sku]
+    END IF
+    quantities[movement.sku] = previousUnits + movement.units
+    values[movement.sku] = previousValue + amount
+    totalUnits = totalUnits + movement.units
+    totalValue = totalValue + amount
+    accepted = accepted + 1
+END SUB
+
+PUBLIC SUB RejectMovement()
+    rejected = rejected + 1
+END SUB
+
+PUBLIC FUNCTION AcceptedCount() AS LONG
+    RETURN accepted
+END FUNCTION
+
+PUBLIC FUNCTION RejectedCount() AS LONG
+    RETURN rejected
+END FUNCTION
+
+PUBLIC FUNCTION ProductCount() AS INTEGER
+    RETURN quantities.Count
+END FUNCTION
+
+PUBLIC FUNCTION NetUnits() AS LONG
+    RETURN totalUnits
+END FUNCTION
+
+' Перевод в копейки выполняется после точного денежного суммирования.
+PUBLIC FUNCTION NetCents() AS LONG
+    RETURN CLNG(totalValue * CDEC(100))
+END FUNCTION
+
+PUBLIC SUB PrintProducts()
+    FOR EACH sku IN quantities.Keys()
+        PRINT $"Товар;{sku};{quantities[sku]};{CLNG(values[sku] * CDEC(100))}"
+    NEXT sku
+END SUB

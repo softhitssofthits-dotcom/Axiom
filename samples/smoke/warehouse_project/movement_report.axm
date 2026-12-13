@@ -1,0 +1,10 @@
+IMPORT ledger
+
+PUBLIC SUB PrintSummary()
+    PRINT $"Принято={AcceptedCount()}"
+    PRINT $"Отклонено={RejectedCount()}"
+    PRINT $"Товаров={ProductCount()}"
+    PRINT $"Количество={NetUnits()}"
+    PRINT $"Копеек={NetCents()}"
+    PrintProducts()
+END SUB
