@@ -38,6 +38,8 @@ public static partial class BuiltinFunctions
             CreateDefault(BuiltinFunctionId.DirName, "DIRNAME", TypeSymbol.String, [Parameter("path", TypeSymbol.String)]),
             CreateDefault(BuiltinFunctionId.ExtName, "EXTNAME", TypeSymbol.String, [Parameter("path", TypeSymbol.String)]),
             CreateDefault(BuiltinFunctionId.FullPath, "FULLPATH", TypeSymbol.String, [Parameter("path", TypeSymbol.String)]),
+            CreateDefault(BuiltinFunctionId.RelativePath, "RELATIVEPATH", TypeSymbol.String, [Parameter("path", TypeSymbol.String)]),
+            CreateDefault(BuiltinFunctionId.RelativePathFromBase, "RELATIVEPATH", TypeSymbol.String, [Parameter("path", TypeSymbol.String), Parameter("basePath", TypeSymbol.String)]),
             CreateDefault(BuiltinFunctionId.PathRoot, "PATHROOT", TypeSymbol.String, [Parameter("path", TypeSymbol.String)]),
             CreateDefault(BuiltinFunctionId.IsAbsolutePath, "ISABSOLUTEPATH", TypeSymbol.Boolean, [Parameter("path", TypeSymbol.String)]),
             CreateDefault(BuiltinFunctionId.MakeDir, "MAKEDIR", TypeSymbol.Boolean, [Parameter("path", TypeSymbol.String)]),

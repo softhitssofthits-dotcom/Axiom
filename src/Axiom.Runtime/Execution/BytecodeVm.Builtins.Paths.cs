@@ -164,6 +164,40 @@ public sealed partial class BytecodeVm
         }
     }
 
+    private RuntimeValue EvaluateRelativePathBuiltin(string path, string? basePath, TextLocation location)
+    {
+        const string functionName = "RELATIVEPATH";
+        if (path.Length == 0)
+        {
+            ReportBuiltInArgumentError(functionName, "path", "не может быть пустой строкой.", location);
+            throw new RuntimeFailureException();
+        }
+
+        // Resolve both arguments independently against the program's directory,
+        // not the process directory and not against each other.
+        var target = Path.TrimEndingDirectorySeparator(NormalizeFileSystemArgument(functionName, "path", path, location));
+        var start = basePath is null ? _host.CurrentDirectory : NormalizeFileSystemArgument(functionName, "basePath", basePath, location);
+        try
+        {
+            // Like CPython ntpath.relpath: common path components, then parent
+            // components and the target suffix. .NET already implements this.
+            // Unlike .NET, the language contract rejects incompatible roots.
+            var relative = Path.GetRelativePath(start, target);
+            if (Path.IsPathRooted(relative))
+            {
+                ReportBuiltInArgumentError(functionName, "basePath", "должен иметь тот же корень, что и path.", location);
+                throw new RuntimeFailureException();
+            }
+
+            return RuntimeValue.FromString(relative);
+        }
+        catch (Exception ex) when (BuiltinFileSystemHelpers.IsFileSystemException(ex))
+        {
+            ReportFileSystemFailure(functionName, "basePath", ex, location);
+            throw new RuntimeFailureException();
+        }
+    }
+
     private RuntimeValue EvaluatePathRootBuiltin(string path, TextLocation location)
     {
         try

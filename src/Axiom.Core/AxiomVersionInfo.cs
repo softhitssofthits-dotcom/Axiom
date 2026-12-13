@@ -3,6 +3,6 @@ namespace Axiom.Core;
 
 public static class AxiomVersionInfo
 {
-    public const string LanguageVersion = "0.12.46";
-    public const string CompilerVersion = "0.17.27";
+    public const string LanguageVersion = "0.12.47";
+    public const string CompilerVersion = "0.17.28";
 }

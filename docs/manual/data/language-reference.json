@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "f87f29e4b37532d57211cfc9d7fc10f3f64b956c6e76b72ce208a88b6935e26e",
+  "sourceFingerprint": "338a6d7fd8bf212eb2af78fcc938617e3e765aff35a35f12f0f53760238f8014",
   "functions": [
     {
       "name": "ABS",
@@ -6367,6 +6367,45 @@
             }
           ],
           "returnType": "STRING[]",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        }
+      ]
+    },
+    {
+      "name": "RELATIVEPATH",
+      "description": "Вычисляет путь относительно текущего или заданного базового каталога.",
+      "sourceHref": "file-system-functions-paths.html#relativepath",
+      "forms": [
+        {
+          "key": "RELATIVEPATH/0",
+          "id": "RelativePath",
+          "parameters": [
+            {
+              "name": "path",
+              "type": "STRING"
+            }
+          ],
+          "returnType": "STRING",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        },
+        {
+          "key": "RELATIVEPATH/1",
+          "id": "RelativePathFromBase",
+          "parameters": [
+            {
+              "name": "path",
+              "type": "STRING"
+            },
+            {
+              "name": "basePath",
+              "type": "STRING"
+            }
+          ],
+          "returnType": "STRING",
           "binding": "Default",
           "operandPolicy": "Declared",
           "resultPolicy": "Declared"

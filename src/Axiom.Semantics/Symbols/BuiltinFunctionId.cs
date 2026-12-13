@@ -351,5 +351,7 @@ public enum BuiltinFunctionId
     ReadByte,
     ReadBytes,
     WriteByte,
-    WriteBytes
+    WriteBytes,
+    RelativePath,
+    RelativePathFromBase
 }

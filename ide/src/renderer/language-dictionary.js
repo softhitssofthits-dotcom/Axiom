@@ -344,6 +344,7 @@ window.AxiomFallbackDictionary = {
     "REGEXMATCHES",
     "REGEXREPLACE",
     "REGEXSPLIT",
+    "RELATIVEPATH",
     "REMOVE",
     "RENAMEDIR",
     "RENAMEFILE",

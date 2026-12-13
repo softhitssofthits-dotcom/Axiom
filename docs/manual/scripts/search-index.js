@@ -1495,7 +1495,7 @@ window.AxiomSearchIndex = [
     "href": "file-system-functions-paths.html",
     "kind": "Тема",
     "category": "Файлы и файловая система",
-    "description": "Путь в программе приходится не только передавать файловым операциям, но и разбирать: отделить имя от каталога, расширение от основы, получить полный адрес или убедиться, что он абсолютный. Рядом стоят сведения о самих объектах — размер файла, дата изменения и создания, содержимое каталога. Эту работу выполняют FILESIZE, FILEDATE, FILECREATEDATE, FILEACCESSEDDATE, DIRDATE, GETFILES, GETDIRS, COMBINEPATH, FILENAME, DIRNAME, EXTNAME, FULLPATH, PATHROOT и ISABSOLUTEPATH.",
+    "description": "Путь в программе приходится не только передавать файловым операциям, но и разбирать: отделить имя от каталога, расширение от основы, получить полный адрес или убедиться, что он абсолютный. Рядом стоят сведения о самих объектах — размер файла, дата изменения и создания, содержимое каталога. Эту работу выполняют FILESIZE, FILEDATE, FILECREATEDATE, FILEACCESSEDDATE, DIRDATE, GETFILES, GETDIRS, COMBINEPATH, FILENAME, DIRNAME, EXTNAME, FULLPATH, RELATIVEPATH, PATHROOT и ISABSOLUTEPATH.",
     "keywords": [
       "Пути и сведения",
       "Файлы и файловая система"
@@ -5956,6 +5956,23 @@ window.AxiomSearchIndex = [
     ],
     "aliases": [
       "REGEXSPLIT"
+    ]
+  },
+  {
+    "title": "RELATIVEPATH",
+    "href": "function-reference.html#fn-relativepath",
+    "kind": "Функция",
+    "category": "Файлы и файловая система",
+    "description": "Вычисляет путь относительно текущего или заданного базового каталога.",
+    "keywords": [
+      "RELATIVEPATH",
+      "file-system-functions-paths",
+      "path",
+      "path",
+      "basePath"
+    ],
+    "aliases": [
+      "RELATIVEPATH"
     ]
   },
   {

@@ -390,6 +390,8 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.DirName => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateDirNameBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.ExtName => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateExtNameBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.FullPath => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateFullPathBuiltin(GetStringUnchecked(value), location)),
+            BuiltinFunctionId.RelativePath => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateRelativePathBuiltin(GetStringUnchecked(value), null, location)),
+            BuiltinFunctionId.RelativePathFromBase => BuiltinExecution.Binary(static (vm, path, basePath, location) => vm.EvaluateRelativePathBuiltin(GetStringUnchecked(path), GetStringUnchecked(basePath), location)),
             BuiltinFunctionId.PathRoot => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluatePathRootBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.IsAbsolutePath => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateIsAbsolutePathBuiltin(GetStringUnchecked(value), location)),
             BuiltinFunctionId.MakeDir => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateMakeDirBuiltin(GetStringUnchecked(value), location)),

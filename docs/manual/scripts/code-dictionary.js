@@ -344,6 +344,7 @@ window.AxiomCodeDictionary = {
     "REGEXMATCHES",
     "REGEXREPLACE",
     "REGEXSPLIT",
+    "RELATIVEPATH",
     "REMOVE",
     "RENAMEDIR",
     "RENAMEFILE",

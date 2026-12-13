@@ -997,6 +997,8 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.DirName => false,
             BuiltinFunctionId.ExtName => false,
             BuiltinFunctionId.FullPath => false,
+            BuiltinFunctionId.RelativePath => false,
+            BuiltinFunctionId.RelativePathFromBase => false,
             BuiltinFunctionId.PathRoot => false,
             BuiltinFunctionId.IsAbsolutePath => false,
             BuiltinFunctionId.MakeDir => false,

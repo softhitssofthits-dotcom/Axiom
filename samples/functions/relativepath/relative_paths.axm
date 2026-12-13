@@ -1,0 +1,11 @@
+' RELATIVEPATH вычисляет путь, не обращаясь к объектам файловой системы.
+PRINT RELATIVEPATH("C:\Project\data.txt", "C:\Project")
+PRINT RELATIVEPATH("C:\Project\assets\image.png", "C:\Project")
+PRINT RELATIVEPATH("C:\data.txt", "C:\Project")
+PRINT RELATIVEPATH("C:\Project", "C:\Project")
+PRINT RELATIVEPATH("assets\file.txt")
+TRY
+    PRINT RELATIVEPATH("C:\data.txt", "D:\Project")
+CATCH err
+    PRINT err.Code
+END TRY
