@@ -8,6 +8,9 @@
   else root.AxiomKeywordHints = api;
 })(typeof window !== 'undefined' ? window : globalThis, function() {
   const HINTS = {
+    DATA: ['Задаёт статические литералы модуля для последовательного READ.', 'Declares static module literals for sequential READ.'],
+    READ: ['Читает очередное значение DATA в изменяемую скалярную цель; продвигает позицию только после записи.', 'Reads the next DATA value into a writable scalar target; advances only after a successful store.'],
+    RESTORE: ['Возвращает курсор DATA текущего модуля к первому значению.', 'Resets the current module DATA cursor to the first value.'],
     ANDALSO: ['Логическое И для BOOLEAN. Правый операнд вычисляется только при TRUE слева.', 'Logical AND for BOOLEAN. The right operand is evaluated only when the left operand is TRUE.'],
     ORELSE: ['Логическое ИЛИ для BOOLEAN. Правый операнд вычисляется только при FALSE слева.', 'Logical OR for BOOLEAN. The right operand is evaluated only when the left operand is FALSE.'],
     RANDOMIZE: ['С начальным INTEGER или LONG в диапазоне INTEGER задаёт состояние генератора RND. Повторное зерно повторяет последовательность. Без аргумента состояние не меняется.', 'With an INTEGER or LONG seed in the INTEGER range, sets the RND generator state. Reusing a seed repeats the sequence. Without an argument, leaves the state unchanged.'],

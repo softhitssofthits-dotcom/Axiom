@@ -82,6 +82,7 @@ public sealed partial class Parser
             SyntaxKind.ExitKeyword => ParseExitStatement(),
             SyntaxKind.ContinueKeyword => ParseContinueStatement(),
             SyntaxKind.ReturnKeyword => ParseReturnStatement(),
+            SyntaxKind.IdentifierToken when IsDataInstruction() => ParseDataReadRestore(),
             SyntaxKind.IdentifierToken or SyntaxKind.SelfKeyword => ParseIdentifierLeadingStatement(),
             _ => new ExpressionStatementSyntax(ParseExpression())
         };

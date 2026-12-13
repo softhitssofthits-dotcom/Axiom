@@ -36,6 +36,10 @@ public static class VariableUsageAnalysis
                         VisitExpression(assignment.Target);
                     VisitExpression(assignment.Expression);
                     return;
+                case BoundDataStatement data:
+                    foreach (var target in data.Targets)
+                        if (target is not BoundVariableExpression) VisitExpression(target);
+                    return;
                 case BoundInputStatement:
                     // INPUT записывает значение, но не читает его.
                     break;

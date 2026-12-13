@@ -21,6 +21,7 @@
     );
 
     const codeTokens = [
+      [/^([ \t]*)(DATA|READ|RESTORE)\b(?![ \t]*[=(.\[])/, ['white','keyword']],
       ...lexical.numeric,
       ...lexical.operators,
       [/[()[\]]/, '@brackets'],

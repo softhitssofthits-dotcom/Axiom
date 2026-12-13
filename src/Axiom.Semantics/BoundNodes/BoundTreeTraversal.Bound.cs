@@ -237,6 +237,9 @@ public static partial class BoundTreeTraversal
                 PushReference(pending, node.Items);
                 PushReference(pending, node.Type);
                 return true;
+            case BoundNodeKind.DataStatement or BoundNodeKind.ReadStatement or BoundNodeKind.RestoreStatement when value is BoundDataStatement node:
+                PushReference(pending, node.Targets);
+                return true;
             case BoundNodeKind.InputStatement when value is BoundInputStatement node:
                 PushReference(pending, node.Variables);
                 return true;

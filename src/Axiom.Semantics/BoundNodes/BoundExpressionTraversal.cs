@@ -46,6 +46,7 @@ internal static class BoundExpressionTraversal
             BoundPrintStatement node => [..node.Items.Select(static item => item.Expression)],
             BoundPrintUsingStatement node => [node.FormatExpression, ..node.Items.Select(static item => item.Expression)],
             BoundInputStatement node => [],
+            BoundDataStatement node => [..node.Targets],
             BoundSleepStatement node => [node.DurationExpression],
             BoundRandomizeStatement node => [node.SeedExpression],
             BoundScreenStatement node => [node.ModeExpression, node.ColorSwitchExpression, node.ActivePageExpression, node.VisualPageExpression],

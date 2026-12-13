@@ -33,6 +33,8 @@ public static partial class BytecodeModuleSerializer
         ArgumentNullException.ThrowIfNull(module);
         if (schemaVersion is not (5 or CurrentArtifactSchemaVersion))
             throw new ArgumentOutOfRangeException(nameof(schemaVersion));
+        if (schemaVersion != CurrentArtifactSchemaVersion && module.DataTables.Count != 0)
+            throw new InvalidOperationException("DATA требует актуальную схему байткода.");
         var context = new SerializationContext(schemaVersion == CurrentArtifactSchemaVersion);
 
         return new BytecodeModuleArtifact(
@@ -45,7 +47,8 @@ public static partial class BytecodeModuleSerializer
             TypeDefinitions: context.UserDefinedTypes.Select(type => ToArtifact(type, context)).ToArray(),
             DebugInfo: module.DebugInfo is null ? null : ToArtifact(module.DebugInfo, schemaVersion == CurrentArtifactSchemaVersion),
             EntryPointRoutineId: module.EntryPointRoutineId,
-            TypeTable: context.TypeTable?.Descriptors.ToArray());
+            TypeTable: context.TypeTable?.Descriptors.ToArray(),
+            DataTables: module.DataTables.Count == 0 ? null : module.DataTables);
     }
 
     public static string SerializeToJson(BytecodeModule module) => SerializeToJson(module, CurrentArtifactSchemaVersion);
@@ -125,7 +128,7 @@ public static partial class BytecodeModuleSerializer
             artifact.Globals.Select(global => FromArtifact(global, userDefinedTypes)).ToArray(),
             builtinBindings,
             artifact.DebugInfo is null ? null : FromArtifact(artifact.DebugInfo, legacyParameterOffsets),
-            artifact.EntryPointRoutineId);
+            artifact.EntryPointRoutineId, artifact.DataTables);
     }
 
     private static void ValidateArtifactCompatibility(BytecodeModuleArtifact artifact)
@@ -140,6 +143,9 @@ public static partial class BytecodeModuleSerializer
             throw new InvalidOperationException(
                 $"JSON-снимок байткода имеет неподдерживаемую версию схемы {schemaVersion}. Поддерживаются версии {LegacyArtifactSchemaVersion}, 3, 4, 5 и {CurrentArtifactSchemaVersion}.");
         }
+
+        if (artifact.ArtifactSchemaVersion != CurrentArtifactSchemaVersion && artifact.DataTables is not null)
+            throw new InvalidOperationException("DataTables требует актуальную схему байткода.");
 
         if (artifact.ArtifactSchemaVersion != CurrentArtifactSchemaVersion && artifact.TypeTable is not null)
             throw new InvalidOperationException("TypeTable допустима только в схеме 6.");

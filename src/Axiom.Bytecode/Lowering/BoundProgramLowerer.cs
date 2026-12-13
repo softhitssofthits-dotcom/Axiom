@@ -19,6 +19,7 @@ public sealed partial class BoundProgramLowerer
     private List<LoweredDebugScopeRange> _debugScopeRanges = [];
     private bool _emitStatementBoundaries;
     private int _nextLabelId;
+    private readonly List<BoundDataTable> _dataTables = [];
 
     private abstract class ByRefStoragePlan
     {
@@ -158,6 +159,7 @@ public sealed partial class BoundProgramLowerer
         _activeFinallyContexts.Clear();
         _emitStatementBoundaries = ContainsInputHandlerStatement(program);
         _nextLabelId = 0;
+        _dataTables.Clear();
 
         var entryPoint = LowerRoutine(
             id: 0,
@@ -188,7 +190,7 @@ public sealed partial class BoundProgramLowerer
             return new LoweringResult(null, _diagnostics.ToArray());
         }
 
-        return new LoweringResult(new LoweredProgram(program.Location, entryPoint, routines), Array.Empty<BytecodeDiagnostic>());
+        return new LoweringResult(new LoweredProgram(program.Location, entryPoint, routines, _dataTables.ToArray()), Array.Empty<BytecodeDiagnostic>());
     }
 
     private LoweredRoutine LowerRoutine(
@@ -298,6 +300,10 @@ public sealed partial class BoundProgramLowerer
 
             case BoundPrintUsingStatement printUsing:
                 LowerPrintUsing(printUsing, instructions);
+                break;
+
+            case BoundDataStatement data:
+                LowerData(data, instructions);
                 break;
 
             case BoundInputStatement input:

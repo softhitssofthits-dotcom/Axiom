@@ -88,6 +88,7 @@ public sealed partial class Binder
             TupleUnpackingStatementSyntax unpack => unpack.EqualsToken.Location,
             LocalSubDeclarationStatementSyntax localSubDeclaration => localSubDeclaration.Declaration.Identifier.Location,
             LocalFunctionDeclarationStatementSyntax localFunctionDeclaration => localFunctionDeclaration.Declaration.Identifier.Location,
+            DataReadRestoreSyntax data => data.Keyword.Location,
             PrintStatementSyntax printStatement => printStatement.PrintKeyword.Location,
             PrintUsingStatementSyntax printUsingStatement => printUsingStatement.PrintKeyword.Location,
             InputStatementSyntax inputStatement => inputStatement.Identifiers.Count > 0

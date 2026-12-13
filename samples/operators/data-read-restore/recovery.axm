@@ -1,0 +1,12 @@
+DIM n AS INTEGER
+READ n
+PRINT n
+TRY
+    READ n
+CATCH err
+    PRINT err.Code
+END TRY
+RESTORE
+READ n
+PRINT n
+DATA 42

@@ -62,6 +62,9 @@ public sealed class LoweredInstruction
     public object? LiteralValue => Kind == LoweredInstructionKind.LoadLiteral ? _auxiliary : null;
 
     public TypeSymbol? ValueType => _operand as TypeSymbol;
+    public BoundDataTable? DataTable => _auxiliary as BoundDataTable;
+    public static LoweredInstruction DataOperation(LoweredInstructionKind kind, TextLocation location, BoundDataTable table, TypeSymbol? targetType = null)
+        => new(kind, location, operand: targetType, auxiliary: table);
 
     public VariableSymbol? Variable => _operand is ErrorHandlerOperands handler
         ? handler.CatchVariable : _operand as VariableSymbol;

@@ -187,6 +187,7 @@ public sealed class IdentifierNormalizationService
             var children = GetChildren(current);
             for (var index = children.Count - 1; index >= 0; index--)
             {
+                if (current is DataReadRestoreSyntax data && ReferenceEquals(children[index], data.Keyword)) continue;
                 if (skipTypeNames && current is TypeDeclarationSyntax type &&
                     ReferenceEquals(children[index], type.Identifier)) continue;
                 stack.Push(children[index]);

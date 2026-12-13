@@ -394,6 +394,15 @@ public sealed partial class BytecodeModuleValidator
                     ValidateOperandCount(module, routine, instructionIndex, instruction, 0);
                     break;
 
+                case Opcode.PeekData:
+                case Opcode.AdvanceData:
+                case Opcode.RestoreData:
+                    var operandCount = instruction.Opcode == Opcode.PeekData ? 2 : 1;
+                    ValidateOperandCount(module, routine, instructionIndex, instruction, operandCount);
+                    if (instruction.OperandCount == operandCount && ((uint)instruction.GetOperand(0) >= (uint)module.DataTables.Count ||
+                        (operandCount == 2 && !Enum.IsDefined((BytecodeDataType)instruction.GetOperand(1)))))
+                        Report("BC4128", "Некорректный операнд DATA.", module, routine.Id, instructionIndex);
+                    break;
                 case Opcode.RegisterTimerHandler:
                 case Opcode.UnregisterTimerHandler:
                 case Opcode.PauseTimerHandler:

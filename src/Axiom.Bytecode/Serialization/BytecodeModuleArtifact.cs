@@ -12,7 +12,8 @@ public sealed record BytecodeModuleArtifact(
     IReadOnlyList<BytecodeTypeDefinitionArtifact> TypeDefinitions,
     BytecodeDebugInfoArtifact? DebugInfo,
     int EntryPointRoutineId,
-    IReadOnlyList<BytecodeTypeDescriptorArtifact>? TypeTable = null);
+    IReadOnlyList<BytecodeTypeDescriptorArtifact>? TypeTable = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<int[]>? DataTables = null);
 
 public sealed record BytecodeHeaderArtifact(
     string FormatVersion,

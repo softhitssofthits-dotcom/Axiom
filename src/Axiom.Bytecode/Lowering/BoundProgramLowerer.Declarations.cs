@@ -82,6 +82,29 @@ public sealed partial class BoundProgramLowerer
         instructions.Add(LoweredInstruction.StoreVariable(declaration.Location, declaration.Variable));
     }
 
+    private void LowerData(BoundDataStatement data, List<LoweredInstruction> instructions)
+    {
+        if (!_dataTables.Contains(data.Table)) _dataTables.Add(data.Table);
+        if (data.Kind == BoundNodeKind.DataStatement) return;
+        if (data.Kind == BoundNodeKind.RestoreStatement)
+        {
+            instructions.Add(LoweredInstruction.DataOperation(LoweredInstructionKind.RestoreData, data.Location, data.Table));
+            return;
+        }
+        foreach (var target in data.Targets)
+        {
+            // Evaluate user index expressions first. No user call between peek and commit.
+            if (!TryCreateByRefStoragePlan(target, instructions, out var storage))
+            {
+                ReportUnsupported(data, "цель READ");
+                continue;
+            }
+            instructions.Add(LoweredInstruction.DataOperation(LoweredInstructionKind.PeekData, target.Location, data.Table, target.Type));
+            storage.EmitStoreValue(instructions);
+            instructions.Add(LoweredInstruction.DataOperation(LoweredInstructionKind.AdvanceData, target.Location, data.Table));
+        }
+    }
+
     private void LowerAssignment(BoundAssignmentStatement assignment, List<LoweredInstruction> instructions)
     {
         if (assignment.Target is BoundVariableExpression directVariable)

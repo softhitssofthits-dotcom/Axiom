@@ -18,6 +18,12 @@ public sealed partial class BytecodeModuleValidator
         ValidateHeader(module);
         ValidateModuleFlags(module);
         ValidateConstantPool(module);
+        foreach (var table in module.DataTables)
+        {
+            if (table is null || table.Any(index => (uint)index >= (uint)module.ConstantPool.Count ||
+                module.ConstantPool[index].Kind is not (BytecodeConstantKind.Integer or BytecodeConstantKind.Long or BytecodeConstantKind.Double or BytecodeConstantKind.Decimal or BytecodeConstantKind.String or BytecodeConstantKind.Boolean)))
+                Report("BC4127", "Некорректная таблица DATA.", module);
+        }
 
         var routinesById = ValidateRoutineTable(module);
         var globalsBySlot = ValidateGlobalTable(module);

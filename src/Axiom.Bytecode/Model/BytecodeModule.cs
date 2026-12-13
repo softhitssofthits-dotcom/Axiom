@@ -9,7 +9,8 @@ public sealed class BytecodeModule
         IReadOnlyList<BytecodeGlobal> globals,
         IReadOnlyList<BuiltinBinding> builtins,
         BytecodeDebugInfo? debugInfo,
-        int entryPointRoutineId)
+        int entryPointRoutineId,
+        IReadOnlyList<int[]>? dataTables = null)
     {
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(constantPool);
@@ -24,8 +25,10 @@ public sealed class BytecodeModule
         Builtins = builtins;
         DebugInfo = debugInfo;
         EntryPointRoutineId = entryPointRoutineId;
+        DataTables = dataTables ?? [];
     }
 
+    public IReadOnlyList<int[]> DataTables { get; }
     public BytecodeHeader Header { get; }
 
     public ConstantPool ConstantPool { get; }

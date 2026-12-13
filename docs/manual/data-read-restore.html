@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DATA / READ / RESTORE — Справочник Axiom</title><link rel="stylesheet" href="styles/manual.css"><link rel="stylesheet" href="styles/code-colors.css"></head>
+<body data-page="data-read-restore"><a class="skip-link" href="#main-content">Перейти к статье</a>
+<header class="topbar"><div class="topbar__inner"><a class="brand" href="index.html">Axiom <span>Справочник языка</span></a>
+<form class="header-search" role="search" action="search.html" method="get"><label class="visually-hidden" for="manual-search-input">Поиск по справочнику</label><input id="manual-search-input" name="q" type="search" placeholder="Найти тему, оператор или функцию" autocomplete="off" aria-keyshortcuts="Alt+/"><button type="submit">Найти</button></form>
+<button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="manual-sidebar">Оглавление</button></div></header>
+<div class="layout"><aside class="sidebar" id="manual-sidebar" aria-label="Оглавление справочника"><div class="sidebar__inner"><nav id="manual-nav"></nav></div></aside>
+<main class="content" id="main-content" tabindex="-1"><nav class="breadcrumbs" aria-label="Путь темы"><a href="index.html">Справочник</a><span>/</span><span>DATA / READ / RESTORE</span></nav>
+<p class="eyebrow">Оператор</p><h1 class="page-title">DATA / READ / RESTORE</h1><p class="lead">Чтение заранее записанных данных без внешних файлов.</p><nav class="article-toc" aria-label="В этой статье"></nav><section class="article-section" id="data"><h2>DATA — статические данные</h2><pre><code class="language-axiom">DATA &lt;значение&gt; [, &lt;значение&gt; ...]</code></pre><p>DATA задаёт последовательность литералов в исходном коде. Допустим на верхнем уровне модуля, не внутри процедуры, цикла или условия. Несколько строк DATA объединяются по порядку исходника. Они не исполняются как обычные инструкции и могут располагаться после READ. Допустимы числовые литералы по действующим правилам Axiom, в том числе со знаком, строки в кавычках и TRUE/FALSE. Выражения с вычислениями и вызовами, пустые позиции и составные значения запрещены.</p></section>
+<section class="article-section" id="read"><h2>READ — последовательное чтение</h2><pre><code class="language-axiom">READ &lt;цель&gt; [, &lt;цель&gt; ...]</code></pre><p>Цель — объявленная изменяемая скалярная переменная, элемент массива или поле TYPE. Цели обрабатываются слева направо. Целочисленные значения сохраняют точность LONG; сужение до INTEGER проверяет диапазон, DOUBLE в целый тип допускается только для целого представленного значения в диапазоне. INTEGER и LONG можно читать в DECIMAL или DOUBLE по правилам числовых типов. Строка не преобразуется автоматически в число, BOOLEAN требует BOOLEAN. Каноническую строку можно прочитать во временной тип по существующим правилам преобразования Axiom. Дробные литералы DATA хранятся как DOUBLE, не как точный DECIMAL.</p><p>Вычисление индекса цели предшествует чтению. Курсор продвигается только после успешной записи. При отказе предыдущие успешные записи сохраняются, ошибочная позиция не расходуется, следующие цели не вычисляются.</p></section>
+<section class="article-section" id="restore"><h2>RESTORE — сброс позиции</h2><pre><code class="language-axiom">RESTORE</code></pre><p>Сбрасывает курсор текущего модуля на первый элемент. Без DATA также допустим. Метки, номера строк и аргументы не поддерживаются. Каждый модуль имеет отдельный курсор, общий для его процедур; новый запуск начинается с первой позиции. DATA сохраняется в AXBC, курсор создаётся при запуске. READ и RESTORE являются барьерами StepBack.</p></section>
+<section class="article-section"><h2>Примеры</h2><pre><code class="language-axiom">DIM number AS INTEGER
+FOR i = 1 TO 3
+    READ number
+    PRINT number
+NEXT
+RESTORE
+READ number
+PRINT number
+DATA 10, 20, 30</code></pre><p>Вывод: 10, 20, 30, 10 на отдельных строках.</p><pre><code class="language-axiom">DIM product AS STRING
+DIM price AS INTEGER
+READ product, price
+PRINT product
+PRINT price
+DATA "Яблоки", 30</code></pre><p>Вывод: Яблоки и 30. Имена DATA, READ, RESTORE контекстные: обычные переменные, присваивания и вызовы функций с этими именами сохраняются.</p><p><a href="../../samples/operators/data-read-restore/basic_usage.axm">Чтение и RESTORE</a>; <a href="../../samples/operators/data-read-restore/mixed_types.axm">Разные типы</a>; <a href="../../samples/operators/data-read-restore/recovery.axm">Перехват исчерпания</a>.</p></section>
+<section class="article-section"><h2>Диагностика</h2><p>MB3007 — список исчерпан либо значение несовместимо с целью READ; MB3008 — числовое переполнение. Ошибки перехватываются TRY/CATCH. Недопустимая цель или форма DATA отклоняются на этапе компиляции. См. также <a href="input.html">INPUT</a>, <a href="try.html">TRY</a>, <a href="arrays.html">массивы</a>.</p></section><div id="page-pager" class="pager" aria-label="Последовательность чтения"></div></main></div>
+<script src="scripts/chapters.js"></script><script src="scripts/search-index.js"></script><script src="scripts/manual.js"></script><script src="scripts/search.js"></script><script src="scripts/code-dictionary.js"></script><script src="scripts/semantic-colors.js"></script><script src="scripts/highlight.js"></script></body></html>

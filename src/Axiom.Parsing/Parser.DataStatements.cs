@@ -5,6 +5,42 @@ namespace Axiom.Parsing;
 
 public sealed partial class Parser
 {
+    private bool IsDataInstruction()
+    {
+        if (Peek(1).Kind is SyntaxKind.EqualsToken or SyntaxKind.OpenParenToken or SyntaxKind.OpenBracketToken or SyntaxKind.DotToken)
+            return false;
+        return Current.Text.Equals("DATA", StringComparison.OrdinalIgnoreCase)
+            || Current.Text.Equals("READ", StringComparison.OrdinalIgnoreCase)
+            || Current.Text.Equals("RESTORE", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private DataReadRestoreSyntax ParseDataReadRestore()
+    {
+        var keyword = NextToken();
+        var kind = keyword.Text.ToUpperInvariant() switch
+        {
+            "DATA" => SyntaxKind.DataStatement,
+            "READ" => SyntaxKind.ReadStatement,
+            _ => SyntaxKind.RestoreStatement
+        };
+        var items = new List<ExpressionSyntax>();
+        var commas = new List<SyntaxToken>();
+        if (kind != SyntaxKind.RestoreStatement)
+        {
+            do
+            {
+                if (items.Count > 0) commas.Add(NextToken());
+                if (kind == SyntaxKind.DataStatement && Current.Kind == SyntaxKind.PlusToken)
+                {
+                    var sign = NextToken();
+                    items.Add(new UnaryExpressionSyntax(sign, ParseExpression()));
+                }
+                else items.Add(ParseExpression());
+            } while (Current.Kind == SyntaxKind.CommaToken);
+        }
+        return new DataReadRestoreSyntax(kind, keyword, items, commas);
+    }
+
     private StatementSyntax ParseOnStatement()
     {
         return Peek(1).Kind switch

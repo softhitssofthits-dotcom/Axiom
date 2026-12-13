@@ -1,0 +1,9 @@
+DIM number AS INTEGER
+FOR i = 1 TO 3
+    READ number
+    PRINT number
+NEXT
+RESTORE
+READ number
+PRINT number
+DATA 10, 20, 30

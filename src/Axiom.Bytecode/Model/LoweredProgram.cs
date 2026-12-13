@@ -6,7 +6,7 @@ public sealed class LoweredProgram
 {
     public const string EntryPointName = "<global>";
 
-    public LoweredProgram(TextLocation location, LoweredRoutine entryPoint, IReadOnlyList<LoweredRoutine> routines)
+    public LoweredProgram(TextLocation location, LoweredRoutine entryPoint, IReadOnlyList<LoweredRoutine> routines, IReadOnlyList<Axiom.Semantics.BoundDataTable>? dataTables = null)
     {
         ArgumentNullException.ThrowIfNull(entryPoint);
         ArgumentNullException.ThrowIfNull(routines);
@@ -14,8 +14,10 @@ public sealed class LoweredProgram
         Location = location;
         EntryPoint = entryPoint;
         Routines = routines;
+        DataTables = dataTables ?? [];
     }
 
+    public IReadOnlyList<Axiom.Semantics.BoundDataTable> DataTables { get; }
     public TextLocation Location { get; }
 
     public LoweredRoutine EntryPoint { get; }

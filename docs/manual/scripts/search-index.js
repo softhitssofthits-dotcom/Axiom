@@ -389,6 +389,25 @@ window.AxiomSearchIndex = [
     ]
   },
   {
+    "title": "DATA / READ / RESTORE",
+    "href": "data-read-restore.html",
+    "kind": "Тема",
+    "category": "Консольный ввод и вывод",
+    "description": "Чтение заранее записанных данных без внешних файлов.",
+    "keywords": [
+      "DATA / READ / RESTORE",
+      "Консольный ввод и вывод",
+      "DATA",
+      "READ",
+      "RESTORE",
+      "статические данные",
+      "курсор данных"
+    ],
+    "aliases": [
+      "DATA / READ / RESTORE"
+    ]
+  },
+  {
     "title": "Условия и выбор действий",
     "href": "branching.html",
     "kind": "Тема",
@@ -7043,6 +7062,48 @@ window.AxiomSearchIndex = [
     ],
     "aliases": [
       "YEAR"
+    ]
+  },
+  {
+    "title": "DATA",
+    "href": "data-read-restore.html#data",
+    "kind": "Оператор",
+    "category": "Консольный ввод и вывод",
+    "description": "Синтаксис, параметры, действие и примеры DATA.",
+    "keywords": [
+      "DATA",
+      "Data"
+    ],
+    "aliases": [
+      "DATA"
+    ]
+  },
+  {
+    "title": "READ",
+    "href": "data-read-restore.html#read",
+    "kind": "Оператор",
+    "category": "Консольный ввод и вывод",
+    "description": "Синтаксис, параметры, действие и примеры READ.",
+    "keywords": [
+      "READ",
+      "Read"
+    ],
+    "aliases": [
+      "READ"
+    ]
+  },
+  {
+    "title": "RESTORE",
+    "href": "data-read-restore.html#restore",
+    "kind": "Оператор",
+    "category": "Консольный ввод и вывод",
+    "description": "Синтаксис, параметры, действие и примеры RESTORE.",
+    "keywords": [
+      "RESTORE",
+      "Restore"
+    ],
+    "aliases": [
+      "RESTORE"
     ]
   },
   {

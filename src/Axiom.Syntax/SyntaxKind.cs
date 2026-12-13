@@ -281,5 +281,8 @@ public enum SyntaxKind
     InterpolatedStringEndToken,
     LambdaArrowToken,
     LambdaExpression,
-    OnTimerStatement
+    OnTimerStatement,
+    DataStatement,
+    ReadStatement,
+    RestoreStatement
 }

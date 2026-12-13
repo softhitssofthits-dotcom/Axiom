@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "71e3d849ead1c919f6dfc6371133426f7c5548f0b5fa77ff063ceee20463f6a6",
+  "sourceFingerprint": "c4d31532a015657a79cd4585904214e6e8c1f65afe1b30c9821f8c33fd80e8d9",
   "functions": [
     {
       "name": "ABS",
@@ -8159,6 +8159,24 @@
       "name": "INPUT",
       "syntax": "Input",
       "href": "input.html"
+    },
+    {
+      "id": "data-data",
+      "name": "DATA",
+      "syntax": "Data",
+      "href": "data-read-restore.html#data"
+    },
+    {
+      "id": "read-read",
+      "name": "READ",
+      "syntax": "Read",
+      "href": "data-read-restore.html#read"
+    },
+    {
+      "id": "restore-restore",
+      "name": "RESTORE",
+      "syntax": "Restore",
+      "href": "data-read-restore.html#restore"
     },
     {
       "id": "sleep-sleep",

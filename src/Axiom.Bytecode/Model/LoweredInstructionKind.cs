@@ -114,5 +114,8 @@ public enum LoweredInstructionKind
     RegisterTimerHandler,
     UnregisterTimerHandler,
     PauseTimerHandler,
-    ResumeTimerHandler
+    ResumeTimerHandler,
+    PeekData,
+    AdvanceData,
+    RestoreData
 }

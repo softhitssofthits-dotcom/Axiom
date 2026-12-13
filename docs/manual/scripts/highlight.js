@@ -126,7 +126,14 @@
     return result;
   }
 
+  function isDataInstruction(source, position, word) {
+    if (!/^(DATA|READ|RESTORE)$/i.test(word)) return false;
+    const before = source.slice(Math.max(source.lastIndexOf('\n', position - 1), source.lastIndexOf('\r', position - 1)) + 1, position);
+    return /^(?:[ \t]*|[ \t]*IF\b[^\r\n]*\b(?:THEN|ELSE)[ \t]*)$/i.test(before) && !/^[ \t]*[=(.\[]/.test(source.slice(position + word.length));
+  }
+
   const api = {
+    isDataInstruction,
     numeric, operators, identifier, rem, invalid, prefix, walkStrings, monarchStringStates,
     matchNumber:text=>matchFirst(numbers,text),
     matchOperator:text=>matchFirst(ops,text),
@@ -156,7 +163,7 @@
       if (word) {
         const name = word[0].toUpperCase();
         const call = /^\s*\(/.test(rest.slice(word[0].length));
-        const type = builtins.has(name) && call ? 'support.function' : types.has(name) ? 'type' : keywords.has(name) ? 'keyword' : builtins.has(name) ? 'support.function' : ['PI','ROW','COLUMN'].includes(name) ? 'variable.readonly' : 'identifier';
+        const type = lexical.isDataInstruction(source, position, name) ? 'keyword' : builtins.has(name) && call ? 'support.function' : types.has(name) ? 'type' : keywords.has(name) ? 'keyword' : builtins.has(name) ? 'support.function' : ['PI','ROW','COLUMN'].includes(name) ? 'variable.readonly' : 'identifier';
         emit(position,position+word[0].length,type); return word[0].length;
       }
       const operator = lexical.matchOperator(rest);

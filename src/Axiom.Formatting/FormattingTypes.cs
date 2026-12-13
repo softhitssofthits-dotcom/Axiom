@@ -7,6 +7,7 @@ internal sealed record FormattedToken(string Text, FormattedTokenKind Kind);
 internal enum RawTokenKind
 {
     Word,
+    ContextualWord,
     Number,
     String,
     Operator,

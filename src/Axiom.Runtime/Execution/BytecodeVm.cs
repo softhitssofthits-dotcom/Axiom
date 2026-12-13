@@ -160,6 +160,7 @@ public sealed partial class BytecodeVm
         var prepared = PreparedBytecodeModule.GetOrCreate(module);
         _prepared = prepared;
         _module = module;
+        _dataCursors = new int[module.DataTables.Count];
         _host = host;
         _reportOverflow = ReportRuntimeDiagnostic;
 
@@ -2065,6 +2066,11 @@ public sealed partial class BytecodeVm
                 InvalidateReverseExecutionHistory();
                 break;
 
+            case Opcode.PeekData:
+            case Opcode.AdvanceData:
+            case Opcode.RestoreData:
+                ExecuteDataInstruction(frame, instructionIndex, instruction);
+                break;
             case Opcode.RegisterTimerHandler:
             case Opcode.UnregisterTimerHandler:
             case Opcode.PauseTimerHandler:

@@ -162,5 +162,8 @@ public enum Opcode
     RegisterTimerHandler,
     UnregisterTimerHandler,
     PauseTimerHandler,
-    ResumeTimerHandler
+    ResumeTimerHandler,
+    PeekData,
+    AdvanceData,
+    RestoreData
 }

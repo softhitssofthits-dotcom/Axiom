@@ -50,6 +50,7 @@ internal static class BytecodeStackEffect
 
         switch (instruction.Opcode)
         {
+            case Opcode.PeekData:
             case Opcode.PushConst:
             case Opcode.PushIntegerZero:
             case Opcode.PushIntegerOne:
@@ -555,6 +556,8 @@ internal static class BytecodeStackEffect
                 popCount = 2;
                 return true;
 
+            case Opcode.AdvanceData:
+            case Opcode.RestoreData:
             case Opcode.Jump:
             case Opcode.StatementBoundary:
             case Opcode.PrintSeparator:

@@ -1,0 +1,6 @@
+DIM product AS STRING
+DIM price AS INTEGER
+READ product, price
+PRINT product
+PRINT price
+DATA "Яблоки", 30

@@ -30,6 +30,7 @@ public sealed partial class Binder
             PrintStatementSyntax printStatement => BindPrintStatement(printStatement),
             PrintUsingStatementSyntax printUsingStatement => BindPrintUsingStatement(printUsingStatement),
             InputStatementSyntax inputStatement => BindInputStatement(inputStatement),
+            DataReadRestoreSyntax data => BindDataReadRestore(data),
             SleepStatementSyntax sleepStatement => BindSleepStatement(sleepStatement),
             RandomizeStatementSyntax randomizeStatement => BindRandomizeStatement(randomizeStatement),
             ScreenStatementSyntax screenStatement => BindScreenStatement(screenStatement),

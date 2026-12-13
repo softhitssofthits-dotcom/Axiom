@@ -86,6 +86,12 @@ public sealed partial class BytecodeModuleValidator
 
         switch (instruction.Opcode)
         {
+            case Opcode.PeekData:
+                Push(BytecodeDataTypes.Resolve((BytecodeDataType)instruction.GetOperand(1)));
+                break;
+            case Opcode.AdvanceData:
+            case Opcode.RestoreData:
+                break;
             case Opcode.PushConst:
                 Push(GetConstantType(module.ConstantPool[instruction.GetOperand(0)]));
                 break;

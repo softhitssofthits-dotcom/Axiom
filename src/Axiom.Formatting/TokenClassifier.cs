@@ -18,6 +18,7 @@ internal static class TokenClassifier
             result.Add(rawToken.Kind switch
             {
                 RawTokenKind.Word => ClassifyWord(rawToken.Text, nextRaw, style),
+                RawTokenKind.ContextualWord => new FormattedToken(ApplyStyle(rawToken.Text, style), FormattedTokenKind.ReservedWord),
                 RawTokenKind.Number => new FormattedToken(rawToken.Text, FormattedTokenKind.Number),
                 RawTokenKind.String => new FormattedToken(rawToken.Text, FormattedTokenKind.String),
                 RawTokenKind.OpenParen => new FormattedToken(rawToken.Text, FormattedTokenKind.OpenParen),
@@ -67,7 +68,7 @@ internal static class TokenClassifier
 
         return previous is null || !EndsExpression(previous)
             || previous.Kind == FormattedTokenKind.ReservedWord
-                && previous.Text.Equals("TO", StringComparison.OrdinalIgnoreCase);
+                && (previous.Text.Equals("TO", StringComparison.OrdinalIgnoreCase) || previous.Text.Equals("DATA", StringComparison.OrdinalIgnoreCase));
     }
 
     public static bool EndsExpression(FormattedToken token) =>

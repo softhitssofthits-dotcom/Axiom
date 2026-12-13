@@ -446,6 +446,11 @@ public static partial class BoundTreeTraversal
                 PushReference(pending, node.ImportKeyword);
                 PushReference(pending, node.NameToken);
                 return true;
+            case SyntaxKind.DataStatement or SyntaxKind.ReadStatement or SyntaxKind.RestoreStatement when value is DataReadRestoreSyntax node:
+                PushReference(pending, node.Keyword);
+                PushReference(pending, node.Items);
+                PushReference(pending, node.Commas);
+                return true;
             case SyntaxKind.InputStatement when value is InputStatementSyntax node:
                 PushReference(pending, node.InputKeyword);
                 PushReference(pending, node.PromptToken);

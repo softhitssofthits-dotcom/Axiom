@@ -35,6 +35,7 @@ internal static class LineFormatter
 
         var normalizedTokens = NormalizeCompoundShiftOperators(rawTokens);
         normalizedTokens = NormalizeContextualForEachKeywords(normalizedTokens, style);
+        NormalizeDataKeywords(normalizedTokens);
         var formattedCode = AssembleTokens(normalizedTokens, style);
 
         if (formattedCode is null)
@@ -359,6 +360,21 @@ internal static class LineFormatter
         }
 
         return tokens;
+    }
+
+    private static void NormalizeDataKeywords(List<RawToken> tokens)
+    {
+        for (var i = 0; i < tokens.Count; i++)
+        {
+            var token = tokens[i];
+            if (token.Kind != RawTokenKind.Word || token.Text.ToUpperInvariant() is not ("DATA" or "READ" or "RESTORE"))
+                continue;
+            if (i != 0 && (tokens[i - 1].Kind != RawTokenKind.Word ||
+                tokens[i - 1].Text.ToUpperInvariant() is not ("THEN" or "ELSE"))) continue;
+            if (i + 1 < tokens.Count && (tokens[i + 1].Kind is RawTokenKind.OpenParen or RawTokenKind.OpenBracket or RawTokenKind.Dot ||
+                tokens[i + 1].Text == "=")) continue;
+            tokens[i] = token with { Kind = RawTokenKind.ContextualWord };
+        }
     }
 
     private static bool TryMergeShiftOperator(RawToken first, RawToken second, out RawToken mergedOperator)

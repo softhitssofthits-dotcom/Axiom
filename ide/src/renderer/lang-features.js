@@ -682,6 +682,11 @@ const LangFeatures = (() => {
           return hoverCard(range, name, I18N.t('hover.' + role), details);
         }
 
+        const dataLine = model.getLineContent(position.lineNumber);
+        if (window.AxiomLexicalRules?.isDataInstruction?.(dataLine, word.startColumn - 1, name)) {
+          return hoverCard(range, name, I18N.t('hover.keyword'), window.AxiomKeywordHints?.hint?.(name, I18N.current || 'ru'));
+        }
+
         // Член коллекции после точки. Категория и подсказка зависят от типа
         // получателя: у словаря Add не возвращает значения, а у множества Add
         // и Remove возвращают BOOLEAN, а UnionWith и IntersectWith результата

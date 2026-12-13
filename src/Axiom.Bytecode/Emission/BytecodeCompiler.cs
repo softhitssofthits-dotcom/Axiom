@@ -9,6 +9,8 @@ public sealed partial class BytecodeCompiler
     private readonly List<BytecodeDiagnostic> _diagnostics = [];
     private readonly Dictionary<ConstantKey, int> _constantIndices = [];
     private readonly List<BytecodeConstant> _constants = [];
+    private readonly Dictionary<BoundDataTable, int> _dataTableIndices = [];
+    private readonly List<int[]> _dataTables = [];
     private readonly Dictionary<VariableSymbol, int> _globalSlots = [];
     private readonly List<BytecodeGlobal> _globals = [];
     private readonly HashSet<VariableSymbol> _liftedEntryGlobals = [];
@@ -25,6 +27,15 @@ public sealed partial class BytecodeCompiler
         ArgumentNullException.ThrowIfNull(program);
 
         Reset();
+        foreach (var table in program.DataTables)
+        {
+            _dataTableIndices.Add(table, _dataTables.Count);
+            _dataTables.Add(table.Items.Select(item =>
+            {
+                if (!TryGetConstantKind(item.Type, out var kind)) throw new InvalidOperationException("Unsupported DATA literal.");
+                return RegisterConstant(kind, item.Value);
+            }).ToArray());
+        }
 
         var loweredRoutines = program.AllRoutines.ToArray();
         CollectLiftedEntryGlobals(program, _liftedEntryGlobals);
@@ -63,7 +74,8 @@ public sealed partial class BytecodeCompiler
             _globals.ToArray(),
             _builtins.ToArray(),
             new BytecodeDebugInfo(_instructionMap.ToArray(), _routineDebugInfo.ToArray()),
-            entryPointRoutineId: program.EntryPoint.Id);
+            entryPointRoutineId: program.EntryPoint.Id,
+            dataTables: _dataTables.ToArray());
 
         var validationResult = new BytecodeModuleValidator().Validate(module);
         if (!validationResult.Succeeded)
@@ -79,6 +91,8 @@ public sealed partial class BytecodeCompiler
         _diagnostics.Clear();
         _constantIndices.Clear();
         _constants.Clear();
+        _dataTables.Clear();
+        _dataTableIndices.Clear();
         _globalSlots.Clear();
         _globals.Clear();
         _liftedEntryGlobals.Clear();
