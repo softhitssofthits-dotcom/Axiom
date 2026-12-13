@@ -84,6 +84,7 @@ internal static class BoundExpressionTraversal
             BoundDrawTileLayerStatement node => [node.TilemapExpression, node.LayerIndexExpression, node.XExpression, node.YExpression],
             BoundSetMapTileStatement node => [node.TilemapExpression, node.LayerIndexExpression, node.ColumnExpression, node.RowExpression, node.TilesetIndexExpression, node.TileIndexExpression, node.FlagsExpression],
             BoundOnKeyStatement node => [node.KeyExpression],
+            BoundOnTimerStatement node => [node.IntervalExpression],
             BoundOnMouseStatement node => [node.ButtonExpression],
             BoundOpenStatement node => [node.PathExpression, node.EncodingExpression],
             BoundCloseStatement node => [],

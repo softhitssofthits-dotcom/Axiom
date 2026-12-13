@@ -1,0 +1,8 @@
+' Таймер с периодом 10 мс. Ожидание не прерывается обработчиком.
+ON TIMER(10), Tick
+SLEEP 50
+PRINT "done"
+SUB Tick()
+    PRINT "tick"
+    ON TIMER(10), OFF
+END SUB

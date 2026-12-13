@@ -7,7 +7,7 @@ public sealed partial class BytecodeVm
 {
     private void ExecuteStatementBoundary(int instructionIndex)
     {
-        if (_keyboardHandlers.Count == 0 && _mouseHandlers.Count == 0)
+        if (_keyboardHandlers.Count == 0 && _mouseHandlers.Count == 0 && _timerHandlers.Count == 0)
         {
             return;
         }
@@ -137,7 +137,7 @@ public sealed partial class BytecodeVm
 
         try
         {
-            RunCallbackChain(Next());
+            RunCallbackChain(TakeDueTimer(location, _ => Next()) ?? Next());
         }
         catch (VmCallbackSuspension suspension)
         {

@@ -280,5 +280,6 @@ public enum SyntaxKind
     InterpolatedStringFormatSpecifierToken,
     InterpolatedStringEndToken,
     LambdaArrowToken,
-    LambdaExpression
+    LambdaExpression,
+    OnTimerStatement
 }

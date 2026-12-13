@@ -68,6 +68,7 @@ public sealed partial class Binder
             DrawTileLayerStatementSyntax drawTileLayerStatement => BindDrawTileLayerStatement(drawTileLayerStatement),
             SetMapTileStatementSyntax setMapTileStatement => BindSetMapTileStatement(setMapTileStatement),
             OnKeyStatementSyntax onKeyStatement => BindOnKeyStatement(onKeyStatement),
+            OnTimerStatementSyntax onTimerStatement => BindOnTimerStatement(onTimerStatement),
             OnMouseStatementSyntax onMouseStatement => BindOnMouseStatement(onMouseStatement),
             OpenStatementSyntax openStatement => BindOpenStatement(openStatement),
             CloseStatementSyntax closeStatement => BindCloseStatement(closeStatement),

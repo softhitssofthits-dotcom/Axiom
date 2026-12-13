@@ -259,6 +259,10 @@ public static partial class BoundTreeTraversal
                 PushReference(pending, node.RowExpression);
                 PushReference(pending, node.ColumnExpression);
                 return true;
+            case BoundNodeKind.OnTimerStatement when value is BoundOnTimerStatement node:
+                PushReference(pending, node.IntervalExpression);
+                PushReference(pending, node.HandlerExpression);
+                return true;
             case BoundNodeKind.OnKeyStatement when value is BoundOnKeyStatement node:
                 PushReference(pending, node.KeyExpression);
                 PushReference(pending, node.HandlerExpression);

@@ -394,6 +394,10 @@ public sealed partial class BytecodeModuleValidator
                     ValidateOperandCount(module, routine, instructionIndex, instruction, 0);
                     break;
 
+                case Opcode.RegisterTimerHandler:
+                case Opcode.UnregisterTimerHandler:
+                case Opcode.PauseTimerHandler:
+                case Opcode.ResumeTimerHandler:
                 case Opcode.StatementBoundary:
                     ValidateOperandCount(module, routine, instructionIndex, instruction, 0);
                     break;

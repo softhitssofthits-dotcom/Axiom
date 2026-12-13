@@ -89,5 +89,6 @@ public enum BoundNodeKind
     DictionaryMethodCallExpression,
     DictionaryTryGetValueExpression,
     SetCountExpression,
-    SetMethodCallExpression
+    SetMethodCallExpression,
+    OnTimerStatement
 }

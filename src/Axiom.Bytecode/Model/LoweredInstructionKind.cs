@@ -110,5 +110,9 @@ public enum LoweredInstructionKind
     SetCount,
     SetToArray,
     SetUnionWith,
-    SetIntersectWith
+    SetIntersectWith,
+    RegisterTimerHandler,
+    UnregisterTimerHandler,
+    PauseTimerHandler,
+    ResumeTimerHandler
 }

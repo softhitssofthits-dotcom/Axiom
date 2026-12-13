@@ -45,6 +45,10 @@ public sealed partial class BytecodeCompiler
             LoweredInstructionKind.JumpIfForDoneLocal => EmitJumpIfForDoneLocal(routine, instruction, parameterSlots, localSlots, captureSlots, labelTargets),
             LoweredInstructionKind.AdvanceForLoopLocal => EmitAdvanceForLoopLocal(routine, instruction, parameterSlots, localSlots, captureSlots),
             LoweredInstructionKind.StatementBoundary => new BytecodeInstruction(Opcode.StatementBoundary),
+            LoweredInstructionKind.RegisterTimerHandler => new BytecodeInstruction(Opcode.RegisterTimerHandler),
+            LoweredInstructionKind.UnregisterTimerHandler => new BytecodeInstruction(Opcode.UnregisterTimerHandler),
+            LoweredInstructionKind.PauseTimerHandler => new BytecodeInstruction(Opcode.PauseTimerHandler),
+            LoweredInstructionKind.ResumeTimerHandler => new BytecodeInstruction(Opcode.ResumeTimerHandler),
             LoweredInstructionKind.RegisterKeyHandler => new BytecodeInstruction(
                 Opcode.RegisterKeyHandler,
                 [instruction.HandlerReceivesKeyText ? 1 : 0]),

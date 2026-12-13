@@ -590,6 +590,30 @@ public sealed partial class Binder
         };
     }
 
+    private BoundStatement BindOnTimerStatement(OnTimerStatementSyntax statement)
+    {
+        var location = GetLocation(statement);
+        var interval = BindExpression(statement.IntervalExpression, TypeSymbol.Long);
+        if (statement.DisablesHandler)
+            return new BoundOnTimerStatement(location, interval, null, BoundOnKeyActionKind.Unregister);
+        if (statement.PausesHandler)
+            return new BoundOnTimerStatement(location, interval, null, BoundOnKeyActionKind.Pause);
+        if (statement.ResumesHandler)
+            return new BoundOnTimerStatement(location, interval, null, BoundOnKeyActionKind.Resume);
+        if (_scope.TryLookupFunction(statement.ActionToken.Text, out var function) && function is not null)
+        {
+            if (function.IsSub && function.Parameters.Count == 0)
+                return new BoundOnTimerStatement(location, interval,
+                    new BoundFunctionExpression(statement.ActionToken.Location, function), BoundOnKeyActionKind.Register);
+            _diagnostics.Report(DiagnosticCodes.TypeMismatch,
+                $"В ON TIMER нужно указать имя процедуры SUB без параметров, а не '{statement.ActionToken.Text}'.",
+                statement.ActionToken.Location);
+        }
+        else
+            ReportUnknownCallable(statement.ActionToken.Text, statement.ActionToken.Location);
+        return new BoundOnTimerStatement(location, interval, null, BoundOnKeyActionKind.Unregister);
+    }
+
     private BoundStatement BindOnKeyStatement(OnKeyStatementSyntax statement)
     {
         var keyExpression = BindExpression(statement.KeyExpression, TypeSymbol.String);

@@ -83,6 +83,7 @@ internal static class EditorCallGraph
                     }
                 }
                 // Регистрация обработчика является связью, но не немедленным вызовом.
+                if (value is BoundOnTimerStatement { HandlerExpression: not null } timer) { Add(caller, timer.HandlerExpression, "handler"); described.Add(timer.HandlerExpression); }
                 if (value is BoundOnKeyStatement { HandlerExpression: not null } key) { Add(caller, key.HandlerExpression, "handler"); described.Add(key.HandlerExpression); }
                 if (value is BoundOnMouseStatement { HandlerExpression: not null } mouse) { Add(caller, mouse.HandlerExpression, "handler"); described.Add(mouse.HandlerExpression); }
                 if (value is BoundFunctionExpression reference && !described.Contains(reference)) Add(caller, reference, "reference");

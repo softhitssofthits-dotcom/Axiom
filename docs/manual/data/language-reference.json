@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "b1e02359fe27f05334fdf9544ca12361f3709eeff897248a8229dd8689743591",
+  "sourceFingerprint": "71e3d849ead1c919f6dfc6371133426f7c5548f0b5fa77ff063ceee20463f6a6",
   "functions": [
     {
       "name": "ABS",
@@ -8513,6 +8513,12 @@
       "name": "ON MOUSE",
       "syntax": "OnMouse",
       "href": "on-mouse.html"
+    },
+    {
+      "id": "ontimer-on-timer",
+      "name": "ON TIMER",
+      "syntax": "OnTimer",
+      "href": "on-timer.html"
     },
     {
       "id": "assignment-присваивание",

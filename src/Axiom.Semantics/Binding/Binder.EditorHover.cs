@@ -110,6 +110,7 @@ public sealed partial class Binder
                         break;
                 }
             }
+            if (statement is BoundOnTimerStatement { HandlerExpression: not null } timer) Expression(timer.HandlerExpression);
             if (statement is BoundOnKeyStatement { HandlerExpression: not null } key) Expression(key.HandlerExpression);
             if (statement is BoundOnMouseStatement { HandlerExpression: not null } mouse) Expression(mouse.HandlerExpression);
             if (statement is BoundSelectCaseStatement select)

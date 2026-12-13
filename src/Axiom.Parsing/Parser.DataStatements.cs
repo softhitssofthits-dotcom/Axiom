@@ -10,8 +10,22 @@ public sealed partial class Parser
         return Peek(1).Kind switch
         {
             SyntaxKind.MouseKeyword => ParseOnMouseStatement(),
+            SyntaxKind.IdentifierToken when Peek(1).Text.Equals("TIMER", StringComparison.OrdinalIgnoreCase) => ParseOnTimerStatement(),
             _ => ParseOnKeyStatement()
         };
+    }
+
+    private OnTimerStatementSyntax ParseOnTimerStatement()
+    {
+        var onKeyword = Match(SyntaxKind.OnKeyword, "ON");
+        var timer = MatchIdentifier();
+        var open = Match(SyntaxKind.OpenParenToken, "(");
+        var interval = ParseExpression();
+        var close = Match(SyntaxKind.CloseParenToken, ")");
+        var comma = Match(SyntaxKind.CommaToken, "',' после ON TIMER(...)");
+        var action = Current.Kind is SyntaxKind.OnKeyword or SyntaxKind.OffKeyword or SyntaxKind.StopKeyword
+            ? NextToken() : MatchIdentifier();
+        return new OnTimerStatementSyntax(onKeyword, timer, open, interval, close, comma, action);
     }
 
     private OnKeyStatementSyntax ParseOnKeyStatement()

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Оператор ON TIMER — Справочник Axiom</title><link rel="stylesheet" href="styles/manual.css"><link rel="stylesheet" href="styles/code-colors.css"></head>
+<body data-page="on-timer"><a class="skip-link" href="#main-content">Перейти к статье</a>
+<header class="topbar"><div class="topbar__inner"><a class="brand" href="index.html">Axiom <span>Справочник языка</span></a>
+<form class="header-search" role="search" action="search.html" method="get"><label class="visually-hidden" for="manual-search-input">Поиск по справочнику</label><input id="manual-search-input" name="q" type="search" placeholder="Найти тему, оператор или функцию" autocomplete="off" aria-keyshortcuts="Alt+/"><button type="submit">Найти</button></form>
+<button class="nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-controls="manual-sidebar">Оглавление</button></div></header>
+<div class="layout"><aside class="sidebar" id="manual-sidebar" aria-label="Оглавление справочника"><div class="sidebar__inner"><nav id="manual-nav"></nav></div></aside>
+<main class="content" id="main-content" tabindex="-1"><nav class="breadcrumbs" aria-label="Путь темы"><a href="index.html">Справочник</a><span>/</span><span>Оператор ON TIMER</span></nav>
+<p class="eyebrow">Оператор</p><h1 class="page-title">Оператор ON TIMER</h1><p class="lead">ON TIMER выполняет периодическую процедуру в основном потоке виртуальной машины.</p><nav class="article-toc" aria-label="В этой статье"></nav><section class="article-section"><h2>Синтаксис</h2><pre><code class="language-axiom">ON TIMER(&lt;milliseconds&gt;), &lt;handler&gt;
+ON TIMER(&lt;milliseconds&gt;), STOP
+ON TIMER(&lt;milliseconds&gt;), ON
+ON TIMER(&lt;milliseconds&gt;), OFF</code></pre><p>Интервал — целое число LONG от 1 до 2147483647 миллисекунд. Обработчик — именованная процедура SUB без параметров, в том числе доступная процедура из модуля. Значение интервала определяет идентификатор таймера; повторная регистрация того же интервала заменяет обработчик и начинает отсчёт заново.</p></section>
+<section class="article-section"><h2>Управление</h2><p>Регистрация запускает таймер, STOP приостанавливает, ON возобновляет остановленный таймер с новым полным интервалом, OFF удаляет. ON для уже активного таймера не сбрасывает срок. Управление незарегистрированным допустимым интервалом ничего не меняет. Не требуется графическое окно. Функция TIMER() для измерения времени остаётся отдельной и неизменной.</p></section>
+<section class="article-section"><h2>Порядок и ограничения</h2><p>Вызовы кооперативные: VM проверяет сроки между инструкциями и перед очередными итерациями циклов. Таймеры используют монотонные часы. На одной границе выбирается не более одного просроченного таймера: сначала самый ранний срок, при равенстве — меньший интервал. Новый срок рассчитывается от момента доставки, пропущенные срабатывания не накапливаются. Обработчики таймера, клавиатуры и мыши не вызывают друг друга рекурсивно; таймер может сам снять, приостановить или заменить регистрацию.</p><p>Во время INPUT, SLEEP, паузы отладчика и других блокирующих операций код таймера не выполняется. После возобновления просроченный срок обрабатывается на следующей границе. Это не высокоточный прерывающий таймер и не отдельный поток. Истечение срока не продлевает жизнь завершившейся программы. Регистрация и доставка событий образуют барьер StepBack.</p></section>
+<section class="article-section"><h2>Диагностика</h2><p>Несовместимый тип и сигнатура обработчика отклоняются компилятором; неизвестная процедура — MB2005. Интервал вне диапазона — MB3007, ошибка перехватывается TRY/CATCH. Ошибки внутри процедуры передаются обычному механизму обработки ошибок.</p></section>
+<section class="article-section"><h2>Пример</h2><pre><code class="language-axiom">ON TIMER(10), Tick
+SLEEP 50
+PRINT "done"
+SUB Tick()
+    PRINT "tick"
+    ON TIMER(10), OFF
+END SUB</code></pre><p>Ожидаемый вывод:</p><pre><code>tick
+done</code></pre><p><a href="../../samples/operators/on-timer/one_tick.axm">Запускаемый пример</a>. См. также <a href="sleep.html">SLEEP</a>, <a href="on-key.html">ON KEY</a>, <a href="on-mouse.html">ON MOUSE</a>.</p></section><div id="page-pager" class="pager" aria-label="Последовательность чтения"></div></main></div>
+<script src="scripts/chapters.js"></script><script src="scripts/search-index.js"></script><script src="scripts/manual.js"></script><script src="scripts/search.js"></script><script src="scripts/code-dictionary.js"></script><script src="scripts/semantic-colors.js"></script><script src="scripts/highlight.js"></script></body></html>

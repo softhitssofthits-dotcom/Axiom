@@ -512,6 +512,15 @@ public static partial class BoundTreeTraversal
             case SyntaxKind.NamedType when value is NamedTypeSyntax node:
                 PushReference(pending, node.TypeToken);
                 return true;
+            case SyntaxKind.OnTimerStatement when value is OnTimerStatementSyntax node:
+                PushReference(pending, node.OnKeyword);
+                PushReference(pending, node.TimerIdentifier);
+                PushReference(pending, node.OpenParenToken);
+                PushReference(pending, node.IntervalExpression);
+                PushReference(pending, node.CloseParenToken);
+                PushReference(pending, node.CommaToken);
+                PushReference(pending, node.ActionToken);
+                return true;
             case SyntaxKind.OnKeyStatement when value is OnKeyStatementSyntax node:
                 PushReference(pending, node.OnKeyword);
                 PushReference(pending, node.KeyKeyword);

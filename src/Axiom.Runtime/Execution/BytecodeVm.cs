@@ -2065,6 +2065,14 @@ public sealed partial class BytecodeVm
                 InvalidateReverseExecutionHistory();
                 break;
 
+            case Opcode.RegisterTimerHandler:
+            case Opcode.UnregisterTimerHandler:
+            case Opcode.PauseTimerHandler:
+            case Opcode.ResumeTimerHandler:
+                ExecuteTimerControl(frame, instructionIndex, instruction.Opcode);
+                InvalidateReverseExecutionHistory();
+                break;
+
             case Opcode.RegisterKeyHandler:
                 ExecuteRegisterKeyHandler(frame, instructionIndex, instruction);
                 InvalidateReverseExecutionHistory();

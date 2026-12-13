@@ -131,6 +131,7 @@ public sealed partial class Binder
             SetMapTileStatementSyntax setMapTileStatement => setMapTileStatement.SetMapTileKeyword.Location,
             DrawTextStatementSyntax drawTextStatement => drawTextStatement.DrawTextKeyword.Location,
             OnKeyStatementSyntax onKeyStatement => onKeyStatement.OnKeyword.Location,
+            OnTimerStatementSyntax onTimerStatement => onTimerStatement.OnKeyword.Location,
             OnMouseStatementSyntax onMouseStatement => onMouseStatement.OnKeyword.Location,
             OpenStatementSyntax openStatement => openStatement.OpenKeyword.Location,
             CloseStatementSyntax closeStatement => closeStatement.CloseKeyword.Location,

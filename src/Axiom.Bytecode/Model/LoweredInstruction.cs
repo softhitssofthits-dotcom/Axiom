@@ -369,6 +369,18 @@ public sealed class LoweredInstruction
         return new LoweredInstruction(LoweredInstructionKind.StatementBoundary, location);
     }
 
+    public static LoweredInstruction TimerControl(TextLocation location, BoundOnKeyActionKind action)
+    {
+        return new LoweredInstruction(action switch
+        {
+            BoundOnKeyActionKind.Register => LoweredInstructionKind.RegisterTimerHandler,
+            BoundOnKeyActionKind.Unregister => LoweredInstructionKind.UnregisterTimerHandler,
+            BoundOnKeyActionKind.Pause => LoweredInstructionKind.PauseTimerHandler,
+            BoundOnKeyActionKind.Resume => LoweredInstructionKind.ResumeTimerHandler,
+            _ => throw new ArgumentOutOfRangeException(nameof(action))
+        }, location);
+    }
+
     public static LoweredInstruction RegisterKeyHandler(TextLocation location, bool handlerReceivesKeyText)
     {
         return new LoweredInstruction(LoweredInstructionKind.RegisterKeyHandler, location, handlerReceivesKeyText: handlerReceivesKeyText);

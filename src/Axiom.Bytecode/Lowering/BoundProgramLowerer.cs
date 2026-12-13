@@ -680,6 +680,10 @@ public sealed partial class BoundProgramLowerer
                 instructions.Add(LoweredInstruction.SetMapTile(setMapTile.Location));
                 break;
 
+            case BoundOnTimerStatement onTimer:
+                LowerOnTimer(onTimer, instructions);
+                break;
+
             case BoundOnKeyStatement onKey:
                 LowerOnKey(onKey, instructions);
                 break;

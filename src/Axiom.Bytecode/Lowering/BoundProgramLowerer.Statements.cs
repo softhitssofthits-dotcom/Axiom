@@ -10,6 +10,13 @@ public sealed partial class BoundProgramLowerer
         instructions.Add(LoweredInstruction.Input(input.Location, input.Variables, input.DisplayPrompt));
     }
 
+    private void LowerOnTimer(BoundOnTimerStatement timer, List<LoweredInstruction> instructions)
+    {
+        LowerExpression(timer.IntervalExpression, instructions);
+        if (timer.HandlerExpression is not null) LowerExpression(timer.HandlerExpression, instructions);
+        instructions.Add(LoweredInstruction.TimerControl(timer.Location, timer.ActionKind));
+    }
+
     private void LowerOnKey(BoundOnKeyStatement onKey, List<LoweredInstruction> instructions)
     {
         LowerExpression(onKey.KeyExpression, instructions);
@@ -72,7 +79,7 @@ public sealed partial class BoundProgramLowerer
     {
         return statement switch
         {
-            BoundOnKeyStatement or BoundOnMouseStatement => true,
+            BoundOnKeyStatement or BoundOnMouseStatement or BoundOnTimerStatement => true,
             BoundVariableDeclarationsStatement declarations => declarations.Declarations.Any(ContainsInputHandlerStatement),
             BoundIfStatement ifStatement => ifStatement.Statements.Any(ContainsInputHandlerStatement)
                 || ifStatement.ElseStatements.Any(ContainsInputHandlerStatement),
@@ -84,6 +91,7 @@ public sealed partial class BoundProgramLowerer
             BoundWhileStatement whileStatement => whileStatement.Statements.Any(ContainsInputHandlerStatement),
             BoundDoLoopStatement doLoopStatement => doLoopStatement.Statements.Any(ContainsInputHandlerStatement),
             BoundForStatement forStatement => forStatement.Statements.Any(ContainsInputHandlerStatement),
+            BoundForEachStatement forEachStatement => forEachStatement.Statements.Any(ContainsInputHandlerStatement),
             _ => false
         };
     }

@@ -158,5 +158,9 @@ public enum Opcode
     LoadElement2D,
     CreateRecordLocal,
     LoadFieldOrdinal,
-    StoreFieldOrdinal
+    StoreFieldOrdinal,
+    RegisterTimerHandler,
+    UnregisterTimerHandler,
+    PauseTimerHandler,
+    ResumeTimerHandler
 }

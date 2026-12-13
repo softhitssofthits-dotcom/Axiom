@@ -349,6 +349,22 @@ public sealed partial class BytecodeModuleValidator
                 ApplyOpenFileStackTypeEffect(module, routine, instructionIndex, instruction, workingStack);
                 break;
 
+            case Opcode.RegisterTimerHandler:
+                var timerHandlerType = PopStackType(workingStack);
+                if (timerHandlerType is FunctionTypeSymbol timerFunction)
+                {
+                    if (timerFunction.ReturnType != TypeSymbol.Void || timerFunction.ParameterTypes.Count != 0)
+                        Report("BC4122", "ON TIMER требует SUB без параметров.", module, routine.Id, instructionIndex);
+                }
+                else if (timerHandlerType is not null)
+                    ReportIncompatibleOperationStackType(module, routine, instructionIndex, instruction.Opcode, timerHandlerType, "обработчик таймера");
+                ValidateExpectedStackType(module, routine, instructionIndex, instruction.Opcode, PopStackType(workingStack), TypeSymbol.Long, "интервал таймера");
+                break;
+            case Opcode.UnregisterTimerHandler:
+            case Opcode.PauseTimerHandler:
+            case Opcode.ResumeTimerHandler:
+                ValidateExpectedStackType(module, routine, instructionIndex, instruction.Opcode, PopStackType(workingStack), TypeSymbol.Long, "интервал таймера");
+                break;
             case Opcode.RegisterKeyHandler:
                 ApplyRegisterKeyHandlerStackTypeEffect(module, routine, instructionIndex, instruction, workingStack);
                 break;

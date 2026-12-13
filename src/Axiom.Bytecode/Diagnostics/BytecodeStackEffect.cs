@@ -83,6 +83,9 @@ internal static class BytecodeStackEffect
             case Opcode.StoreArgument:
             case Opcode.StoreCapture:
             case Opcode.Pop:
+            case Opcode.UnregisterTimerHandler:
+            case Opcode.PauseTimerHandler:
+            case Opcode.ResumeTimerHandler:
             case Opcode.UnregisterKeyHandler:
             case Opcode.PauseKeyHandler:
             case Opcode.ResumeKeyHandler:
@@ -147,6 +150,7 @@ internal static class BytecodeStackEffect
                 pushCount = instruction.Opcode is Opcode.StoreField or Opcode.StoreFieldOrdinal ? 0 : 1;
                 return true;
 
+            case Opcode.RegisterTimerHandler:
             case Opcode.RegisterKeyHandler:
             case Opcode.RegisterMouseHandler:
                 popCount = 2;
