@@ -65,10 +65,12 @@ public static class EditorModuleBindingService
         }
 
         var importedModules = new List<ModuleSymbol>();
+        var importedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var import in syntax.Members.OfType<ImportStatementSyntax>())
         {
             if (program.Modules.TryGetValue(import.ModuleName, out var module)
-                && !string.Equals(import.ModuleName, entryModuleName, StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(import.ModuleName, entryModuleName, StringComparison.OrdinalIgnoreCase)
+                && importedNames.Add(module.Name))
             {
                 importedModules.Add(module);
             }

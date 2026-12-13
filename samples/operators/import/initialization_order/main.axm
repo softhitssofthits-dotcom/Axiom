@@ -1,6 +1,6 @@
 ' Повторный и прямой импорт общей зависимости не повторяют её инициализацию.
 ' Ожидаемый вывод: Основание, Зависимость, Точка входа (по строке).
 IMPORT middle_order
-IMPORT middle_order
+IMPORT MIDDLE_ORDER
 IMPORT leaf_order
 PRINT "Точка входа"

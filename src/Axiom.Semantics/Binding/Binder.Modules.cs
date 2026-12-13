@@ -194,7 +194,7 @@ public sealed partial class Binder
                 SubDeclarationSyntax sub => sub.SubKeyword.Location,
                 FunctionDeclarationSyntax function => function.FunctionKeyword.Location,
                 ModuleStatementSyntax modified => modified.VisibilityKeyword.Location,
-                GlobalStatementSyntax global => GetStatementLocation(global.Statement),
+                GlobalStatementSyntax global => GetStatementLocation(global.Statement, module.Syntax.EndOfFileToken.Location.Document),
                 _ => module.Syntax.EndOfFileToken.Location
             };
         }
@@ -202,7 +202,7 @@ public sealed partial class Binder
         return module.Syntax.EndOfFileToken.Location;
     }
 
-    private static TextLocation GetStatementLocation(StatementSyntax statement)
+    private static TextLocation GetStatementLocation(StatementSyntax statement, string? document)
     {
         return statement switch
         {
@@ -210,7 +210,7 @@ public sealed partial class Binder
                 ? dim.Declarations[0].Declarators[0].Identifier.Location
                 : dim.DimKeyword.Location,
             ConstStatementSyntax constant => constant.Declaration.Identifier.Location,
-            _ => new TextLocation(new TextSpan(0, 0), 1, 1)
+            _ => new TextLocation(new TextSpan(0, 0), 1, 1, document)
         };
     }
 
