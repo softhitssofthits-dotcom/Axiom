@@ -98,7 +98,8 @@ public static class BlockLineClassifier
             return new BlockLineInfo(indentation, OpeningKind: BlockOpeningKind.Do, IncreasesIndentNextLine: true);
         }
 
-        if (StartsWithWord(upper, "FUNCTION") && ContainsWord(upper, "AS"))
+        if (StartsWithWord(upper, "FUNCTION") && ContainsWord(upper, "AS")
+            && !upper[8..].TrimStart().StartsWith('('))
         {
             return new BlockLineInfo(indentation, OpeningKind: BlockOpeningKind.Function, IncreasesIndentNextLine: true);
         }

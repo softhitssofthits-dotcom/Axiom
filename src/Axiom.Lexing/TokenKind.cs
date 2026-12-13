@@ -158,5 +158,6 @@ public enum TokenKind
     InterpolatedStringExpressionStartToken,
     InterpolatedStringExpressionEndToken,
     InterpolatedStringFormatSpecifierToken,
-    InterpolatedStringEndToken
+    InterpolatedStringEndToken,
+    LambdaArrowToken
 }

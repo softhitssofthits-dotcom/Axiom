@@ -44,7 +44,7 @@ public sealed partial class Binder
             {
                 case BoundVariableDeclarationStatement declaration: Add(declaration.Variable, declaration.IdentifierLocation, true); break;
                 case BoundVariableExpression variable: Add(variable.Variable, variable.Location); break;
-                case BoundFunctionExpression function: Add(function.Function, function.Location); break;
+                case BoundFunctionExpression function when !function.Function.Name.StartsWith("<lambda:", StringComparison.Ordinal): Add(function.Function, function.Location); break;
                 case BoundFieldAccessExpression field: Add(field.Field, field.Location); break;
             }
             if (node is not BoundStatement statement || _editorStatements?.TryGetValue(statement, out var original) != true) continue;

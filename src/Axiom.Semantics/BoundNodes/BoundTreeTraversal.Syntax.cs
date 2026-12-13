@@ -61,6 +61,17 @@ public static partial class BoundTreeTraversal
                 PushReference(pending, node.OperatorToken);
                 PushReference(pending, node.Right);
                 return true;
+            case SyntaxKind.LambdaExpression when value is LambdaExpressionSyntax node:
+                PushReference(pending, node.FunctionKeyword);
+                PushReference(pending, node.OpenParenToken);
+                PushReference(pending, node.Parameters);
+                PushReference(pending, node.CommaTokens);
+                PushReference(pending, node.CloseParenToken);
+                PushReference(pending, node.AsKeyword);
+                PushReference(pending, node.ReturnType);
+                PushReference(pending, node.ArrowToken);
+                PushReference(pending, node.Body);
+                return true;
             case SyntaxKind.CallExpression when value is CallExpressionSyntax node:
                 PushReference(pending, node.Target);
                 PushReference(pending, node.OpenParenToken);

@@ -19,6 +19,7 @@ public sealed partial class Binder
     {
         var boundExpression = expression switch
         {
+            LambdaExpressionSyntax lambda => BindLambdaExpression(lambda),
             TupleExpressionSyntax tuple => BindTupleExpression(tuple, expectedType),
             LiteralExpressionSyntax literalExpression => BindLiteralExpression(literalExpression),
             NameExpressionSyntax nameExpression => BindNameExpression(nameExpression),

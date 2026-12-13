@@ -28,6 +28,26 @@ DIM operation AS FUNCTION(INTEGER) AS INTEGER
 operation = Square
 PRINT operation(6)</code></pre><p>Программа выводит:</p><pre><code>25
 36</code></pre><p>В первом случае имя стоит в вызове напрямую. Во втором сначала сохранено функциональное значение, а затем вызвано через переменную <code>operation</code>; вычисление выполняется то же самое, меняется только аргумент.</p></section>
+<section class="article-section" id="lambda"><h2>Типизированные лямбда-выражения</h2><p>Лямбда — анонимная функция, тело которой состоит из одного выражения. Она создаёт функциональное значение, а само выражение вычисляется при вызове. Имена и типы параметров и тип результата задаются явно. Возвращать значение через RETURN и завершать объявление END FUNCTION не требуется.</p>
+<pre><code class="language-axiom">FUNCTION(&lt;параметры&gt;) AS &lt;тип результата&gt; =&gt; &lt;выражение&gt;</code></pre>
+<pre><code class="language-axiom">DIM square AS FUNCTION(INTEGER) AS INTEGER
+square = FUNCTION(x AS INTEGER) AS INTEGER =&gt; x * x
+PRINT square(5)
+DIM numbers[] AS INTEGER = [1, 2, 3, 4, 5]
+DIM squares[] = ARRAYMAP(numbers[], FUNCTION(x AS INTEGER) AS INTEGER =&gt; x * x)
+DIM filtered[] = ARRAYFILTER(numbers[], FUNCTION(x AS INTEGER) AS BOOLEAN =&gt; x &gt; 3)
+PRINT squares[5]
+PRINT filtered[1]</code></pre><p>Вывод: 25, 25, 4 (каждое значение на отдельной строке). Лямбду можно сохранить в переменной, передать в качестве аргумента, вернуть как результат. Для непосредственного вызова используйте скобки: <code>(FUNCTION() AS INTEGER =&gt; 42)()</code>. Допускаются ноль и более параметров, обычные группы параметров и массивные параметры по правилам FUNCTION. В первой версии параметры передаются BYVAL; BYREF и значения по умолчанию не допускаются. Действуют существующие ограничения типов и областей видимости.</p>
+<h3>Замыкания</h3><p>Лямбда может обращаться к внешним переменным. Захватываются живые ячейки, а не снимок значения в момент объявления. Ячейки отдельного вызова внешней функции сохраняются после его завершения. Разные вызовы внешней функции создают независимые состояния.</p>
+<pre><code class="language-axiom">FUNCTION Make(seed AS INTEGER) AS FUNCTION(INTEGER) AS INTEGER
+    DIM f = FUNCTION(x AS INTEGER) AS INTEGER =&gt; seed + x
+    seed = seed + 1
+    RETURN f
+END FUNCTION
+DIM a = Make(10)
+DIM b = Make(20)
+PRINT a(2)
+PRINT b(2)</code></pre><p>Вывод: 13 и 23. Вложенные лямбды используют тот же механизм замыкания. Лямбда не создаёт именованное объявление в модуле. Новый тип данных и новые инструкции VM не вводятся. <a href="../../samples/smoke/typed_lambdas.axm">Запускаемый пример</a>.</p></section>
 <section class="article-section" id="optional-parameters"><h2>Необязательные параметры</h2><p>Если для параметра существует обычное значение, его можно задать при объявлении. Вызывающий код передаёт аргумент только тогда, когда это значение нужно изменить. После типа параметра записывают знак = и выражение по умолчанию:</p><pre><code class="language-axiom">⟦BYVAL | BYREF⟧ &lt;имя параметра&gt; AS &lt;тип параметра&gt; = &lt;константное выражение&gt;</code></pre><p>Обязательные параметры располагаются перед необязательными. В позиционном вызове можно опустить только непрерывную последовательность последних аргументов. Нельзя пропустить средний аргумент, передав следующий, или обратиться к параметру по имени. Если все параметры необязательны, достаточно пустых круглых скобок.</p><pre><code class="language-axiom">FUNCTION Sum(a AS INTEGER, b AS INTEGER = ABS(-4)*2+1, c AS INTEGER = 3) AS INTEGER
     RETURN a+b+c
 END FUNCTION

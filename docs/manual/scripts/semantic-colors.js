@@ -10,7 +10,7 @@
     [/\d+/, 'number'],
   ];
   const operators = [
-    [/<>|<=|>=|<<|>>|:=|=|<|>/, 'operator'],
+    [/=>|<>|<=|>=|<<|>>|:=|=|<|>/, 'operator'],
     [/\+|-|\*|\/|\\|\^|&/, 'operator'],
   ];
   const identifier = /[a-zA-Z_][a-zA-Z0-9_]*/;

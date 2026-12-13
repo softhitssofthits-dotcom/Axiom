@@ -328,6 +328,7 @@ public sealed partial class Parser
             TokenKind.ColonEqualsToken => SyntaxKind.ColonEqualsToken,
             TokenKind.ColonToken => SyntaxKind.ColonToken,
             TokenKind.EqualsToken => SyntaxKind.EqualsToken,
+            TokenKind.LambdaArrowToken => SyntaxKind.LambdaArrowToken,
             TokenKind.NotEqualsToken => SyntaxKind.NotEqualsToken,
             TokenKind.LessToken => SyntaxKind.LessToken,
             TokenKind.LessOrEqualsToken => SyntaxKind.LessOrEqualsToken,

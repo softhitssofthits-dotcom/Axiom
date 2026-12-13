@@ -278,5 +278,7 @@ public enum SyntaxKind
     InterpolatedStringExpressionStartToken,
     InterpolatedStringExpressionEndToken,
     InterpolatedStringFormatSpecifierToken,
-    InterpolatedStringEndToken
+    InterpolatedStringEndToken,
+    LambdaArrowToken,
+    LambdaExpression
 }

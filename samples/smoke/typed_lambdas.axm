@@ -1,0 +1,17 @@
+DIM square AS FUNCTION(INTEGER) AS INTEGER
+square = FUNCTION(x AS INTEGER) AS INTEGER => x * x
+PRINT square(5)
+DIM numbers[] AS INTEGER = [1, 2, 3, 4, 5]
+DIM squares[] = ARRAYMAP(numbers[], FUNCTION(x AS INTEGER) AS INTEGER => x * x)
+DIM filtered[] = ARRAYFILTER(numbers[], FUNCTION(x AS INTEGER) AS BOOLEAN => x > 3)
+PRINT squares[5]
+PRINT filtered[1]
+FUNCTION Make(seed AS INTEGER) AS FUNCTION(INTEGER) AS INTEGER
+    DIM f = FUNCTION(x AS INTEGER) AS INTEGER => seed + x
+    seed = seed + 1
+    RETURN f
+END FUNCTION
+DIM a = Make(10)
+DIM b = Make(20)
+PRINT a(2)
+PRINT b(2)

@@ -594,7 +594,7 @@ internal static class LineFormatter
 
         if (kind is TokenKind.PlusToken or TokenKind.MinusToken or TokenKind.StarToken or
             TokenKind.SlashToken or TokenKind.BackslashToken or TokenKind.CaretToken or
-            TokenKind.EqualsToken or TokenKind.ColonEqualsToken or TokenKind.LessToken or TokenKind.GreaterToken or
+            TokenKind.LambdaArrowToken or TokenKind.EqualsToken or TokenKind.ColonEqualsToken or TokenKind.LessToken or TokenKind.GreaterToken or
             TokenKind.LessOrEqualsToken or TokenKind.GreaterOrEqualsToken or TokenKind.NotEqualsToken or
             TokenKind.AmpersandToken)
         {

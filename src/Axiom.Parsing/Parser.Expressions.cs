@@ -55,6 +55,7 @@ public sealed partial class Parser
         ExpressionSyntax atom = Current.Kind switch
         {
             SyntaxKind.OpenParenToken => ParseParenthesizedExpression(),
+            SyntaxKind.FunctionKeyword => ParseLambdaExpression(),
             SyntaxKind.OpenBracketToken => ParseArrayLiteralExpression(),
             SyntaxKind.IntegerLiteralToken or SyntaxKind.LongLiteralToken or SyntaxKind.DoubleLiteralToken or SyntaxKind.StringLiteralToken or SyntaxKind.BooleanLiteralToken => new LiteralExpressionSyntax(NextToken()),
             SyntaxKind.InterpolatedStringStartToken => ParseInterpolatedStringExpression(),
@@ -79,6 +80,18 @@ public sealed partial class Parser
         };
 
         return ParsePostfixExpression(atom);
+    }
+
+    private LambdaExpressionSyntax ParseLambdaExpression()
+    {
+        var function = Match(SyntaxKind.FunctionKeyword, "FUNCTION");
+        var open = Match(SyntaxKind.OpenParenToken, "(");
+        ParseSeparatedParameters(out var parameters, out var commas, out var close);
+        var asKeyword = Match(SyntaxKind.AsKeyword, "AS");
+        var returnType = ParseTypeSyntax();
+        var arrow = Match(SyntaxKind.LambdaArrowToken, "=>");
+        var body = ParseExpression();
+        return new LambdaExpressionSyntax(function, open, parameters, commas, close, asKeyword, returnType, arrow, body);
     }
 
     private ExpressionSyntax ParseParenthesizedExpression()

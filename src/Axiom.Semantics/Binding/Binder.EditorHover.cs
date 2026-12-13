@@ -18,7 +18,7 @@ public sealed partial class Binder
     {
         ArgumentNullException.ThrowIfNull(syntax);
         ArgumentNullException.ThrowIfNull(identifiers);
-        var binder = new Binder(imports ?? [], syntax.EndOfFileToken.Location, syntax) { _editorStatements = [], _editorConstants = [] };
+        var binder = new Binder(imports ?? [], syntax.EndOfFileToken.Location, syntax) { _editorStatements = [], _editorConstants = [], _editorReferences = [] };
         var program = binder.BindProgram(syntax);
         var items = new Dictionary<int, EditorHoverInfo>();
 
@@ -40,7 +40,7 @@ public sealed partial class Binder
         }
         void Function(TextSpan span, FunctionSymbol symbol)
         {
-            if (symbol.IsBuiltIn || binder.IsAmbiguousImportedSymbol(symbol)) return; // Встроенные — из реестра языка.
+            if (symbol.IsBuiltIn || symbol.Name.StartsWith("<lambda:", StringComparison.Ordinal) || binder.IsAmbiguousImportedSymbol(symbol)) return; // Встроенные — из реестра языка.
             if (symbol.ReturnType == TypeSymbol.Error || symbol.Parameters.Any(p => p.Type == TypeSymbol.Error)) return;
             // Скрывается только настоящий неявный получатель метода, а не любой
             // параметр с именем THIS или SELF.
@@ -155,6 +155,9 @@ public sealed partial class Binder
                 if (bound is not null) Variable(parameter.Identifier.Span, bound);
             }
         }
+        foreach (var occurrence in binder._editorReferences)
+            if (occurrence.IsDeclaration && occurrence.Symbol is ParameterSymbol parameter)
+                Variable(occurrence.Location.Span, parameter);
         foreach (var statement in program.GlobalStatements) Statement(statement);
         foreach (var routine in program.Routines)
             foreach (var statement in routine.Statements) Statement(statement);

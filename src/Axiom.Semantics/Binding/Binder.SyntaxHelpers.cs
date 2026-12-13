@@ -45,6 +45,7 @@ public sealed partial class Binder
     {
         return expression switch
         {
+            LambdaExpressionSyntax lambda => lambda.FunctionKeyword.Location,
             TupleExpressionSyntax tuple => tuple.OpenParenToken.Location,
             LiteralExpressionSyntax literalExpression => literalExpression.LiteralToken.Location,
             InterpolatedStringExpressionSyntax interpolatedExpression => interpolatedExpression.StartToken.Location,
