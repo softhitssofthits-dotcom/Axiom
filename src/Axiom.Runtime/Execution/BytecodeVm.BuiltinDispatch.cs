@@ -227,6 +227,7 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.LCase => BuiltinExecution.UnaryNoLocation(static (vm, value) => EvaluateLowerCaseBuiltin(value)),
             BuiltinFunctionId.UCase => BuiltinExecution.UnaryNoLocation(static (vm, value) => EvaluateUpperCaseBuiltin(value)),
             BuiltinFunctionId.Rnd => BuiltinExecution.NullaryNoLocation(static vm => vm.EvaluateRndBuiltin()),
+            BuiltinFunctionId.RndLongRange => BuiltinExecution.Binary(static (vm, low, high, location) => vm.EvaluateRndLongRangeBuiltin(low.AsLong(), high.AsLong(), location)),
             BuiltinFunctionId.Abs => BuiltinExecution.Unary(static (vm, value, location) => vm.EvaluateAbsBuiltin(value, location)),
             BuiltinFunctionId.Sgn => BuiltinExecution.Unary(static (vm, value, location) => RuntimeValue.FromInteger(vm.EvaluateSgnBuiltin(value, location))),
             BuiltinFunctionId.Min => BuiltinExecution.Binary(static (vm, left, right, location) => vm.EvaluateMinBuiltin(left, right, location)),

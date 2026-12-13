@@ -955,6 +955,7 @@ public sealed partial class BytecodeVm
             BuiltinFunctionId.MouseButton => false,
             BuiltinFunctionId.MousePress => false,
             BuiltinFunctionId.Rnd => false,
+            BuiltinFunctionId.RndLongRange => false,
             BuiltinFunctionId.Date => false,
             BuiltinFunctionId.DateInZone => false,
             BuiltinFunctionId.Time => false,

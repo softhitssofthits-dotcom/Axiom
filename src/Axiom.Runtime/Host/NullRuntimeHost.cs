@@ -73,6 +73,7 @@ public sealed class NullRuntimeHost : IRuntimeHost, IReversibleOutputWriter
     }
 
     public double NextRandomDouble() => _random.NextDouble();
+    public ulong NextRandomUInt64() => RuntimeRandomBits.NextUInt64(_random);
 
     public void Reseed(int seed) => _random = new Random(seed);
 

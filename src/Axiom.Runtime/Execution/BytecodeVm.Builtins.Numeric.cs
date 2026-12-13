@@ -11,6 +11,36 @@ public sealed partial class BytecodeVm
         return RuntimeValue.FromDouble(_host.NextRandomDouble());
     }
 
+    private RuntimeValue EvaluateRndLongRangeBuiltin(long minValue, long maxValue, TextLocation location)
+    {
+        if (minValue > maxValue)
+        {
+            ReportBuiltInArgumentError("RND", "maxValue", "должен быть не меньше minValue.", location);
+            throw new RuntimeFailureException();
+        }
+
+        // An inclusive range is represented by its maximum unsigned offset.
+        // This also represents the full 2^64-element domain without overflow.
+        ulong maxOffset = unchecked((ulong)maxValue - (ulong)minValue);
+        if (maxOffset == 0) return RuntimeValue.FromLong(minValue);
+        ulong mask = ulong.MaxValue >> System.Numerics.BitOperations.LeadingZeroCount(maxOffset);
+        try
+        {
+            ulong offset;
+            do
+            {
+                ThrowIfBuiltinCancellationRequested();
+                offset = _host.NextRandomUInt64() & mask;
+            } while (offset > maxOffset);
+            return RuntimeValue.FromLong(unchecked((long)((ulong)minValue + offset)));
+        }
+        catch (NotSupportedException)
+        {
+            ReportBuiltInArgumentError("RND", "minValue", "источник случайных целых битов недоступен.", location);
+            throw new RuntimeFailureException();
+        }
+    }
+
     private RuntimeValue EvaluateCintBuiltin(RuntimeValue value, TextLocation location)
     {
         return BuiltinNumericHelpers.EvaluateCint(value, location, _reportOverflow);

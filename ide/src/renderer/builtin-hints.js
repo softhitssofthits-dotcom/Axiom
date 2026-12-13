@@ -930,8 +930,8 @@
     "Returns the requested length from the end of a string."
   ],
   "RND": [
-    "Возвращает очередное псевдослучайное число.",
-    "Returns the next pseudorandom number."
+    "RND() возвращает DOUBLE в [0, 1); RND(minValue, maxValue) — равномерное LONG с включёнными границами.",
+    "RND() returns DOUBLE in [0, 1); RND(minValue, maxValue) samples an inclusive LONG range without scaling DOUBLE."
   ],
   "ROUND": [
     "Возвращает число, округлённое до ближайшего целого.",

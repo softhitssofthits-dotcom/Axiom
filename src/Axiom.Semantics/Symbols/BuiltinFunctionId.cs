@@ -354,5 +354,6 @@ public enum BuiltinFunctionId
     WriteBytes,
     RelativePath,
     RelativePathFromBase,
-    CDecString
+    CDecString,
+    RndLongRange
 }

@@ -7,6 +7,7 @@ public static partial class BuiltinFunctions
         return
         [
             CreateDefault(BuiltinFunctionId.Rnd, "RND", TypeSymbol.Double, []),
+            CreateDefault(BuiltinFunctionId.RndLongRange, "RND", TypeSymbol.Long, [Parameter("minValue", TypeSymbol.Long), Parameter("maxValue", TypeSymbol.Long)]),
             CreateNumeric(BuiltinFunctionId.Abs, "ABS", TypeSymbol.Double, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.SameAsFirstArgument, [Parameter("value", TypeSymbol.Double)]),
             CreateNumeric(BuiltinFunctionId.Sgn, "SGN", TypeSymbol.Integer, BuiltinOperandBindingPolicy.PreserveNumericArguments, BuiltinResultTypePolicy.Integer, [Parameter("value", TypeSymbol.Double)]),
             CreateNumeric(BuiltinFunctionId.Min, "MIN", TypeSymbol.Double, BuiltinOperandBindingPolicy.PromoteNumericArguments, BuiltinResultTypePolicy.PromotedNumeric, [Parameter("left", TypeSymbol.Double), Parameter("right", TypeSymbol.Double)]),

@@ -26,7 +26,7 @@
     "src/Axiom.Semantics/Symbols/Builtins/BuiltinFunctions.cs",
     "src/Axiom.Syntax/SyntaxKind.cs"
   ],
-  "sourceFingerprint": "021aaebedabe461a92c176d18d9e0ac7982784ff66df4526f63fbb211a51065c",
+  "sourceFingerprint": "b1e02359fe27f05334fdf9544ca12361f3709eeff897248a8229dd8689743591",
   "functions": [
     {
       "name": "ABS",
@@ -6708,7 +6708,7 @@
     },
     {
       "name": "RND",
-      "description": "Возвращает очередное псевдослучайное число.",
+      "description": "Возвращает DOUBLE в [0, 1) или целое LONG в заданном включительном диапазоне.",
       "sourceHref": "numeric-functions-core.html#rnd",
       "forms": [
         {
@@ -6716,6 +6716,24 @@
           "id": "Rnd",
           "parameters": [],
           "returnType": "DOUBLE",
+          "binding": "Default",
+          "operandPolicy": "Declared",
+          "resultPolicy": "Declared"
+        },
+        {
+          "key": "RND/1",
+          "id": "RndLongRange",
+          "parameters": [
+            {
+              "name": "minValue",
+              "type": "LONG"
+            },
+            {
+              "name": "maxValue",
+              "type": "LONG"
+            }
+          ],
+          "returnType": "LONG",
           "binding": "Default",
           "operandPolicy": "Declared",
           "resultPolicy": "Declared"

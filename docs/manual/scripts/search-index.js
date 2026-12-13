@@ -6150,10 +6150,12 @@ window.AxiomSearchIndex = [
     "href": "function-reference.html#fn-rnd",
     "kind": "Функция",
     "category": "Числа и математические функции",
-    "description": "Возвращает очередное псевдослучайное число.",
+    "description": "Возвращает DOUBLE в [0, 1) или целое LONG в заданном включительном диапазоне.",
     "keywords": [
       "RND",
-      "numeric-functions-core"
+      "numeric-functions-core",
+      "minValue",
+      "maxValue"
     ],
     "aliases": [
       "RND"
