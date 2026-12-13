@@ -65,7 +65,9 @@ public sealed partial class Binder
         out HashSet<string> reachableModules)
     {
         var order = new List<ModuleSyntax>();
+        // Active modules map to their frame index; -1 means completed.
         var states = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var stack = new List<(ModuleSyntax Module, int NextDependency)>();
         Visit(entryModule);
         reachableModules = order.Select(module => module.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var module in modulesByName.Values)
@@ -75,29 +77,49 @@ public sealed partial class Binder
 
         return order;
 
-        void Visit(ModuleSyntax module)
+        void Visit(ModuleSyntax root)
         {
-            if (states.TryGetValue(module.Name, out var state))
+            if (states.ContainsKey(root.Name))
             {
-                if (state == 1)
-                {
-                    result.Report(
-                        DiagnosticCodes.CyclicModuleImport,
-                        $"Циклический импорт модулей: '{module.Name}' уже находится в цепочке инициализации.",
-                        GetModuleLocation(module));
-                }
-
                 return;
             }
 
-            states[module.Name] = 1;
-            foreach (var dependency in importGraph[module.Name])
+            Push(root);
+            while (stack.Count > 0)
             {
-                Visit(dependency);
-            }
+                var (module, nextDependency) = stack[^1];
+                var dependencies = importGraph[module.Name];
+                if (nextDependency == dependencies.Count)
+                {
+                    states[module.Name] = -1;
+                    order.Add(module);
+                    stack.RemoveAt(stack.Count - 1);
+                    continue;
+                }
 
-            states[module.Name] = 2;
-            order.Add(module);
+                stack[^1] = (module, nextDependency + 1);
+                var dependency = dependencies[nextDependency];
+                if (!states.TryGetValue(dependency.Name, out var state))
+                {
+                    Push(dependency);
+                }
+                else if (state >= 0)
+                {
+                    var cycle = string.Join(" -> ", stack.Skip(state).Select(frame => frame.Module.Name).Append(dependency.Name));
+                    var import = module.Imports.First(item =>
+                        string.Equals(item.ModuleName, dependency.Name, StringComparison.OrdinalIgnoreCase));
+                    result.Report(
+                        DiagnosticCodes.CyclicModuleImport,
+                        $"Циклический импорт модулей: {cycle}.",
+                        import.NameToken.Location);
+                }
+            }
+        }
+
+        void Push(ModuleSyntax module)
+        {
+            states.Add(module.Name, stack.Count);
+            stack.Add((module, 0));
         }
     }
 }
