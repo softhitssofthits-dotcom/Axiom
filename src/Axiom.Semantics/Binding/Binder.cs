@@ -27,6 +27,7 @@ public sealed partial class Binder
     private readonly Dictionary<MemberSyntax, FunctionSymbol> _declaredFunctions = [];
     private readonly Dictionary<MemberSyntax, UserDefinedTypeSymbol> _declaredMethodOwners = [];
     private readonly Dictionary<string, UserDefinedTypeSymbol> _declaredTypes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<TypeDeclarationSyntax, UserDefinedTypeSymbol> _declaredTypesBySyntax = [];
     private readonly Dictionary<string, ConstStatementSyntax> _globalIntegralConstantDeclarations = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _globalIntegralConstants = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<VariableSymbol, long> _boundIntegralConstants = [];

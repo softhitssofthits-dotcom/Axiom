@@ -1,0 +1,8 @@
+' Закрытые счётчики имеют одинаковые имена, но независимое состояние.
+' Ожидаемые строки: 11, 102, 12, 104; новый запуск повторяет вывод.
+IMPORT left_state
+IMPORT right_state
+PRINT NextLeft()
+PRINT NextRight()
+PRINT NextLeft()
+PRINT NextRight()

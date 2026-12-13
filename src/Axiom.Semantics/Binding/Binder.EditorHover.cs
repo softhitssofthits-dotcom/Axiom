@@ -125,7 +125,7 @@ public sealed partial class Binder
 
         foreach (var typeSyntax in syntax.Members.OfType<TypeDeclarationSyntax>())
         {
-            if (!binder._declaredTypes.TryGetValue(typeSyntax.Identifier.Text, out var type)) continue;
+            if (!binder._declaredTypesBySyntax.TryGetValue(typeSyntax, out var type)) continue;
             var fields = type.Fields.Select(f => f.Name + " AS " + f.Type.Name).ToArray();
             foreach (var token in identifiers.Where(t => t.Name.Equals(type.Name, StringComparison.OrdinalIgnoreCase)))
                 Add(token.Span, type.Name, "userType", fields: fields);

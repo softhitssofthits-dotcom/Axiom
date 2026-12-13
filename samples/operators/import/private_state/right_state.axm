@@ -1,0 +1,6 @@
+' Без PUBLIC переменная также закрыта.
+DIM counter AS INTEGER=100
+PUBLIC FUNCTION NextRight() AS INTEGER
+    counter=counter+2
+    RETURN counter
+END FUNCTION

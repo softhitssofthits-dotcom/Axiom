@@ -30,7 +30,11 @@ public sealed partial class Binder
             {
                 ReportDuplicateDeclaration(name, typeDeclaration.Identifier.Location);
             }
-            else _editorReferences?.Add(new(type, typeDeclaration.Identifier.Location, true));
+            else
+            {
+                _declaredTypesBySyntax.Add(typeDeclaration, type);
+                _editorReferences?.Add(new(type, typeDeclaration.Identifier.Location, true));
+            }
         }
     }
 
@@ -53,7 +57,7 @@ public sealed partial class Binder
             switch (member)
             {
                 case TypeDeclarationSyntax typeDeclaration:
-                    if (!_declaredTypes.TryGetValue(typeDeclaration.Identifier.Text, out var type) || type.IsCompleted)
+                    if (!_declaredTypesBySyntax.TryGetValue(typeDeclaration, out var type) || type.IsCompleted)
                     {
                         break;
                     }
@@ -721,7 +725,7 @@ public sealed partial class Binder
     {
         foreach (var typeDeclaration in members.OfType<TypeDeclarationSyntax>())
         {
-            if (!_declaredTypes.TryGetValue(typeDeclaration.Identifier.Text, out var type))
+            if (!_declaredTypesBySyntax.TryGetValue(typeDeclaration, out var type))
             {
                 continue;
             }

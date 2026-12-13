@@ -86,16 +86,27 @@ public sealed partial class Binder
         switch (statement)
         {
             case BoundVariableDeclarationStatement declaration:
-                _globalVariableVisibility[declaration.Variable] = isPublic;
+                RegisterVariable(declaration.Variable);
                 break;
 
             case BoundVariableDeclarationsStatement declarations:
                 foreach (var declaration in declarations.Declarations)
                 {
-                    _globalVariableVisibility[declaration.Variable] = isPublic;
+                    RegisterVariable(declaration.Variable);
                 }
 
                 break;
+        }
+
+        void RegisterVariable(VariableSymbol variable)
+        {
+            // Ошибочное объявление остаётся в bound tree для диагностики,
+            // но не меняет доступность принятого объявления.
+            if (_globalScope.TryLookupVariableInCurrentScope(variable.Name, out var declared)
+                && ReferenceEquals(variable, declared))
+            {
+                _globalVariableVisibility[variable] = isPublic;
+            }
         }
     }
 
@@ -120,7 +131,7 @@ public sealed partial class Binder
 
                 case TypeDeclarationSyntax typeDeclaration:
                 {
-                    if (!_declaredTypes.TryGetValue(typeDeclaration.Identifier.Text, out var type))
+                    if (!_declaredTypesBySyntax.TryGetValue(typeDeclaration, out var type))
                     {
                         break;
                     }
@@ -161,6 +172,12 @@ public sealed partial class Binder
 
         void RegisterFunction(SyntaxToken? visibilityKeyword, FunctionSymbol function)
         {
+            if (!_globalScope.TryLookupFunctionInCurrentScope(function.Name, out var declared)
+                || !ReferenceEquals(function, declared))
+            {
+                return;
+            }
+
             if (IsPublic(visibilityKeyword))
             {
                 publicFunctions[function.Name] = function;

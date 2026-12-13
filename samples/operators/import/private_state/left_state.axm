@@ -1,0 +1,6 @@
+' Явно закрытая переменная доступна только в этом модуле.
+PRIVATE DIM counter AS INTEGER=10
+PUBLIC FUNCTION NextLeft() AS INTEGER
+    counter=counter+1
+    RETURN counter
+END FUNCTION
