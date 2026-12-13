@@ -7,18 +7,24 @@ namespace Axiom.Semantics;
 // зависимостей, таблица экспорта модуля и диагностика закрытых имён.
 public sealed partial class Binder
 {
-    private void InjectImportedSymbols()
+    private void InjectImportedSymbols(ProgramSyntax syntax)
     {
+        if (_imports.Count == 0)
+        {
+            return;
+        }
+
+        var functionOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var variableOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var typeOwners = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var import in _imports)
         {
             foreach (var (name, function) in import.PublicFunctions)
             {
-                if (!_injectedFunctionNames.Add(name))
+                if (!functionOwners.TryAdd(name, import.Name))
                 {
-                    Report(
-                        DiagnosticCodes.AmbiguousModuleMember,
-                        $"Имя '{name}' экспортируется несколькими импортированными модулями. Переименуйте объявление или измените состав импортов.",
-                        _moduleLocation);
+                    ReportAmbiguity("Подпрограмма", name, functionOwners[name], import.Name);
                     continue;
                 }
 
@@ -27,18 +33,15 @@ public sealed partial class Binder
                     Report(
                         DiagnosticCodes.ImportedNameConflict,
                         $"Импортируемое имя '{name}' из модуля '{import.Name}' конфликтует с уже доступным именем.",
-                        _moduleLocation);
+                        ImportLocation(import.Name));
                 }
             }
 
             foreach (var (name, variable) in import.PublicVariables)
             {
-                if (!_injectedVariableNames.Add(name))
+                if (!variableOwners.TryAdd(name, import.Name))
                 {
-                    Report(
-                        DiagnosticCodes.AmbiguousModuleMember,
-                        $"Имя '{name}' экспортируется несколькими импортированными модулями. Переименуйте объявление или измените состав импортов.",
-                        _moduleLocation);
+                    ReportAmbiguity("Переменная или константа", name, variableOwners[name], import.Name);
                     continue;
                 }
 
@@ -47,19 +50,19 @@ public sealed partial class Binder
                     Report(
                         DiagnosticCodes.ImportedNameConflict,
                         $"Импортируемое имя '{name}' из модуля '{import.Name}' конфликтует с уже доступным именем.",
-                        _moduleLocation);
+                        ImportLocation(import.Name));
                 }
             }
 
             foreach (var (name, type) in import.PublicTypes)
             {
-                if (!_importedTypes.TryAdd(name, type))
+                if (!typeOwners.TryAdd(name, import.Name))
                 {
-                    Report(
-                        DiagnosticCodes.AmbiguousModuleMember,
-                        $"Тип '{name}' экспортируется несколькими импортированными модулями. Переименуйте объявление или измените состав импортов.",
-                        _moduleLocation);
+                    ReportAmbiguity("Тип", name, typeOwners[name], import.Name);
+                    continue;
                 }
+
+                _importedTypes.Add(name, type);
             }
 
             foreach (var (name, value) in import.PublicIntegralConstants)
@@ -74,6 +77,18 @@ public sealed partial class Binder
                     _boundStringConstants.TryAdd(constant, value);
                 }
             }
+        }
+
+        TextLocation ImportLocation(string name) =>
+            syntax.Members.OfType<ImportStatementSyntax>().FirstOrDefault(item =>
+                string.Equals(item.ModuleName, name, StringComparison.OrdinalIgnoreCase))?.NameToken.Location
+            ?? _moduleLocation;
+
+        void ReportAmbiguity(string category, string name, string firstOwner, string conflictingOwner)
+        {
+            Report(DiagnosticCodes.AmbiguousModuleMember,
+                $"{category} '{name}' экспортируется модулями '{firstOwner}' и '{conflictingOwner}'. Переименуйте объявление или измените состав импортов.",
+                ImportLocation(conflictingOwner));
         }
     }
 

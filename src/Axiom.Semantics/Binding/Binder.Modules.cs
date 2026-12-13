@@ -16,16 +16,14 @@ public sealed partial class Binder
     private readonly TextLocation _moduleLocation;
     private bool _usesSquareArraySyntax;
     private readonly Dictionary<string, UserDefinedTypeSymbol> _importedTypes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _injectedFunctionNames = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _injectedVariableNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<VariableSymbol, bool> _globalVariableVisibility = [];
 
-    private Binder(IReadOnlyList<ModuleSymbol> imports, TextLocation moduleLocation)
+    private Binder(IReadOnlyList<ModuleSymbol> imports, TextLocation moduleLocation, ProgramSyntax syntax)
         : this()
     {
         _imports = imports;
         _moduleLocation = moduleLocation;
-        InjectImportedSymbols();
+        InjectImportedSymbols(syntax);
     }
 
     public static BoundProgram BindModules(
@@ -79,7 +77,7 @@ public sealed partial class Binder
                 .Where(dependency => boundModules.ContainsKey(dependency.Name))
                 .Select(dependency => boundModules[dependency.Name])
                 .ToArray();
-            var binder = new Binder(imports, GetModuleLocation(module));
+            var binder = new Binder(imports, GetModuleLocation(module), module.Syntax);
             if (collectEditorSymbols) { binder._editorStatements = []; binder._editorReferences = []; binder._editorGlobalConstantReferences = []; }
 
             binder.DeclareModule(module.Syntax);

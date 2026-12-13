@@ -18,7 +18,7 @@ public sealed partial class Binder
     {
         ArgumentNullException.ThrowIfNull(syntax);
         ArgumentNullException.ThrowIfNull(identifiers);
-        var binder = new Binder(imports ?? [], syntax.EndOfFileToken.Location) { _editorStatements = [], _editorConstants = [] };
+        var binder = new Binder(imports ?? [], syntax.EndOfFileToken.Location, syntax) { _editorStatements = [], _editorConstants = [] };
         var program = binder.BindProgram(syntax);
         var items = new Dictionary<int, EditorHoverInfo>();
 

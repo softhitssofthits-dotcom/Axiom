@@ -1,0 +1,5 @@
+' Оба модуля открывают имя Token в одной категории.
+' Ожидается MB2054 на имени second в третьей строке IMPORT (строка 5 файла).
+IMPORT first
+IMPORT FIRST
+IMPORT second
