@@ -383,6 +383,7 @@ public sealed partial class Binder
         if (typeSyntax.TypeToken.Kind == SyntaxKind.IdentifierToken
             && _importedTypes.TryGetValue(typeSyntax.TypeToken.Text, out var importedType))
         {
+            if (IsAmbiguousEditorType(importedType)) return TypeSymbol.Error;
             _editorReferences?.Add(new(importedType, typeSyntax.TypeToken.Location, false));
             return importedType;
         }

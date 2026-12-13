@@ -11,6 +11,12 @@ public sealed partial class Binder
 
     private bool IsAmbiguousImportedSymbol(Symbol symbol) => _ambiguousImportedSymbols?.Contains(symbol) == true;
 
+    // В редакторской проекции ошибочный выбор типа не должен распространяться
+    // на поля, методы и конструкторы. Символы с известным типом (например,
+    // результат однозначной фабрики) продолжают связываться по идентичности.
+    private bool IsAmbiguousEditorType(UserDefinedTypeSymbol type) =>
+        _editorStatements is not null && IsAmbiguousImportedSymbol(type);
+
     private void InjectImportedSymbols(ProgramSyntax syntax)
     {
         if (_imports.Count == 0)

@@ -12,6 +12,13 @@ public sealed partial class Binder
             if (_declaredTypes.TryGetValue(nameExpression.IdentifierToken.Text, out var recordType)
                 || _importedTypes.TryGetValue(nameExpression.IdentifierToken.Text, out recordType))
             {
+                if (IsAmbiguousEditorType(recordType))
+                {
+                    foreach (var argument in expression.Arguments)
+                        BindExpression(argument is NamedArgumentExpressionSyntax named ? named.Expression : argument);
+                    return new BoundErrorExpression(nameExpression.IdentifierToken.Location);
+                }
+
                 _editorReferences?.Add(new(recordType, nameExpression.IdentifierToken.Location, false));
                 return BindTypeCreationExpression(recordType, expression);
             }
