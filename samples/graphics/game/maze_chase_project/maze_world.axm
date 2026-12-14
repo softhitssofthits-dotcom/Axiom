@@ -196,20 +196,26 @@ END FUNCTION
 
 ' #region Проходы и туннели
 
+' Стены и границы проверяются численно; строковый CellAt остаётся для отрисовки.
+PRIVATE FUNCTION IsWall(rowIndex AS INTEGER, columnIndex AS INTEGER) AS BOOLEAN
+    IF rowIndex < 1 OR rowIndex > MAZE_ROWS OR columnIndex < 1 OR columnIndex > mazeCols THEN RETURN TRUE
+    RETURN MAPTILE(maze, logicLayer, columnIndex, rowIndex) = 1
+END FUNCTION
+
 ' CanMove — Функция проверяет, можно ли сделать шаг из клетки в данном направлении.
 Public Function CanMove(tileCol As Integer, tileRow As Integer, dir As Integer) As Boolean            ' Функция проверяет, можно ли сделать шаг из клетки в данном направлении.
     Dim nextCol As Integer = tileCol + DirX(dir)                                                ' Вычисляем столбец следующей клетки.
     Dim nextRow As Integer = tileRow + DirY(dir)                                                ' Вычисляем строку следующей клетки.
 
-    If dir = DIR_LEFT And tileCol = 1 And IsTunnelPassageRow(tileRow) Then                      ' Если идём влево из левого края туннеля...
-        Return CellAt(tileRow, mazeCols) <> "#"                                                 ' ...смотрим на правый край той же туннельной строки.
+    If dir = DIR_LEFT ANDALSO tileCol = 1 ANDALSO IsTunnelPassageRow(tileRow) Then                      ' Если идём влево из левого края туннеля...
+        Return NOT IsWall(tileRow, mazeCols)                                                 ' ...смотрим на правый край той же туннельной строки.
     End If                                                                                      ' Завершаем специальную проверку левого телепорта.
 
-    If dir = DIR_RIGHT And tileCol = mazeCols And IsTunnelPassageRow(tileRow) Then              ' Если идём вправо из правого края туннеля...
-        Return CellAt(tileRow, 1) <> "#"                                                        ' ...смотрим на левый край той же строки.
+    If dir = DIR_RIGHT ANDALSO tileCol = mazeCols ANDALSO IsTunnelPassageRow(tileRow) Then              ' Если идём вправо из правого края туннеля...
+        Return NOT IsWall(tileRow, 1)                                                        ' ...смотрим на левый край той же строки.
     End If                                                                                      ' Завершаем специальную проверку правого телепорта.
 
-    Return CellAt(nextRow, nextCol) <> "#"                                                      ' В обычном случае достаточно проверить, что впереди не стена.
+    Return NOT IsWall(nextRow, nextCol)                                                      ' В обычном случае достаточно проверить, что впереди не стена.
 End Function                                                                                    ' Завершаем проверку возможности движения.
 
 ' IsTunnelPassageRow — Функция проверяет, является ли строка сквозным туннелем.
@@ -218,7 +224,7 @@ Public Function IsTunnelPassageRow(rowIndex As Integer) As Boolean              
         Return False                                                                            ' ...туннелем она быть не может.
     End If                                                                                      ' Завершаем проверку диапазона строки.
 
-    Return CellAt(rowIndex, 1) <> "#" And CellAt(rowIndex, mazeCols) <> "#"                    ' Туннельная строка открыта и слева, и справа.
+    Return NOT IsWall(rowIndex, 1) ANDALSO NOT IsWall(rowIndex, mazeCols)                    ' Туннельная строка открыта и слева, и справа.
 End Function                                                                                    ' Завершаем проверку туннельной строки.
 
 ' WrapTunnelColumn — Функция переносит актёра через боковой туннель.
