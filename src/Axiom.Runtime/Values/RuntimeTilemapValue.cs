@@ -607,6 +607,7 @@ public sealed class RuntimeTilemapValue
                     throw RuntimeTilemapMetadata.Invalid("Отдельное изображение или прямоугольник тайла пока не поддерживается.");
                 if (tile.TryGetProperty("terrain", out _)) throw RuntimeTilemapMetadata.Invalid("Метаданные terrain тайла пока не поддерживаются.");
                 if (tile.TryGetProperty("animation", out _)) throw RuntimeTilemapMetadata.Invalid("Анимация тайлов пока не поддерживается.");
+                if (tile.TryGetProperty("objectgroup", out _)) throw RuntimeTilemapMetadata.Invalid("Формы столкновений внутри тайла пока не поддерживаются.");
                 if (!tileProperties.TryAdd(index + 1, RuntimeTilemapMetadata.ReadProperties(tile)))
                     throw RuntimeTilemapMetadata.Invalid("id тайла повторяется.");
             }

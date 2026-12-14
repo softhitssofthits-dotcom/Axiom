@@ -1,0 +1,8 @@
+' Ожидается MB3005 и 0: формы столкновений внутри тайла пока не поддерживаются.
+DIM level AS TILEMAP
+TRY
+    level = LOADTILEMAP("level.tmj")
+CATCH err
+    PRINT err.Code
+END TRY
+PRINT MAPWIDTH(level)

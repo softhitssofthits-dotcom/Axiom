@@ -1,0 +1,22 @@
+{
+  "orientation": "orthogonal",
+  "infinite": false,
+  "width": 1,
+  "height": 1,
+  "tilewidth": 16,
+  "tileheight": 16,
+  "tilesets": [{
+    "firstgid": 1,
+    "image": "../../sprites/assets/walk_sheet.png",
+    "tilewidth": 16,
+    "tileheight": 16,
+    "tiles": [{
+      "id": 0,
+      "objectgroup": {
+        "type": "objectgroup",
+        "objects": [{"x": 2, "y": 3, "width": 8, "height": 9}]
+      }
+    }]
+  }],
+  "layers": [{"type": "tilelayer", "width": 1, "height": 1, "data": [1]}]
+}
