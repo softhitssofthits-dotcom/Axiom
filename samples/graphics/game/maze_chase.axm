@@ -77,10 +77,10 @@ DIM finished AS BOOLEAN = FALSE                                                 
 DIM paused AS BOOLEAN = FALSE                                                                   ' Флаг паузы: TRUE означает, что игра временно остановлена.
 DIM mazeErrorMessage AS STRING = ""                                                            ' Ошибка структуры карты не допускает запуск игровой логики.
 DIM calibrationErrorMessage AS STRING = ""                                                     ' Ошибка калибровки оставляет встроенные значения по умолчанию.
-DIM previousFrameTime AS DOUBLE = 0                                                             ' Предыдущее показание часов для ограниченного шага симуляции.
+DIM previousFrameTime AS DOUBLE = 0                                                             ' Предыдущее показание монотонного счётчика для ограниченного шага симуляции.
 DIM frameDeltaSeconds AS DOUBLE = 0                                                            ' Время между показами кадра после проверки скачков часов.
 DIM simulationAccumulator AS DOUBLE = 0                                                        ' Накопленное время для независимых от отрисовки шагов игры.
-DIM currentFrameTime AS DOUBLE = 0                                                             ' Текущее показание TIMER для расчёта прошедшего времени.
+DIM currentFrameTime AS DOUBLE = 0                                                             ' Текущее показание ELAPSEDSECONDS для расчёта прошедшего времени.
 DIM parsedRowValues[1 TO MAZE_ROWS] AS INTEGER                                                 ' Проверенные значения смещения строк из внешнего файла.
 DIM parsedColValues[1 TO MAZE_COLUMNS] AS INTEGER                                              ' Проверенные значения смещения столбцов из внешнего файла.
 DIM parsedRowSeen[1 TO MAZE_ROWS] AS INTEGER                                                   ' Флаги найденных строк таблицы калибровки.
@@ -113,7 +113,7 @@ END IF
 
 worldWidthPixels = mazeCols * TILE                                                              ' Переводим ширину карты из клеток в пиксели.
 worldHeightPixels = MAZE_ROWS * TILE                                                             ' Переводим высоту карты из клеток в пиксели.
-previousFrameTime = TIMER()                                                                     ' Запоминаем начало измерения игрового времени.
+previousFrameTime = ELAPSEDSECONDS()                                                                     ' Запоминаем начало измерения игрового времени.
 simulationAccumulator = FIXED_STEP_SECONDS                                                     ' Первый шаг симуляции доступен сразу.
 
 SMOOTH ON
@@ -124,14 +124,14 @@ DO WHILE NOT exitRequested                                                      
     BEGINFRAME                                                                                  ' Начинаем новый кадр современного графического холста.
     CLS BACKGROUND_COLOR                                                                        ' Очищаем фон кадра перед рисованием.
 
-    currentFrameTime = TIMER()                                                                  ' Берём показание часов один раз на кадр.
+    currentFrameTime = ELAPSEDSECONDS()                                                                  ' Берём показание часов один раз на кадр.
     frameDeltaSeconds = currentFrameTime - previousFrameTime                                    ' Считаем время, прошедшее с предыдущего кадра.
     previousFrameTime = currentFrameTime                                                        ' Сохраняем показание для следующего кадра.
     IF frameDeltaSeconds < 0 THEN
-        frameDeltaSeconds = 0                                                                  ' TIMER сбрасывается в полночь, поэтому отрицательное время игнорируем.
+        frameDeltaSeconds = 0                                                                  ' Защитная проверка отрицательного интервала.
     END IF
     IF frameDeltaSeconds > MAX_FRAME_DELTA_SECONDS THEN
-        frameDeltaSeconds = MAX_FRAME_DELTA_SECONDS                                             ' Ограничиваем скачки часов и возврат после блокировки окна.
+        frameDeltaSeconds = MAX_FRAME_DELTA_SECONDS                                             ' Ограничиваем длительные задержки между кадрами.
     END IF
 
     IF CalibrationHotKeyPressed("K") THEN                                                       ' Если нажали K или k...

@@ -13,10 +13,10 @@ Import maze_render
 
 Private Dim exitRequested As Boolean = False                                                            ' Флаг ручного выхода из программы по ESC.
 Private Dim paused As Boolean = False                                                                   ' Флаг паузы: TRUE означает, что игра временно остановлена.
-Private Dim previousFrameTime As Double = 0                                                             ' Предыдущее показание часов для ограниченного шага симуляции.
+Private Dim previousFrameTime As Double = 0                                                             ' Предыдущее показание монотонного счётчика для ограниченного шага симуляции.
 Private Dim frameDeltaSeconds As Double = 0                                                            ' Время между показами кадра после проверки скачков часов.
 Private Dim simulationAccumulator As Double = 0                                                        ' Накопленное время для независимых от отрисовки шагов игры.
-Private Dim currentFrameTime As Double = 0                                                             ' Текущее показание TIMER для расчёта прошедшего времени.
+Private Dim currentFrameTime As Double = 0                                                             ' Текущее показание ELAPSEDSECONDS для расчёта прошедшего времени.
 
 ' #endregion
 
@@ -33,7 +33,7 @@ Else                                                                            
     exitRequested = True                                                                        ' Не запускаем перемещение по некорректной схеме.
 End If                                                                                          ' Завершаем обработку результата проверки карты.
 
-previousFrameTime = Timer()                                                                     ' Запоминаем начало измерения игрового времени.
+previousFrameTime = ELAPSEDSECONDS()                                                                     ' Запоминаем начало измерения игрового времени.
 simulationAccumulator = FIXED_STEP_SECONDS                                                     ' Первый шаг симуляции доступен сразу.
 
 Smooth On
@@ -44,14 +44,14 @@ Do While Not exitRequested                                                      
     Beginframe                                                                                  ' Начинаем новый кадр современного графического холста.
     ClearGameFrame()                                                                        ' Очищаем фон кадра перед рисованием.
 
-    currentFrameTime = Timer()                                                                  ' Берём показание часов один раз на кадр.
+    currentFrameTime = ELAPSEDSECONDS()                                                                  ' Берём показание часов один раз на кадр.
     frameDeltaSeconds = currentFrameTime - previousFrameTime                                    ' Считаем время, прошедшее с предыдущего кадра.
     previousFrameTime = currentFrameTime                                                        ' Сохраняем показание для следующего кадра.
     If frameDeltaSeconds < 0 Then
-        frameDeltaSeconds = 0                                                                  ' TIMER сбрасывается в полночь, поэтому отрицательное время игнорируем.
+        frameDeltaSeconds = 0                                                                  ' Защитная проверка отрицательного интервала.
     End If
     If frameDeltaSeconds > MAX_FRAME_DELTA_SECONDS Then
-        frameDeltaSeconds = MAX_FRAME_DELTA_SECONDS                                             ' Ограничиваем скачки часов и возврат после блокировки окна.
+        frameDeltaSeconds = MAX_FRAME_DELTA_SECONDS                                             ' Ограничиваем длительные задержки между кадрами.
     End If
 
     ' Переключение калибровки не раскрывает её таблицы и внутренние сообщения.

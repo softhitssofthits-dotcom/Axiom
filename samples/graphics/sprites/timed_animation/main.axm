@@ -6,17 +6,17 @@ DIM count AS INTEGER = SPRITECOUNT(sheet)
 IF count > 0 THEN
     CANVAS 320, 192
     SMOOTH OFF
-    DIM previousTime AS DOUBLE = TIMER()
+    DIM previousTime AS DOUBLE = ELAPSEDSECONDS()
     DIM currentTime AS DOUBLE
     DIM delta AS DOUBLE
     DIM elapsed AS DOUBLE = 0
     DIM elapsedMs AS LONG
     DIM paused AS BOOLEAN = FALSE
     DO
-        currentTime = TIMER()
+        currentTime = ELAPSEDSECONDS()
         delta = currentTime - previousTime
         previousTime = currentTime
-        ' TIMER — местное время; скачки часов не должны резко менять кадр.
+        ' Монотонное время не зависит от системных часов; длительные задержки игнорируем.
         IF delta < 0 OR delta > 0.25 THEN delta = 0
         IF KEYPRESS("SPACE") THEN paused = NOT paused
         IF KEYPRESS("R") THEN
@@ -31,7 +31,10 @@ IF count > 0 THEN
         DRAWSPRITE sheet, FrameAt(elapsedMs, 0, count, 250, TRUE), 196, 36, 64, 64
         DRAWTEXT "100 мс", 48, 110, RGB(240, 240, 240)
         DRAWTEXT "250 мс", 196, 110, RGB(240, 240, 240)
-        IF paused THEN DRAWTEXT "Пауза", 12, 144, RGB(240, 220, 100)
+        IF paused THEN
+            FILLRECT 12, 144, 8, 8, RGB(240, 220, 100)
+            DRAWTEXT "Пауза", 24, 144, RGB(240, 220, 100)
+        END IF
         DRAWTEXT "Пробел / R / ESC", 12, 166, RGB(190, 200, 220)
         PRESENT
         SLEEP 16
