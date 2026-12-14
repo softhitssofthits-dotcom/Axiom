@@ -1,143 +1,123 @@
-' maze_world — карта, стартовые клетки и однократный сбор точек.
-' Единую программу запускает main.axm; этот файл не запускает игровой цикл при импорте.
-' PUBLIC обозначает договор с соседними модулями; PRIVATE сохраняет внутреннее состояние.
-
-Import maze_config
+' maze_world — логическая карта Tiled, стартовые клетки и однократный сбор точек.
+' Рисунок и поправки координат находятся в maze_render и maze_calibration.
+IMPORT maze_config
 
 ' #region Закрытое состояние карты
 
-Private Dim maze[1 To MAZE_ROWS] As String                                                              ' Массив строк, в котором хранится логическая карта лабиринта.
-Private Dim mazeCols As Integer = 0                                                                     ' Количество столбцов логической карты, вычисляется после загрузки.
-Private Dim playerStartCol As Integer                                                                   ' Стартовый столбец героя на логической сетке.
-Private Dim playerStartRowValue As Integer                                                                   ' Стартовая строка героя на логической сетке.
-Private Dim ghostStartCol As Integer                                                                    ' Стартовый столбец призрака на логической сетке.
-Private Dim ghostStartRowValue As Integer                                                                    ' Стартовая строка призрака на логической сетке.
-Private Dim pelletsLeft As Integer                                                                      ' Сколько точек осталось на карте.
-Private Dim mazeErrorMessage As String = ""                                                            ' Ошибка структуры карты не допускает запуск игровой логики.
+PRIVATE DIM maze AS TILEMAP
+PRIVATE DIM logicLayer AS INTEGER
+PRIVATE DIM mazeCols AS INTEGER
+PRIVATE DIM playerStartCol AS INTEGER
+PRIVATE DIM playerStartRowValue AS INTEGER
+PRIVATE DIM ghostStartCol AS INTEGER
+PRIVATE DIM ghostStartRowValue AS INTEGER
+PRIVATE DIM pelletsLeft AS INTEGER
+PRIVATE DIM mazeErrorMessage AS STRING = ""
 
 ' #endregion
 
-' #region Создание и проверка карты
+' #region Загрузка и проверка карты
 
-' InitMaze — Процедура загружает текстовую карту и стартовые метки.
-Public Sub InitMaze()                                                                                  ' Процедура загружает текстовую карту и стартовые метки.
-    maze[1] = "############################"                                                    ' Верхняя рамка лабиринта.
-    maze[2] = "############################"                                                    ' Вторая верхняя строка рамки.
-    maze[3] = "############################"                                                    ' Третья верхняя строка рамки.
-    maze[4] = "############################"                                                    ' Четвёртая верхняя строка рамки.
-    maze[5] = "#o...........##...........o#"                                                    ' Верхний длинный коридор с крупными точками по краям.
-    maze[6] = "#.####.#####.##.#####.####.#"                                                    ' Верхний блок коридоров и стен.
-    maze[7] = "#.####.#####.##.#####.####.#"                                                    ' Следующая строка той же геометрии.
-    maze[8] = "#.####.#####.##.#####.####.#"                                                    ' Ещё одна строка верхней геометрии.
-    maze[9] = "#..........................#"                                                    ' Длинный свободный верхний горизонтальный проход.
-    maze[10] = "#.####.##.########.##.####.#"                                                   ' Коридоры вокруг верхнего центрального блока.
-    maze[11] = "#.####.##.########.##.####.#"                                                   ' Повтор геометрии предыдущей строки.
-    maze[12] = "#......##....##....##......#"                                                   ' Несколько разветвлений перед домиком.
-    maze[13] = "######.#####.##.#####.######"                                                   ' Верхняя рамка вокруг центральной зоны.
-    maze[14] = "######.#####.##.#####.######"                                                   ' Ещё одна строка рамки центральной зоны.
-    maze[15] = "######.##..........##.######"                                                   ' Коридор над центральным домиком.
-    maze[16] = "######.##.########.##.######"                                                   ' Верхняя стенка домика призраков.
-    maze[17] = "######.##.########.##.######"                                                   ' Нижняя стенка домика призраков.
-    maze[18] = "..........########.........."                                                   ' Горизонтальный туннель сквозь середину карты.
-    maze[19] = "######.##.########.##.######"                                                   ' Симметричная нижняя часть после туннеля.
-    maze[20] = "######.##.########.##.######"                                                   ' Повтор геометрии над стартовой зоной призрака.
-    maze[21] = "######.##.....G....##.######"                                                   ' Строка со стартом призрака.
-    maze[22] = "######.##.########.##.######"                                                   ' Нижняя часть центральной зоны.
-    maze[23] = "######.##.########.##.######"                                                   ' Повтор этой геометрии.
-    maze[24] = "#............##............#"                                                   ' Длинный средний горизонтальный коридор.
-    maze[25] = "#.####.#####.##.#####.####.#"                                                   ' Нижний блок развилок.
-    maze[26] = "#.####.#####.##.#####.####.#"                                                   ' Повтор нижнего блока развилок.
-    maze[27] = "#o..##.......P........##..o#"                                                   ' Строка старта героя и крупных нижних точек.
-    maze[28] = "###.##.##.########.##.##.###"                                                   ' Нижние узкие коридоры и центральный блок.
-    maze[29] = "###.##.##.########.##.##.###"                                                   ' Повтор предыдущей строки.
-    maze[30] = "#......##....##....##......#"                                                   ' Нижние разветвления перед последним коридором.
-    maze[31] = "#.##########.##.##########.#"                                                   ' Предпоследняя рамка нижней части.
-    maze[32] = "#.##########.##.##########.#"                                                   ' Повтор предпоследней рамки.
-    maze[33] = "#..........................#"                                                   ' Нижний длинный коридор с точками.
-    maze[34] = "############################"                                                   ' Нижняя рамка лабиринта.
-    maze[35] = "############################"                                                   ' Предпоследняя строка нижней рамки.
-    maze[36] = "############################"                                                   ' Последняя строка нижней рамки.
+PUBLIC SUB InitMaze()
+    ' Сначала сбрасываем состояние; отказ не должен оставлять старую игровую карту.
+    mazeCols = 0
+    logicLayer = 0
+    pelletsLeft = 0
+    playerStartCol = 0
+    playerStartRowValue = 0
+    ghostStartCol = 0
+    ghostStartRowValue = 0
+    mazeErrorMessage = ""
+    TRY
+        maze = LOADTILEMAP("maze_level.tmj")
+    CATCH err
+        mazeErrorMessage = "Не удалось загрузить maze_level.tmj: " & err.Code
+        RETURN
+    END TRY
+    IF NOT ValidateMaze() THEN
+        logicLayer = 0
+        RETURN
+    END IF
+    mazeCols = MAPWIDTH(maze)
+    FOR rowIndex = 1 TO MAZE_ROWS
+        FOR columnIndex = 1 TO mazeCols
+            DIM tileIndex AS INTEGER = MAPTILE(maze, logicLayer, columnIndex, rowIndex)
+            IF tileIndex = 2 OR tileIndex = 3 THEN pelletsLeft = pelletsLeft + 1
+        NEXT
+    NEXT
+END SUB
 
-    If Not ValidateMaze() Then                                                                  ' Проверяем строки до подсчёта точек и чтения маркеров.
-        Return                                                                                  ' Не индексируем карту, если проверка завершилась ошибкой.
-    End If                                                                                      ' Продолжаем только с корректной схемой.
-    pelletsLeft = 0                                                                             ' Перед пересчётом начинаем с нуля точек.
-
-    Dim tileText As String                                                                      ' Символ текущей клетки карты.
-
-    For rowIndex = 1 To MAZE_ROWS                                                               ' Проходим все строки карты.
-        For columnIndex = 1 To MAZE_COLUMNS                                                     ' Проходим все столбцы в текущей строке.
-            tileText = Mid(maze[rowIndex], columnIndex, 1)                                      ' Берём один символ из текущей клетки карты.
-
-            If tileText = "." Or tileText = "o" Then                                            ' Если клетка содержит обычную или крупную точку...
-                pelletsLeft = pelletsLeft + 1                                                   ' ...увеличиваем общий счётчик точек.
-            End If                                                                              ' Завершаем подсчёт точки.
-
-            If tileText = "P" Then                                                              ' Если нашли старт героя...
-                playerStartCol = columnIndex                                                    ' ...запоминаем его столбец.
-                playerStartRowValue = rowIndex                                                       ' ...запоминаем его строку.
-                maze[rowIndex] = ReplaceCell(maze[rowIndex], columnIndex, " ")                  ' ...и очищаем клетку, чтобы герой не считался стеной или точкой.
-            End If                                                                              ' Завершаем обработку старта героя.
-
-            If tileText = "G" Then                                                              ' Если нашли старт призрака...
-                ghostStartCol = columnIndex                                                     ' ...запоминаем его столбец.
-                ghostStartRowValue = rowIndex                                                        ' ...запоминаем его строку.
-                maze[rowIndex] = ReplaceCell(maze[rowIndex], columnIndex, " ")                  ' ...и очищаем логическую клетку карты.
-            End If                                                                              ' Завершаем обработку старта призрака.
-        Next                                                                                    ' Переходим к следующему столбцу.
-    Next                                                                                        ' Переходим к следующей строке.
-End Sub                                                                                         ' Завершаем инициализацию карты.
-' ValidateMaze — Функция проверяет размеры, символы и стартовые метки карты.
-Private Function ValidateMaze() As Boolean                                                             ' Функция проверяет размеры, символы и стартовые метки карты.
-    Dim rowLength As Integer                                                                    ' Фактическая ширина текущей строки.
-    Dim playerCount As Integer = 0                                                              ' Число меток старта героя.
-    Dim ghostCount As Integer = 0                                                               ' Число меток старта призрака.
-    Dim tileText As String                                                                      ' Символ текущей клетки.
-
-    mazeErrorMessage = ""                                                                      ' Перед проверкой убираем возможную старую ошибку.
-    mazeCols = Len(maze[1])                                                                     ' Фиксируем ширину первой строки.
-    If mazeCols <> MAZE_COLUMNS Then                                                            ' Константа размеров должна совпадать с картой.
-        mazeErrorMessage = "ожидалось " + Str(MAZE_COLUMNS) + " столбцов, найдено " + Str(mazeCols) + "."
-        Return False                                                                            ' Не запускаем логику на карте неверной ширины.
-    End If                                                                                      ' Завершаем проверку ширины первой строки.
-
-    For rowIndex = 1 To MAZE_ROWS                                                               ' Проверяем все строки до обхода клеток.
-        rowLength = Len(maze[rowIndex])                                                         ' Получаем фактическую длину строки.
-        If rowLength <> MAZE_COLUMNS Then                                                       ' Все строки должны иметь одну ширину.
-            mazeErrorMessage = "строка " + Str(rowIndex) + " имеет ширину " + Str(rowLength) + "."
-            Return False                                                                        ' Возвращаем ошибку до индексирования клетки.
-        End If                                                                                  ' Завершаем проверку длины строки.
-
-        For columnIndex = 1 To MAZE_COLUMNS                                                     ' Проверяем каждый символ строки.
-            tileText = Mid(maze[rowIndex], columnIndex, 1)                                      ' Читаем одну клетку карты.
-            If tileText = "P" Then
-                playerCount = playerCount + 1                                                   ' Считаем старт героя.
-            End If
-            If tileText = "G" Then
-                ghostCount = ghostCount + 1                                                     ' Считаем старт призрака.
-            End If
-            If tileText <> "#" And tileText <> "." And tileText <> "o" And tileText <> "P" And tileText <> "G" And tileText <> " " Then
-                mazeErrorMessage = "неизвестный символ в строке " + Str(rowIndex) + ", столбце " + Str(columnIndex) + "."
-                Return False                                                                    ' Неизвестные знаки нельзя считать проходимыми клетками.
-            End If                                                                              ' Завершаем проверку допустимого символа.
-        Next                                                                                    ' Переходим к следующему столбцу.
-    Next                                                                                        ' Переходим к следующей строке.
-
-    If playerCount <> 1 Then                                                                    ' Для запуска нужна ровно одна метка игрока.
-        mazeErrorMessage = "карта должна содержать ровно одну метку P; найдено " + Str(playerCount) + "."
-        Return False                                                                            ' Не выбираем произвольную стартовую клетку.
-    End If                                                                                      ' Завершаем проверку старта героя.
-    If ghostCount <> 1 Then                                                                     ' Для запуска нужна ровно одна метка призрака.
-        mazeErrorMessage = "карта должна содержать ровно одну метку G; найдено " + Str(ghostCount) + "."
-        Return False                                                                            ' Не выбираем произвольную стартовую клетку.
-    End If                                                                                      ' Завершаем проверку старта призрака.
-
-    Return True                                                                                 ' Карта имеет ожидаемую форму и символы.
-End Function                                                                                    ' Завершаем проверку карты.
+PRIVATE FUNCTION ValidateMaze() AS BOOLEAN
+    mazeErrorMessage = "Неверная структура maze_level.tmj."
+    IF MAPWIDTH(maze) <> MAZE_COLUMNS OR MAPHEIGHT(maze) <> MAZE_ROWS THEN RETURN FALSE
+    IF MAPTILEWIDTH(maze) <> TILE OR MAPTILEHEIGHT(maze) <> TILE OR MAPTILESETCOUNT(maze) <> 1 THEN RETURN FALSE
+    DIM markersLayer AS INTEGER = 0
+    FOR layerIndex = 1 TO MAPLAYERCOUNT(maze)
+        SELECT CASE MAPLAYERPROPERTY(maze, layerIndex, "role")
+            CASE "logic"
+                IF logicLayer <> 0 OR MAPLAYERTYPE(maze, layerIndex) <> "TILE" THEN RETURN FALSE
+                logicLayer = layerIndex
+            CASE "markers"
+                IF markersLayer <> 0 OR MAPLAYERTYPE(maze, layerIndex) <> "OBJECT" THEN RETURN FALSE
+                markersLayer = layerIndex
+        END SELECT
+    NEXT
+    IF logicLayer = 0 OR markersLayer = 0 THEN RETURN FALSE
+    FOR rowIndex = 1 TO MAZE_ROWS
+        FOR columnIndex = 1 TO MAZE_COLUMNS
+            DIM tileIndex AS INTEGER = MAPTILE(maze, logicLayer, columnIndex, rowIndex)
+            IF tileIndex < 0 OR tileIndex > 3 OR MAPTILEFLAGS(maze, logicLayer, columnIndex, rowIndex) <> 0 THEN RETURN FALSE
+            SELECT CASE tileIndex
+                CASE 1
+                    IF MAPTILEPROPERTY(maze, logicLayer, columnIndex, rowIndex, "cell") <> "wall" THEN RETURN FALSE
+                CASE 2
+                    IF MAPTILEPROPERTY(maze, logicLayer, columnIndex, rowIndex, "cell") <> "pellet" THEN RETURN FALSE
+                CASE 3
+                    IF MAPTILEPROPERTY(maze, logicLayer, columnIndex, rowIndex, "cell") <> "power" THEN RETURN FALSE
+            END SELECT
+        NEXT
+    NEXT
+    DIM pCol AS INTEGER = 0
+    DIM pRow AS INTEGER = 0
+    DIM gCol AS INTEGER = 0
+    DIM gRow AS INTEGER = 0
+    FOR objectIndex = 1 TO MAPOBJECTCOUNT(maze, markersLayer)
+        DIM role AS STRING = MAPOBJECTCLASS(maze, markersLayer, objectIndex)
+        IF role = "player" OR role = "ghost" THEN
+            IF MAPOBJECTKIND(maze, markersLayer, objectIndex) <> "POINT" THEN RETURN FALSE
+            DIM x AS DOUBLE = MAPOBJECTX(maze, markersLayer, objectIndex)
+            DIM y AS DOUBLE = MAPOBJECTY(maze, markersLayer, objectIndex)
+            DIM col AS INTEGER = MAPCOLUMN(maze, 0, x)
+            DIM cellRow AS INTEGER = MAPROW(maze, 0, y)
+            IF col < 1 OR col > MAZE_COLUMNS OR cellRow < 1 OR cellRow > MAZE_ROWS THEN RETURN FALSE
+            IF x <> MAPWORLDX(maze, 0, col) OR y <> MAPWORLDY(maze, 0, cellRow) THEN RETURN FALSE
+            IF MAPTILE(maze, logicLayer, col, cellRow) <> 0 THEN RETURN FALSE
+            IF role = "player" THEN
+                IF pCol <> 0 THEN RETURN FALSE
+                pCol = col
+                pRow = cellRow
+            ELSE
+                IF gCol <> 0 THEN RETURN FALSE
+                gCol = col
+                gRow = cellRow
+            END IF
+        END IF
+    NEXT
+    IF pCol = 0 OR gCol = 0 THEN RETURN FALSE
+    IF pCol = gCol AND pRow = gRow THEN RETURN FALSE
+    playerStartCol = pCol
+    playerStartRowValue = pRow
+    ghostStartCol = gCol
+    ghostStartRowValue = gRow
+    mazeErrorMessage = ""
+    RETURN TRUE
+END FUNCTION
 
 ' #endregion
 
 ' #region Чтение и изменение клеток
+
+' Открытые функции сохраняют прежний договор для всех модулей игры.
 
 ' MazeColumns возвращает значение для чтения; состояние карты остаётся закрытым.
 Public Function MazeColumns() As Integer
@@ -185,46 +165,32 @@ Public Function WorldHeightPixels() As Integer
 End Function
 
 
-' TakePellet принимает строку и столбец клетки. Только этот модуль изменяет карту.
-' Возвращает 10/50 очков за снятую точку, либо 0; повторный сбор не уменьшает остаток.
-Public Function TakePellet(rowIndex As Integer, columnIndex As Integer) As Integer
-    Dim cell As String = CellAt(rowIndex, columnIndex)
-    Dim points As Integer = 0
-    If cell = "." Then points = 10
-    If cell = "o" Then points = 50
-    If points <> 0 Then
-        maze[rowIndex] = ReplaceCell(maze[rowIndex], columnIndex, " ")
+PUBLIC FUNCTION TakePellet(rowIndex AS INTEGER, columnIndex AS INTEGER) AS INTEGER
+    DIM cell AS STRING = CellAt(rowIndex, columnIndex)
+    DIM points AS INTEGER = 0
+    IF cell = "." THEN points = 10
+    IF cell = "o" THEN points = 50
+    IF points <> 0 THEN
+        SETMAPTILE maze, logicLayer, columnIndex, rowIndex, 0, 0
         pelletsLeft = pelletsLeft - 1
-    End If
-    Return points
-End Function
-' CellAt — Функция безопасно читает символ клетки карты.
-Public Function CellAt(rowIndex As Integer, columnIndex As Integer) As String                          ' Функция безопасно читает символ клетки карты.
-    If rowIndex < 1 Or rowIndex > MAZE_ROWS Then                                                 ' Если строка вышла за карту...
-        Return "#"                                                                              ' ...возвращаем стену как безопасный барьер.
-    End If                                                                                      ' Завершаем проверку строки.
+    END IF
+    RETURN points
+END FUNCTION
 
-    If columnIndex < 1 Or columnIndex > mazeCols Then                                           ' Если столбец вышел за карту...
-        Return "#"                                                                              ' ...тоже возвращаем стену.
-    End If                                                                                      ' Завершаем проверку столбца.
+PUBLIC FUNCTION CellAt(rowIndex AS INTEGER, columnIndex AS INTEGER) AS STRING
+    IF rowIndex < 1 OR rowIndex > MAZE_ROWS OR columnIndex < 1 OR columnIndex > mazeCols THEN RETURN "#"
+    SELECT CASE MAPTILE(maze, logicLayer, columnIndex, rowIndex)
+        CASE 1
+            RETURN "#"
+        CASE 2
+            RETURN "."
+        CASE 3
+            RETURN "o"
+        CASE ELSE
+            RETURN " "
+    END SELECT
+END FUNCTION
 
-    Return Mid(maze[rowIndex], columnIndex, 1)                                                  ' Возвращаем один символ из нужной клетки карты.
-End Function                                                                                    ' Завершаем чтение клетки.
-' ReplaceCell — Функция заменяет один символ в строке карты.
-Private Function ReplaceCell(lineText As String, position As Integer, replacement As String) As String  ' Функция заменяет один символ в строке карты.
-    Dim leftPart As String = ""                                                                 ' Левая часть строки до изменяемой позиции.
-    Dim rightPart As String = ""                                                                ' Правая часть строки после изменяемой позиции.
-
-    If position > 1 Then                                                                        ' Если слева что-то есть...
-        leftPart = Left(lineText, position - 1)                                                 ' ...берём левую часть строки.
-    End If                                                                                      ' Завершаем выделение левой части.
-
-    If position < Len(lineText) Then                                                            ' Если справа что-то есть...
-        rightPart = Mid(lineText, position + 1, Len(lineText) - position)                       ' ...берём правую часть строки.
-    End If                                                                                      ' Завершаем выделение правой части.
-
-    Return leftPart + replacement + rightPart                                                   ' Склеиваем обновлённую строку обратно.
-End Function                                                                                    ' Завершаем замену символа.
 
 ' #endregion
 

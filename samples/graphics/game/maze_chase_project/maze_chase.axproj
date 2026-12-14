@@ -7,6 +7,8 @@
   ],
   "assets": [
     "art/**",
+    "maze_level.tmj",
+    "maze_logic_tiles.png",
     "maze_chase_pellet_calibration.txt"
   ],
   "exclude": []
