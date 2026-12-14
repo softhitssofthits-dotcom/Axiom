@@ -939,6 +939,9 @@ public sealed partial class BytecodeVm
             return;
         }
 
+        // Ограниченный буфер переиспользуется только после синхронной передачи хосту.
+        var batch = _host.SupportsImageBatch ? new GraphicsImageDraw[GraphicsImageDraw.BatchLimit] : null;
+        var count = 0;
         TilemapRenderSupport.VisitCells(
             tilemap.RenderOrder,
             range,
@@ -953,8 +956,24 @@ public sealed partial class BytecodeVm
                 var tileset = tilemap.GetTileset1Based(cell.TilesetIndex).Tileset;
                 var tileX = checked(range.AdjustedOriginX + ((long)column * tilemap.TileWidth) + tileset.TileOffsetX);
                 var tileY = checked(range.AdjustedOriginY + ((long)row * tilemap.TileHeight) + tileset.TileOffsetY);
-                TilemapRenderSupport.DrawTile(_host, tileset, cell.TileIndex, cell.Flags, tileX, tileY, _tileTransformCache ??= []);
+                var cache = _tileTransformCache ??= [];
+                if (batch is null)
+                {
+                    TilemapRenderSupport.DrawTile(_host, tileset, cell.TileIndex, cell.Flags, tileX, tileY, cache);
+                    return;
+                }
+
+                batch[count++] = TilemapRenderSupport.CreateTileDraw(tileset, cell.TileIndex, cell.Flags, tileX, tileY, cache);
+                if (count == batch.Length)
+                {
+                    _host.DrawImageBatch(batch);
+                    count = 0;
+                }
             });
+        if (batch is not null && count != 0)
+        {
+            _host.DrawImageBatch(batch.AsMemory(0, count));
+        }
     }
 
     private RuntimeValue EvaluateLoadImageBuiltin(string path, TextLocation location)

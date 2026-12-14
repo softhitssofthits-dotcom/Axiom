@@ -14,6 +14,21 @@ public enum TextBackgroundMode
     Transparent
 }
 
+/// <summary>Снимок одной команды изображения; внутренний договор графических хостов.</summary>
+public readonly record struct GraphicsImageDraw(
+    RuntimeImageValue Image, int SourceX, int SourceY, int SourceWidth, int SourceHeight,
+    long X, long Y, int Width, int Height, bool WholeImage = false)
+{
+    // Ограничивает время одной синхронной доставки на поток-владелец.
+    public const int BatchLimit = 64;
+
+    public void Draw(IGraphicsHost host)
+    {
+        if (WholeImage) host.DrawImage(Image, X, Y, Width, Height);
+        else host.DrawImageRegion(Image, SourceX, SourceY, SourceWidth, SourceHeight, X, Y, Width, Height);
+    }
+}
+
 public interface IGraphicsHost
 {
     bool IsScreenActive => false;
@@ -222,6 +237,15 @@ public interface IGraphicsHost
 
     void DrawImageRegion(RuntimeImageValue image, int sourceX, int sourceY, int sourceWidth, int sourceHeight, long x, long y, int width, int height)
     {
+    }
+
+    // Необязательный путь: буфер заимствован только до возврата метода.
+    // Хост обязан сохранить порядок и не удерживать изменяемую память.
+    bool SupportsImageBatch => false;
+
+    void DrawImageBatch(ReadOnlyMemory<GraphicsImageDraw> batch)
+    {
+        foreach (var draw in batch.Span) draw.Draw(this);
     }
 
     void DrawSprite(RuntimeSpriteValue sprite, int frame, long x, long y, int width, int height)

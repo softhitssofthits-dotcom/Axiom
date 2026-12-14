@@ -26,23 +26,26 @@ internal static class TilemapRenderSupport
         long y,
         Dictionary<TileTransformCacheKey, RuntimeImageValue> transformCache)
     {
+        CreateTileDraw(tileset, tileIndex, flags, x, y, transformCache).Draw(host);
+    }
+
+    public static GraphicsImageDraw CreateTileDraw(
+        RuntimeTilesetValue tileset,
+        int tileIndex,
+        RuntimeTilemapFlipFlags flags,
+        long x,
+        long y,
+        Dictionary<TileTransformCacheKey, RuntimeImageValue> transformCache)
+    {
         if (flags == RuntimeTilemapFlipFlags.None)
         {
-            host.DrawImageRegion(
-                tileset.Image,
-                tileset.GetTileLeft(tileIndex),
-                tileset.GetTileTop(tileIndex),
-                tileset.TileWidth,
-                tileset.TileHeight,
-                x,
-                y,
-                tileset.TileWidth,
-                tileset.TileHeight);
-            return;
+            return new GraphicsImageDraw(tileset.Image,
+                tileset.GetTileLeft(tileIndex), tileset.GetTileTop(tileIndex),
+                tileset.TileWidth, tileset.TileHeight, x, y, tileset.TileWidth, tileset.TileHeight);
         }
 
         var image = GetOrCreateTransformedTileImage(tileset, tileIndex, flags, transformCache);
-        host.DrawImage(image, x, y, image.Width, image.Height);
+        return new GraphicsImageDraw(image, 0, 0, image.Width, image.Height, x, y, image.Width, image.Height, WholeImage: true);
     }
 
     public static bool TryCreateVisibleRange(

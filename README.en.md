@@ -8,9 +8,9 @@
 
 <p align="center"><strong>BASIC-inspired syntax, strict types, and a dedicated development environment.</strong></p>
 
-![version](https://img.shields.io/badge/version-0.12.54-blue)
-![compiler](https://img.shields.io/badge/Compiler%20%2F%20CLI-0.17.35-blueviolet)
-![IDE](https://img.shields.io/badge/IDE-0.16.33-green)
+![version](https://img.shields.io/badge/version-0.12.55-blue)
+![compiler](https://img.shields.io/badge/Compiler%20%2F%20CLI-0.17.36-blueviolet)
+![IDE](https://img.shields.io/badge/IDE-0.16.34-green)
 ![platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 ![status](https://img.shields.io/badge/status-early%20preview-orange)
 ![license](https://img.shields.io/badge/license-MIT-blue)
@@ -156,7 +156,7 @@ If you like BASIC, I welcome feedback and suggestions. A bug report, a small exa
 
 ## Project status
 
-Axiom is in early development. Current versions: language `0.12.54`, compiler `0.17.35`, IDE `0.16.33`. Windows is the primary platform. The language and IDE are still evolving; a portable distribution and support for other platforms have not been announced.
+Axiom is in early development. Current versions: language `0.12.55`, compiler `0.17.36`, IDE `0.16.34`. Windows is the primary platform. The language and IDE are still evolving; a portable distribution and support for other platforms have not been announced.
 
 ## License
 

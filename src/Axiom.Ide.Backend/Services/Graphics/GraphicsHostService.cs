@@ -1153,6 +1153,38 @@ public sealed partial class GraphicsHostService : ViewModelBase, IGraphicsHost
         });
     }
 
+    public bool SupportsImageBatch => true;
+
+    public void DrawImageBatch(ReadOnlyMemory<GraphicsImageDraw> batch)
+    {
+        // Очередь DirectX по-прежнему содержит отдельные команды. Перед каждым
+        // ограниченным пакетом InvokeOnDispatcher ожидает место вне владельца.
+        for (var start = 0; start < batch.Length; start += GraphicsImageDraw.BatchLimit)
+        {
+            var chunk = batch.Slice(start, Math.Min(GraphicsImageDraw.BatchLimit, batch.Length - start));
+            InvokeOnDispatcher(() =>
+            {
+                foreach (var draw in chunk.Span)
+                {
+                    if (!_isCanvasActive)
+                    {
+                        // Поверхность могла закрыться между пакетами.
+                        draw.Draw(this);
+                    }
+                    else if (draw.WholeImage)
+                    {
+                        DrawImageOnCanvas(draw.Image, draw.X, draw.Y, draw.Width, draw.Height);
+                    }
+                    else
+                    {
+                        DrawImageRegionOnCanvas(draw.Image, draw.SourceX, draw.SourceY, draw.SourceWidth,
+                            draw.SourceHeight, draw.X, draw.Y, draw.Width, draw.Height);
+                    }
+                }
+            });
+        }
+    }
+
     public void DrawImageRegion(RuntimeImageValue image, int sourceX, int sourceY, int sourceWidth, int sourceHeight, long x, long y, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(image);

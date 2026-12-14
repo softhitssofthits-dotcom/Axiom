@@ -443,6 +443,16 @@ internal sealed class ExecutionRuntimeHostAdapter : IRuntimeHost, IReversibleOut
         }
     }
 
+    public bool SupportsImageBatch => _inputProvider is IGraphicsHost graphicsHost && graphicsHost.SupportsImageBatch;
+
+    public void DrawImageBatch(ReadOnlyMemory<GraphicsImageDraw> batch)
+    {
+        if (_inputProvider is IGraphicsHost graphicsHost)
+        {
+            graphicsHost.DrawImageBatch(batch);
+        }
+    }
+
     public bool SetTextViewport(int topRow, int bottomRow) =>
         _inputProvider is IGraphicsHost graphicsHost &&
         graphicsHost.SetTextViewport(topRow, bottomRow);

@@ -298,6 +298,11 @@ public sealed partial class ProgramConsoleService : ViewModelBase, IProgramConso
     public void DrawImageRegion(RuntimeImageValue image, int sourceX, int sourceY, int sourceWidth, int sourceHeight, long x, long y, int width, int height) =>
         _graphicsHostService.DrawImageRegion(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height);
 
+    public bool SupportsImageBatch => _graphicsHostService.SupportsImageBatch;
+
+    public void DrawImageBatch(ReadOnlyMemory<GraphicsImageDraw> batch) =>
+        _graphicsHostService.DrawImageBatch(batch);
+
     public void WriteGraphicsText(string text, bool newLine) =>
         _graphicsHostService.WriteGraphicsText(text, newLine);
 

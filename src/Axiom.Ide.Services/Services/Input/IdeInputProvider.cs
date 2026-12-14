@@ -386,6 +386,16 @@ internal sealed class IdeInputProvider : IInputProvider, IKeyboardInputProvider,
         }
     }
 
+    public bool SupportsImageBatch => _promptService is IGraphicsHost graphicsHost && graphicsHost.SupportsImageBatch;
+
+    public void DrawImageBatch(ReadOnlyMemory<GraphicsImageDraw> batch)
+    {
+        if (_promptService is IGraphicsHost graphicsHost)
+        {
+            graphicsHost.DrawImageBatch(batch);
+        }
+    }
+
     public bool SetTextViewport(int topRow, int bottomRow) =>
         _promptService is IGraphicsHost graphicsHost &&
         graphicsHost.SetTextViewport(topRow, bottomRow);
