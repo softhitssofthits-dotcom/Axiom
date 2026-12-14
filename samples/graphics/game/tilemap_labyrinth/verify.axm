@@ -1,0 +1,30 @@
+' Автоматическая проверка той же игровой логики без открытия CANVAS.
+IMPORT tile_world
+PRINT InitWorld()
+PRINT PlayerColumn()
+PRINT PlayerRow()
+PRINT Remaining()
+PRINT MovePlayer(1, 0) ' Стена справа.
+PRINT MovePlayer(0, -1) ' Стена сверху.
+PRINT MovePlayer(1, 1) ' Диагональ запрещена.
+PRINT MovePlayer(0, 1) ' Первая монета.
+PRINT Collected()
+PRINT MovePlayer(0, -1)
+PRINT MovePlayer(0, 1) ' Та же монета уже удалена.
+PRINT Collected()
+PRINT MovePlayer(1, 0)
+PRINT MovePlayer(1, 0)
+PRINT MovePlayer(1, 0)
+PRINT MovePlayer(1, 0)
+PRINT MovePlayer(0, 1) ' Выход без второй монеты.
+PRINT IsWon()
+PRINT MovePlayer(-1, 0)
+PRINT MovePlayer(-1, 0) ' Вторая монета.
+PRINT Collected()
+PRINT Remaining()
+PRINT MovePlayer(1, 0)
+PRINT MovePlayer(1, 0)
+PRINT IsWon()
+PRINT InitWorld() ' Перезагрузка восстанавливает все клетки.
+PRINT Collected()
+PRINT Remaining()

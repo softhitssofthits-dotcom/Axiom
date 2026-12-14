@@ -1,0 +1,126 @@
+' Логика уровня: данные карты Tiled, без собственного графического движка.
+' Этот модуль используется и игрой, и проверочной программой.
+PRIVATE DIM level AS TILEMAP
+PRIVATE DIM walls AS INTEGER
+PRIVATE DIM items AS INTEGER
+PRIVATE DIM objectsLayer AS INTEGER
+PRIVATE DIM heroCol AS INTEGER
+PRIVATE DIM heroRow AS INTEGER
+PRIVATE DIM exitCol AS INTEGER
+PRIVATE DIM exitRow AS INTEGER
+PRIVATE DIM collectedCount AS INTEGER
+PRIVATE DIM itemCount AS INTEGER
+
+PUBLIC FUNCTION InitWorld() AS BOOLEAN
+    level = LOADTILEMAP("level.tmj")
+    walls = 0
+    items = 0
+    objectsLayer = 0
+    collectedCount = 0
+    itemCount = 0
+    heroCol = 0
+    heroRow = 0
+    exitCol = 0
+    exitRow = 0
+
+    ' Смысл слоёв определяют свойства карты, а не их порядок.
+    FOR layerIndex = 1 TO MAPLAYERCOUNT(level)
+        SELECT CASE MAPLAYERPROPERTY(level, layerIndex, "role")
+            CASE "walls"
+                IF walls <> 0 OR MAPLAYERTYPE(level, layerIndex) <> "TILE" THEN RETURN FALSE
+                walls = layerIndex
+            CASE "items"
+                IF items <> 0 OR MAPLAYERTYPE(level, layerIndex) <> "TILE" THEN RETURN FALSE
+                items = layerIndex
+            CASE "markers"
+                IF objectsLayer <> 0 OR MAPLAYERTYPE(level, layerIndex) <> "OBJECT" THEN RETURN FALSE
+                objectsLayer = layerIndex
+        END SELECT
+    NEXT
+    IF walls = 0 OR items = 0 OR objectsLayer = 0 THEN RETURN FALSE
+
+    DIM spawnCount AS INTEGER = 0
+    DIM exitCount AS INTEGER = 0
+    ' Старт и выход хранятся точечными объектами Tiled.
+    FOR objectIndex = 1 TO MAPOBJECTCOUNT(level, objectsLayer)
+        IF MAPOBJECTKIND(level, objectsLayer, objectIndex) = "POINT" THEN
+            SELECT CASE MAPOBJECTCLASS(level, objectsLayer, objectIndex)
+                CASE "spawn"
+                    spawnCount = spawnCount + 1
+                    heroCol = MAPCOLUMN(level, 0, MAPOBJECTX(level, objectsLayer, objectIndex))
+                    heroRow = MAPROW(level, 0, MAPOBJECTY(level, objectsLayer, objectIndex))
+                CASE "exit"
+                    exitCount = exitCount + 1
+                    exitCol = MAPCOLUMN(level, 0, MAPOBJECTX(level, objectsLayer, objectIndex))
+                    exitRow = MAPROW(level, 0, MAPOBJECTY(level, objectsLayer, objectIndex))
+            END SELECT
+        END IF
+    NEXT
+    IF spawnCount <> 1 OR exitCount <> 1 THEN RETURN FALSE
+    IF NOT Walkable(heroCol, heroRow) OR NOT Walkable(exitCol, exitRow) THEN RETURN FALSE
+
+    FOR rowIndex = 1 TO MAPHEIGHT(level)
+        FOR colIndex = 1 TO MAPWIDTH(level)
+            IF MAPTILEPROPERTY(level, items, colIndex, rowIndex, "collectible") = "TRUE" THEN
+                itemCount = itemCount + 1
+            END IF
+        NEXT
+    NEXT
+    RETURN TRUE
+END FUNCTION
+
+PRIVATE FUNCTION Walkable(cellCol AS INTEGER, cellRow AS INTEGER) AS BOOLEAN
+    ' Сначала проверяем пределы, затем свойство тайла стены.
+    IF cellCol < 1 OR cellCol > MAPWIDTH(level) OR cellRow < 1 OR cellRow > MAPHEIGHT(level) THEN RETURN FALSE
+    RETURN MAPTILEPROPERTY(level, walls, cellCol, cellRow, "solid") <> "TRUE"
+END FUNCTION
+
+PUBLIC FUNCTION MovePlayer(dx AS INTEGER, dy AS INTEGER) AS BOOLEAN
+    ' Один ход — одна соседняя клетка; запрещаем диагонали и прыжки.
+    IF ABS(dx) + ABS(dy) <> 1 THEN RETURN FALSE
+    DIM nextCol AS INTEGER = heroCol + dx
+    DIM nextRow AS INTEGER = heroRow + dy
+    IF NOT Walkable(nextCol, nextRow) THEN RETURN FALSE
+    heroCol = nextCol
+    heroRow = nextRow
+    IF MAPTILEPROPERTY(level, items, heroCol, heroRow, "collectible") = "TRUE" THEN
+        SETMAPTILE level, items, heroCol, heroRow, 0, 0
+        collectedCount = collectedCount + 1
+    END IF
+    RETURN TRUE
+END FUNCTION
+
+PUBLIC FUNCTION PlayerColumn() AS INTEGER
+    RETURN heroCol
+END FUNCTION
+
+PUBLIC FUNCTION PlayerRow() AS INTEGER
+    RETURN heroRow
+END FUNCTION
+
+PUBLIC FUNCTION Collected() AS INTEGER
+    RETURN collectedCount
+END FUNCTION
+
+PUBLIC FUNCTION Remaining() AS INTEGER
+    RETURN itemCount - collectedCount
+END FUNCTION
+
+PUBLIC FUNCTION IsWon() AS BOOLEAN
+    RETURN collectedCount = itemCount AND heroCol = exitCol AND heroRow = exitRow
+END FUNCTION
+
+PUBLIC SUB DrawWorld(originX AS INTEGER, originY AS INTEGER)
+    ' Сначала готовые тайловые слои, затем выход и игрок в тех же координатах.
+    DRAWTILEMAP level, originX, originY
+    DIM exitX AS INTEGER = CINT(MAPWORLDX(level, originX, exitCol))
+    DIM exitY AS INTEGER = CINT(MAPWORLDY(level, originY, exitRow))
+    DRAWRECT exitX + 1, exitY + 1, 14, 14, RGB(90, 220, 150)
+    DIM playerX AS INTEGER = CINT(MAPWORLDX(level, originX, heroCol))
+    DIM playerY AS INTEGER = CINT(MAPWORLDY(level, originY, heroRow))
+    IF IsWon() THEN
+        FILLCIRCLE playerX + 8, playerY + 8, 5, RGB(90, 220, 150)
+    ELSE
+        FILLCIRCLE playerX + 8, playerY + 8, 5, RGB(120, 195, 255)
+    END IF
+END SUB

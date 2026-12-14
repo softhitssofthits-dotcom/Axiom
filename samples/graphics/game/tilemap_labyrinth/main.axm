@@ -1,0 +1,40 @@
+' Соберите две монеты и доберитесь до зелёного выхода.
+' Стрелки — один ход, ESC — закрыть игру.
+IMPORT tile_world
+
+IF NOT InitWorld() THEN
+    PRINT "Неверная структура уровня."
+ELSE
+    CANVAS 224, 144
+    SMOOTH OFF
+    DIM running AS BOOLEAN = TRUE
+    DIM moved AS BOOLEAN
+    DO WHILE running
+        IF KEYPRESS("ESC") THEN
+            running = FALSE
+        ELSE
+            IF NOT IsWon() THEN
+                IF KEYPRESS("LEFT") THEN
+                    moved = MovePlayer(-1, 0)
+                ELSEIF KEYPRESS("RIGHT") THEN
+                    moved = MovePlayer(1, 0)
+                ELSEIF KEYPRESS("UP") THEN
+                    moved = MovePlayer(0, -1)
+                ELSEIF KEYPRESS("DOWN") THEN
+                    moved = MovePlayer(0, 1)
+                END IF
+            END IF
+            BEGINFRAME
+            CLS RGB(16, 22, 32)
+            DRAWTEXT "Монеты: " & Collected() & " / " & (Collected() + Remaining()), 8, 8, RGB(240, 240, 240)
+            DrawWorld(56, 32)
+            IF IsWon() THEN
+                DRAWTEXT "Победа! ESC — выход", 8, 120, RGB(90, 220, 150)
+            ELSE
+                DRAWTEXT "Стрелки — ход, ESC — выход", 8, 120, RGB(190, 200, 220)
+            END IF
+            PRESENT
+            SLEEP 16
+        END IF
+    LOOP
+END IF

@@ -1,0 +1,201 @@
+{
+  "compressionlevel": -1,
+  "height": 5,
+  "width": 7,
+  "infinite": false,
+  "layers": [
+    {
+      "id": 1,
+      "name": "walls",
+      "type": "tilelayer",
+      "width": 7,
+      "height": 5,
+      "x": 0,
+      "y": 0,
+      "visible": true,
+      "opacity": 1,
+      "properties": [
+        {
+          "name": "role",
+          "type": "string",
+          "value": "walls"
+        }
+      ],
+      "data": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        0,
+        1,
+        0,
+        1,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "name": "items",
+      "type": "tilelayer",
+      "width": 7,
+      "height": 5,
+      "x": 0,
+      "y": 0,
+      "visible": true,
+      "opacity": 1,
+      "properties": [
+        {
+          "name": "role",
+          "type": "string",
+          "value": "items"
+        }
+      ],
+      "data": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": 3,
+      "name": "markers",
+      "type": "objectgroup",
+      "draworder": "topdown",
+      "x": 0,
+      "y": 0,
+      "visible": true,
+      "opacity": 1,
+      "properties": [
+        {
+          "name": "role",
+          "type": "string",
+          "value": "markers"
+        }
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "name": "Старт",
+          "class": "spawn",
+          "point": true,
+          "x": 16,
+          "y": 16,
+          "visible": true
+        },
+        {
+          "id": 2,
+          "name": "Выход",
+          "class": "exit",
+          "point": true,
+          "x": 80,
+          "y": 48,
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "nextlayerid": 4,
+  "nextobjectid": 3,
+  "orientation": "orthogonal",
+  "renderorder": "right-down",
+  "tiledversion": "1.11.0",
+  "tileheight": 16,
+  "tilewidth": 16,
+  "tilesets": [
+    {
+      "firstgid": 1,
+      "columns": 2,
+      "image": "tiles.png",
+      "imageheight": 16,
+      "imagewidth": 32,
+      "margin": 0,
+      "name": "labyrinth",
+      "spacing": 0,
+      "tilecount": 2,
+      "tileheight": 16,
+      "tilewidth": 16,
+      "tiles": [
+        {
+          "id": 0,
+          "properties": [
+            {
+              "name": "solid",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "properties": [
+            {
+              "name": "collectible",
+              "type": "bool",
+              "value": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "type": "map",
+  "version": "1.10"
+}
