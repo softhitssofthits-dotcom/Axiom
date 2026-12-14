@@ -1,0 +1,17 @@
+' Чистая функция выбора кадра: время передаётся явно, лист не меняется.
+PUBLIC FUNCTION FrameAt(elapsedMs AS LONG, firstFrame AS INTEGER, frameCount AS INTEGER, frameMs AS INTEGER, looping AS BOOLEAN) AS INTEGER
+    IF elapsedMs < 0 OR firstFrame < 0 OR frameCount <= 0 OR frameMs <= 0 THEN
+        RETURN -1
+    END IF
+    IF CLNG(firstFrame) + frameCount - 1 > 2147483647 THEN
+        RETURN -1
+    END IF
+    DIM stepIndex AS LONG = elapsedMs \ frameMs
+    IF looping THEN
+        RETURN CINT(firstFrame + (stepIndex MOD frameCount))
+    END IF
+    IF stepIndex >= frameCount THEN
+        RETURN CINT(firstFrame + CLNG(frameCount) - 1)
+    END IF
+    RETURN CINT(firstFrame + stepIndex)
+END FUNCTION
