@@ -1,0 +1,19 @@
+' Прямоугольники задаются левым верхним углом и положительными размерами.
+' Касание границ без общей площади не считается пересечением.
+PUBLIC FUNCTION RectOverlap(ax AS INTEGER, ay AS INTEGER, aw AS INTEGER, ah AS INTEGER, bx AS INTEGER, by AS INTEGER, bw AS INTEGER, bh AS INTEGER) AS BOOLEAN
+    IF aw <= 0 OR ah <= 0 OR bw <= 0 OR bh <= 0 THEN RETURN FALSE
+    ' Суммы в LONG не переполняются даже на границах INTEGER.
+    RETURN CLNG(ax) < CLNG(bx) + bw AND CLNG(bx) < CLNG(ax) + aw AND CLNG(ay) < CLNG(by) + bh AND CLNG(by) < CLNG(ay) + ah
+END FUNCTION
+
+PUBLIC FUNCTION TryMove(BYREF px AS INTEGER, BYREF py AS INTEGER, stepX AS INTEGER, stepY AS INTEGER) AS BOOLEAN
+    ' Один ход на 8 пикселей по одной оси, игровое поле 192 x 112.
+    IF NOT ((ABS(CLng(stepX)) = 8 AND stepY = 0) OR (stepX = 0 AND ABS(CLng(stepY)) = 8)) THEN RETURN FALSE
+    DIM nextX AS LONG = CLNG(px) + stepX
+    DIM nextY AS LONG = CLNG(py) + stepY
+    IF nextX < 0 OR nextY < 0 OR nextX > 176 OR nextY > 96 THEN RETURN FALSE
+    IF RectOverlap(CINT(nextX), CINT(nextY), 16, 16, 96, 32, 32, 32) THEN RETURN FALSE
+    px = CINT(nextX)
+    py = CINT(nextY)
+    RETURN TRUE
+END FUNCTION

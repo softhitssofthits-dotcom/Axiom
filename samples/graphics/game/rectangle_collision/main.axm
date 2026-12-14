@@ -1,0 +1,29 @@
+' Стрелки — один ход на 8 пикселей; ESC — выход.
+IMPORT rect_collision
+CANVAS 192, 144
+SMOOTH OFF
+DIM px AS INTEGER = 72
+DIM py AS INTEGER = 32
+DIM moved AS BOOLEAN = TRUE
+DO
+    IF KEYPRESS("LEFT") THEN
+        moved = TryMove(px, py, -8, 0)
+    ELSEIF KEYPRESS("RIGHT") THEN
+        moved = TryMove(px, py, 8, 0)
+    ELSEIF KEYPRESS("UP") THEN
+        moved = TryMove(px, py, 0, -8)
+    ELSEIF KEYPRESS("DOWN") THEN
+        moved = TryMove(px, py, 0, 8)
+    END IF
+    BEGINFRAME
+    CLS RGB(16, 22, 32)
+    FILLRECT 96, 32, 32, 32, RGB(90, 110, 150)
+    FILLRECT px, py, 16, 16, RGB(100, 220, 160)
+    IF moved THEN
+        DRAWTEXT "Стрелки / ESC", 8, 120, RGB(240, 240, 240)
+    ELSE
+        DRAWTEXT "Ход запрещён / ESC", 8, 120, RGB(240, 190, 100)
+    END IF
+    PRESENT
+    SLEEP 16
+LOOP UNTIL KEYPRESS("ESC")
